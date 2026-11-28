@@ -141,6 +141,11 @@ RESULTS_FILE="$ARTIFACTS_DIR/results.tsv"
 # the `pr create --kind feature` dry-run probes fail with
 # test_first_evidence_required, even though that config is absent on CI runners.
 # Probes must exercise the documented default surface, not host gate settings.
+# Exercise the selected release as a pair, regardless of the caller's session.
+if command -v agent-session >/dev/null 2>&1 && command -v agent-hook >/dev/null 2>&1; then
+  export AGENT_SESSION_BIN="$(command -v agent-session)"
+  export AGENT_HOOK_BIN="$(command -v agent-hook)"
+fi
 export CODEX_HOME="$TMP_ROOT/codex-home"
 export XDG_CONFIG_HOME="$TMP_ROOT/xdg-config"
 mkdir -p "$CODEX_HOME" "$XDG_CONFIG_HOME"

@@ -477,6 +477,7 @@ python3 tests/ci/test_hook_dispatch_budget.py
 # portable and run even when CI has no matching runtime hook installation.
 python3 tests/ci/test_installed_pair_recovery.py
 python3 tests/ci/test_selected_hook_sync.py
+python3 tests/ci/test_runtime_smoke_hook_selection.py
 # A symlinked CLAUDE_CONFIG_DIR settings.json must not surface as a generic
 # provider-config-untrusted rollback after the migration begins (#387).
 python3 tests/ci/test_claude_config_dir_override.py

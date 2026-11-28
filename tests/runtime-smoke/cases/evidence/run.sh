@@ -17,6 +17,11 @@ set -euo pipefail
 EVIDENCE_ARTIFACTS_DIR="$ARTIFACTS_DIR/evidence"
 EVIDENCE_WORKSPACE="$TMP_ROOT/workspaces/evidence-basic-repo"
 mkdir -p "$EVIDENCE_ARTIFACTS_DIR" "$TMP_ROOT/workspaces"
+# Produce a real failing assertion for the synthetic evidence records.
+if python3 -c 'assert False, "fixture assertion failed"' >"$EVIDENCE_ARTIFACTS_DIR/assertion.log" 2>&1; then
+  echo "runtime-smoke evidence: fixture assertion unexpectedly passed" >&2
+  exit 1
+fi
 cp -R "$SCRIPT_DIR/workspaces/basic-repo/." "$EVIDENCE_WORKSPACE"
 
 require_evidence_bin() {
@@ -184,11 +189,12 @@ run_test_first_evidence_probe() {
     --format json >"$EVIDENCE_ARTIFACTS_DIR/test-first.impact.json"
   test-first-evidence record-failing \
     --out "$out_dir" \
-    --command "bash tests/runtime-smoke/run.sh --mode deterministic --domain evidence" \
+    --command "python3 -c 'assert False, \"fixture assertion failed\"'" \
     --exit-code 1 \
     --test-name "evidence.selective-control-plane.test-first" \
     --expected-failure "the old policy omits the durable v2 lifecycle" \
-    --observed-failure "the policy-owned lifecycle assertion failed" \
+    --observed-failure "AssertionError: fixture assertion failed" \
+    --artifact "$EVIDENCE_ARTIFACTS_DIR/assertion.log" \
     --summary "runtime smoke captured the intended contract migration" \
     --format json >"$EVIDENCE_ARTIFACTS_DIR/test-first.failing.json"
   test-first-evidence record-final \
@@ -393,10 +399,11 @@ TOML
   fi
   grep -q '"code": "pre-edit-blocked"' "$EVIDENCE_ARTIFACTS_DIR/phase-aware.denied.json"
   test-first-evidence record-failing --out "$test_first_dir" \
-    --command "false" --exit-code 1 --summary "fixture failure reproduced" \
+    --command "python3 -c 'assert False, \"fixture assertion failed\"'" --exit-code 1 --summary "fixture failure reproduced" \
     --test-name "runtime smoke regression" \
     --expected-failure "phase-aware behavior is absent before implementation" \
-    --observed-failure "the focused fixture returned exit 1" --format json \
+    --observed-failure "AssertionError: fixture assertion failed" \
+    --artifact "$EVIDENCE_ARTIFACTS_DIR/assertion.log" --format json \
     >"$EVIDENCE_ARTIFACTS_DIR/phase-aware.failing.json"
   test-first-evidence check --out "$test_first_dir" --phase pre-edit \
     --project-path "$workspace" --path src/lib.rs --format json \
@@ -487,10 +494,11 @@ TOML
     --changed-behavior "no-path-class fixture behavior changes" --format json >/dev/null
   test-first-evidence record-impact --out "$dir" --none \
     --reason "the fixture has no configured path-class owner" --format json >/dev/null
-  test-first-evidence record-failing --out "$dir" --command false --exit-code 1 \
+  test-first-evidence record-failing --out "$dir" --command "python3 -c 'assert False, \"fixture assertion failed\"'" --exit-code 1 \
     --summary "fixture failure" --test-name "no path classes" \
     --expected-failure "fixture behavior is absent before implementation" \
-    --observed-failure "the fixture command returned exit 1" --format json >/dev/null
+    --observed-failure "AssertionError: fixture assertion failed" \
+    --artifact "$EVIDENCE_ARTIFACTS_DIR/assertion.log" --format json >/dev/null
   test-first-evidence check --out "$dir" --phase pre-edit \
     --project-path "$no_classes" --path src/lib.rs --format json >"$dir/check.json"
   python3 - "$EVIDENCE_ARTIFACTS_DIR" <<'PY'
