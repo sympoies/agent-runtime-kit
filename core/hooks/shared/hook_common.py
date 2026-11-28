@@ -3491,6 +3491,14 @@ COMMAND_SUBSTITUTION_NESTING_LIMIT = 32
 _command_substitution_ids = itertools.count()
 
 
+def reset_handler_state() -> None:
+    """Keep process-local parser state scoped to one handler invocation."""
+    global _command_substitution_ids
+    _command_substitution_ids = itertools.count()
+    _transcript_workdir_result.cache_clear()
+    _pending_outer_call_workdir_result.cache_clear()
+
+
 class _SubstitutionTooDeep(Exception):
     """Command substitutions nest deeper than the bounded parser follows."""
 
