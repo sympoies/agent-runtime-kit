@@ -24,6 +24,7 @@ from __future__ import annotations
 # Restrict the alphabet and exclude every write verb the parser recognizes.
 # Other input fields may contain nested apply-patch text and need full parsing.
 import json
+import os
 import sys
 
 _hook_payload = None
@@ -35,7 +36,29 @@ if __name__ == "__main__" and len(sys.argv) == 1:
     if not isinstance(_hook_payload, dict):
         _hook_payload = {}
     _input = _hook_payload.get("tool_input", {})
-    if isinstance(_input, dict) and (
+    # For a simple absolute edit, both lexical and resolved paths can be
+    # checked without discovering a workdir. Keep complex text and guarded
+    # path spellings on the shared path so patch and symlink rules still apply.
+    _safe_absolute_edit = False
+    if isinstance(_input, dict):
+        _content_key = {"Write": "content", "Edit": "new_string"}.get(str(_hook_payload.get("tool_name", "")))
+        if _content_key and set(_input) == {"file_path", _content_key}:
+            _path, _content = _input["file_path"], _input[_content_key]
+            if (isinstance(_path, str) and isinstance(_content, str)
+                    and "\0" not in _path and "*** " not in _path
+                    and "*** " not in _content
+                    and "/home/" not in _content and "/Users/" not in _content):
+                _path = _path.replace("\\", "/")
+                if os.path.isabs(_path):
+                    try:
+                        _parts = (os.path.normpath(_path).split("/"),
+                                  os.path.realpath(_path).split("/"))
+                        _safe_absolute_edit = not any(
+                            part in {"agent-out", ".cache"} for parts in _parts for part in parts
+                        )
+                    except (OSError, ValueError):
+                        pass
+    if _safe_absolute_edit or isinstance(_input, dict) and (
         not _input or (
             _hook_payload.get("tool_name") == "Bash"
             and set(_input) == {"command"}
@@ -50,7 +73,6 @@ if __name__ == "__main__" and len(sys.argv) == 1:
         sys.exit(0)
 
 import argparse
-import os
 import re
 import subprocess
 from dataclasses import dataclass
