@@ -182,5 +182,26 @@ class EventRunnerTests(unittest.TestCase):
         )
 
 
+    def test_a_raising_handler_fails_and_a_bad_frame_exits_without_a_reply(self):
+        self.copy_runner()
+        self.fixture("raises.py", 'raise RuntimeError("sample")\n')
+        self.fixture("ok.py", 'print("ok")\n')
+        self.assertEqual(
+            self.run_runner(b"{}", [("raises.py", 100), ("ok.py", 100)]),
+            b"1 0\n0 3\nok\n",
+        )
+        for name, wire in (
+            ("bad name", b"2\n{}100 ../ok.py\n"),
+            ("oversize limit", b"2\n{}" + f"{OUTPUT_LIMIT + 1} ok.py\n".encode()),
+            ("truncated payload", b"9\n{}"),
+        ):
+            with self.subTest(frame=name):
+                result = subprocess.run(
+                    [self.hooks / "event-runner.py"], input=wire, cwd=self.cwd,
+                    env=self.env, capture_output=True, timeout=20,
+                )
+                self.assertEqual((result.returncode, result.stdout), (2, b""))
+
+
 if __name__ == "__main__":
     unittest.main()
