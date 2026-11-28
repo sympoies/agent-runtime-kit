@@ -70,6 +70,33 @@ runpy.run_path(path, run_name="__main__")
                     self.assertEqual(code, 0, stderr)
                     self.assert_blocked(decision, reason)
 
+    def test_fast_path_preserves_distinct_block_cases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._artifact_routing_repo(tmp)
+            (repo / "safe").mkdir()
+            (repo / "agent-out").symlink_to(repo / "safe", target_is_directory=True)
+            cases = (
+                ("lexical path", {"tool_name": "Write", "tool_input": {
+                    "file_path": str(repo / "agent-out" / "note.md"), "content": "hello"}}, "agent-out"),
+                ("cache", {"tool_name": "Write", "tool_input": {
+                    "file_path": str(repo / ".cache" / "scratch.txt"), "content": "hello"}}, ".cache"),
+                ("linux home", {"tool_name": "Edit", "tool_input": {
+                    "file_path": str(repo / "docs" / "note.md"),
+                    "new_string": "/home/example/project"}}, "portable-paths"),
+                ("extra patch", {"tool_name": "Edit", "tool_input": {
+                    "file_path": str(repo / "docs" / "note.md"), "new_string": "hello",
+                    "patch": "*** Add File: agent-out/note.md\n+hello"}}, "agent-out"),
+                ("tee", command_payload("tee agent-out/note.md"), "agent-out"),
+                ("install", command_payload("install source agent-out/note.md"), "agent-out"),
+                ("backslash", {"tool_name": "Write", "tool_input": {
+                    "file_path": str(repo) + "/agent-out\\note.md", "content": "hello"}}, "agent-out"),
+            )
+            for label, payload, reason in cases:
+                with self.subTest(label=label):
+                    code, decision, stderr = run_hook("portable-paths-scan.py", payload, cwd=repo)
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, reason)
+
     def test_artifact_routing_is_not_waived_by_the_portable_paths_hatch(self) -> None:
         """`SKIP_PORTABLE_PATH_SCAN` waives portable paths, not artifact routing.
 
