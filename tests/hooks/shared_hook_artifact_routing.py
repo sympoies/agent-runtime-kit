@@ -14,6 +14,37 @@ from shared_hook_helpers import (
 
 class ArtifactRoutingTests(HookTestCase):
 
+    def test_simple_read_calls_skip_shared_parser(self) -> None:
+        # Fail the process if the heavyweight parser is imported at all.
+        import json
+        import sys
+
+        script = r"""
+import builtins, runpy, sys
+original = builtins.__import__
+def guarded(name, *args, **kwargs):
+    if name == "hook_common":
+        raise AssertionError("read-only call imported shared parser")
+    return original(name, *args, **kwargs)
+builtins.__import__ = guarded
+path = sys.argv[1]
+sys.argv = [path]
+runpy.run_path(path, run_name="__main__")
+"""
+        for payload in (
+            {"tool_name": "Bash", "tool_input": {"command": "git status --short"}},
+            {"tool_name": "Bash", "tool_input": {"command": "rg pattern src/example.py"}},
+            {"tool_name": "Edit", "tool_input": {}},
+        ):
+            with self.subTest(payload=payload):
+                result = subprocess.run(
+                    [sys.executable, "-c", script, str(Path(__file__).resolve().parents[2] / "core/hooks/shared/portable-paths-scan.py")],
+                    input=json.dumps(payload), text=True, capture_output=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, "")
+
+
     def test_artifact_routing_is_not_waived_by_the_portable_paths_hatch(self) -> None:
         """`SKIP_PORTABLE_PATH_SCAN` waives portable paths, not artifact routing.
 

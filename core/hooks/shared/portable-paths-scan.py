@@ -20,11 +20,39 @@ silently switch off a guard it was never meant to cover.
 
 from __future__ import annotations
 
+# Keep simple commands with no parsed write target out of the shared parser.
+# Restrict the alphabet and exclude every write verb the parser recognizes.
+# Other input fields may contain nested apply-patch text and need full parsing.
+import json
+import sys
+
+_hook_payload = None
+if __name__ == "__main__" and len(sys.argv) == 1:
+    try:
+        _hook_payload = json.load(sys.stdin)
+    except Exception:
+        _hook_payload = {}
+    if not isinstance(_hook_payload, dict):
+        _hook_payload = {}
+    _input = _hook_payload.get("tool_input", {})
+    if isinstance(_input, dict) and (
+        not _input or (
+            _hook_payload.get("tool_name") == "Bash"
+            and set(_input) == {"command"}
+            and isinstance(_input["command"], str)
+            and all(c.isascii() and (c.isalnum() or c in " _-./") for c in _input["command"])
+            and not any(
+                word.rsplit("/", 1)[-1] in {"tee", "cp", "mv", "install", "mkdir", "touch"}
+                for word in _input["command"].split()
+            )
+        )
+    ):
+        sys.exit(0)
+
 import argparse
 import os
 import re
 import subprocess
-import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -374,7 +402,7 @@ def main() -> int:
     # Hook mode is entered before the escape hatch can short-circuit, because
     # artifact routing is not what that hatch exists to waive.
     if len(sys.argv) == 1:
-        return run_hook_mode(read_payload(), skip_portable_paths=skip_portable_paths)
+        return run_hook_mode(_hook_payload if _hook_payload is not None else read_payload(), skip_portable_paths=skip_portable_paths)
 
     if skip_portable_paths:
         print("[skipped:portable-paths]", file=sys.stderr)
