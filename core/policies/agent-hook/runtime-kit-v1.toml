@@ -80,6 +80,19 @@ override_class = "downgrade-only"
 capability = { id = "runtime-kit.handler.v1", handler_id = "block-direct-python" }
 
 [[rules]]
+id = "runtime.codex.pre-tool-use.bash.remote-ssh-advisory"
+# inventory: {"state_owner":"agent-runtime.remote-ssh-counts.v1","transformation":"advisory","recovery":"config-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":null}
+products = ["codex"]
+events = ["PreToolUse"]
+matcher = "Bash"
+priority = 165
+mode = "enforce"
+failure_posture = "open"
+timeout_posture = "warn"
+override_class = "free"
+capability = { id = "runtime-kit.handler.v1", handler_id = "remote-ssh-advisory" }
+
+[[rules]]
 id = "runtime.codex.pre-tool-use.bash.mcp-secret-scan"
 # inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"mcp-secret-scan"}
 products = ["codex"]
@@ -512,6 +525,19 @@ failure_posture = "closed"
 timeout_posture = "warn"
 override_class = "downgrade-only"
 capability = { id = "runtime-kit.handler.v1", handler_id = "block-direct-python" }
+
+[[rules]]
+id = "runtime.claude.pre-tool-use.bash.remote-ssh-advisory"
+# inventory: {"state_owner":"agent-runtime.remote-ssh-counts.v1","transformation":"advisory","recovery":"config-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":null}
+products = ["claude"]
+events = ["PreToolUse"]
+matcher = "Bash"
+priority = 165
+mode = "enforce"
+failure_posture = "open"
+timeout_posture = "warn"
+override_class = "free"
+capability = { id = "runtime-kit.handler.v1", handler_id = "remote-ssh-advisory" }
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.mcp-secret-scan"

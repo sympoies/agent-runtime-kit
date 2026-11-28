@@ -796,3 +796,13 @@ request, following the [native SessionStart contract](https://learn.chatgpt.com/
 The trusted ingress probe is recorded in
 [#297](https://github.com/sympoies/agent-runtime-kit/issues/297); it does not
 establish installation or consumer adoption of this adapter.
+
+### Remote command advisory
+
+The Bash pre-tool hook allows non-interactive remote `ssh` commands and suggests
+`remote-cli exec` for literal argument vectors or `remote-cli shell --script-file`
+for shell scripts. SSH connection options may need corresponding host configuration.
+Interactive SSH, session attachment, file transfer and Git transport are excluded.
+The hook records only UTC daily counts of detected raw SSH and `remote-cli exec` or
+`shell` invocations under `${XDG_STATE_HOME:-~/.local/state}/agent-runtime-kit/remote-ssh-counts/`.
+Counts describe detected tool invocations, not successful remote operations.

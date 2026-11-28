@@ -35,6 +35,54 @@ from shared_hook_helpers import (
 
 
 class CommandGuardsTests(HookTestCase):
+    def test_remote_ssh_advisory_detection_and_private_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"XDG_STATE_HOME": tmp}
+            cases = [
+                ("ssh example.test 'printf hello'", True),
+                ("ssh -o BatchMode=yes example.test 'cd /srv && sudo printf hello'", True),
+                ("ssh example.test 'printf a; printf b'", True),
+                ("ssh -t example.test top", False),
+                ("ssh -o RequestTTY=force example.test top", False),
+                ("ssh example.test git-upload-pack repo", False),
+                ("ssh example.test", False),
+                ("ssh example.test tmux attach", False),
+                ("scp file example.test:/tmp", False),
+                ("rsync -e ssh file example.test:/tmp", False),
+                ("sftp example.test", False),
+                ("git clone ssh://example.test/repo", False),
+                ("remote-cli exec example.test -- printf hello", False),
+            ]
+            for command, expected in cases:
+                with self.subTest(command=command):
+                    code, decision, stderr = run_hook(
+                        "remote-ssh-advisory.py", command_payload(command), env=env
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assertEqual(bool(decision and decision.get("hookSpecificOutput")), expected)
+                    if expected:
+                        self.assertIn("remote-cli", decision["hookSpecificOutput"]["additionalContext"])
+            files = list(Path(tmp).rglob("*.json"))
+            self.assertEqual(len(files), 1)
+            content = files[0].read_text(encoding="utf-8")
+            self.assertNotIn("example.test", content)
+            self.assertNotIn("printf", content)
+            counts = json.loads(content)
+            self.assertEqual(counts["raw_ssh"], 3)
+            self.assertEqual(counts["remote_cli"], 1)
+
+    def test_remote_ssh_advisory_command_forms(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for command, expected in (
+                ("ssh example.test 'printf hello'", "remote-cli exec example.test -- printf hello"),
+                ("ssh example.test 'cd /srv && sudo printf hello'", "remote-cli exec --cwd /srv --sudo example.test -- printf hello"),
+                ("ssh example.test 'printf a; printf b'", "remote-cli shell --script-file"),
+            ):
+                with self.subTest(command=command):
+                    code, decision, stderr = run_hook("remote-ssh-advisory.py", command_payload(command), env={"XDG_STATE_HOME": tmp})
+                    self.assertEqual(code, 0, stderr)
+                    self.assertIn(expected, decision["hookSpecificOutput"]["additionalContext"])
+
     def test_delivery_cd_symlink_loop_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             loop = Path(tmp) / "loop"

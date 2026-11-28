@@ -253,6 +253,14 @@ class AgentHookPolicyContractTests(unittest.TestCase):
             (root / relative).mkdir(parents=True, exist_ok=True)
         (root / hook_inventory.POLICY_PATH).write_text(policy_text, encoding="utf-8")
 
+    def test_remote_ssh_advisory_is_registered_for_bash(self) -> None:
+        rules = hook_inventory.load_policy(POLICY)["rules"]
+        for product in ("codex", "claude"):
+            ids = hook_inventory.matching_rule_ids(
+                {"rules": rules}, product, "PreToolUse", "Bash"
+            )
+            self.assertIn(f"runtime.{product}.pre-tool-use.bash.remote-ssh-advisory", ids)
+
     def test_new_registration_regenerates_without_count_edits(self) -> None:
         source = POLICY.read_text(encoding="utf-8")
         base = hook_inventory.policy_inventory(POLICY)
