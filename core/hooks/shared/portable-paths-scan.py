@@ -20,11 +20,61 @@ silently switch off a guard it was never meant to cover.
 
 from __future__ import annotations
 
-import argparse
+# Keep simple commands with no parsed write target out of the shared parser.
+# Restrict the alphabet and exclude every write verb the parser recognizes.
+# Other input fields may contain nested apply-patch text and need full parsing.
+import json
 import os
+import sys
+
+_hook_payload = None
+if __name__ == "__main__" and len(sys.argv) == 1:
+    try:
+        _hook_payload = json.load(sys.stdin)
+    except Exception:
+        _hook_payload = {}
+    if not isinstance(_hook_payload, dict):
+        _hook_payload = {}
+    _input = _hook_payload.get("tool_input", {})
+    # For a simple absolute edit, both lexical and resolved paths can be
+    # checked without discovering a workdir. Keep complex text and guarded
+    # path spellings on the shared path so patch and symlink rules still apply.
+    _safe_absolute_edit = False
+    if isinstance(_input, dict):
+        _content_key = {"Write": "content", "Edit": "new_string"}.get(str(_hook_payload.get("tool_name", "")))
+        if _content_key and set(_input) == {"file_path", _content_key}:
+            _path, _content = _input["file_path"], _input[_content_key]
+            if (isinstance(_path, str) and isinstance(_content, str)
+                    and "\0" not in _path and "*** " not in _path
+                    and "*** " not in _content
+                    and "/home/" not in _content and "/Users/" not in _content):
+                _path = _path.replace("\\", "/")
+                if os.path.isabs(_path):
+                    try:
+                        _parts = (os.path.normpath(_path).split("/"),
+                                  os.path.realpath(_path).split("/"))
+                        _safe_absolute_edit = not any(
+                            part in {"agent-out", ".cache"} for parts in _parts for part in parts
+                        )
+                    except (OSError, ValueError):
+                        pass
+    if _safe_absolute_edit or isinstance(_input, dict) and (
+        not _input or (
+            _hook_payload.get("tool_name") == "Bash"
+            and set(_input) == {"command"}
+            and isinstance(_input["command"], str)
+            and all(c.isascii() and (c.isalnum() or c in " _-./") for c in _input["command"])
+            and not any(
+                word.rsplit("/", 1)[-1] in {"tee", "cp", "mv", "install", "mkdir", "touch"}
+                for word in _input["command"].split()
+            )
+        )
+    ):
+        sys.exit(0)
+
+import argparse
 import re
 import subprocess
-import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -374,7 +424,7 @@ def main() -> int:
     # Hook mode is entered before the escape hatch can short-circuit, because
     # artifact routing is not what that hatch exists to waive.
     if len(sys.argv) == 1:
-        return run_hook_mode(read_payload(), skip_portable_paths=skip_portable_paths)
+        return run_hook_mode(_hook_payload if _hook_payload is not None else read_payload(), skip_portable_paths=skip_portable_paths)
 
     if skip_portable_paths:
         print("[skipped:portable-paths]", file=sys.stderr)

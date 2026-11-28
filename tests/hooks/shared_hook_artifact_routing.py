@@ -14,6 +14,89 @@ from shared_hook_helpers import (
 
 class ArtifactRoutingTests(HookTestCase):
 
+    def test_simple_calls_skip_shared_parser(self) -> None:
+        # Fail the process if the heavyweight parser is imported at all.
+        import json
+        import sys
+
+        script = r"""
+import builtins, runpy, sys
+original = builtins.__import__
+def guarded(name, *args, **kwargs):
+    if name == "hook_common":
+        raise AssertionError("simple call imported shared parser")
+    return original(name, *args, **kwargs)
+builtins.__import__ = guarded
+path = sys.argv[1]
+sys.argv = [path]
+runpy.run_path(path, run_name="__main__")
+"""
+        for payload in (
+            {"tool_name": "Bash", "tool_input": {"command": "git status --short"}},
+            {"tool_name": "Bash", "tool_input": {"command": "rg pattern src/example.py"}},
+            {"tool_name": "Edit", "tool_input": {}},
+            {"tool_name": "Edit", "tool_input": {
+                "file_path": "/tmp/example/docs/example.md", "new_string": "Hello world"}},
+            {"tool_name": "Write", "tool_input": {
+                "file_path": "/tmp/example/src/example.py", "content": "print(1)"}},
+        ):
+            with self.subTest(payload=payload):
+                result = subprocess.run(
+                    [sys.executable, "-c", script, str(Path(__file__).resolve().parents[2] / "core/hooks/shared/portable-paths-scan.py")],
+                    input=json.dumps(payload), text=True, capture_output=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, "")
+
+
+    def test_absolute_edit_fast_path_preserves_path_and_content_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._artifact_routing_repo(tmp)
+            (repo / "agent-out").mkdir()
+            (repo / "alias").symlink_to(repo / "agent-out", target_is_directory=True)
+            payloads = (
+                ({"tool_name": "Write", "tool_input": {
+                    "file_path": str(repo / "alias" / "note.md"), "content": "hello"}}, "agent-out"),
+                ({"tool_name": "Edit", "tool_input": {
+                    "file_path": str(repo / "docs" / "note.md"),
+                    "new_string": "/Users/example/project"}}, "portable-paths"),
+                ({"tool_name": "Write", "tool_input": {
+                    "file_path": str(repo / "src" / "code.py"),
+                    "content": "*** Add File: agent-out/note.md\n+hello"}}, "agent-out"),
+            )
+            for payload, reason in payloads:
+                with self.subTest(reason=reason):
+                    code, decision, stderr = run_hook("portable-paths-scan.py", payload, cwd=repo)
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, reason)
+
+    def test_fast_path_preserves_distinct_block_cases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._artifact_routing_repo(tmp)
+            (repo / "safe").mkdir()
+            (repo / "agent-out").symlink_to(repo / "safe", target_is_directory=True)
+            cases = (
+                ("lexical path", {"tool_name": "Write", "tool_input": {
+                    "file_path": str(repo / "agent-out" / "note.md"), "content": "hello"}}, "agent-out"),
+                ("cache", {"tool_name": "Write", "tool_input": {
+                    "file_path": str(repo / ".cache" / "scratch.txt"), "content": "hello"}}, ".cache"),
+                ("linux home", {"tool_name": "Edit", "tool_input": {
+                    "file_path": str(repo / "docs" / "note.md"),
+                    "new_string": "/home/example/project"}}, "portable-paths"),
+                ("extra patch", {"tool_name": "Edit", "tool_input": {
+                    "file_path": str(repo / "docs" / "note.md"), "new_string": "hello",
+                    "patch": "*** Add File: agent-out/note.md\n+hello"}}, "agent-out"),
+                ("tee", command_payload("tee agent-out/note.md"), "agent-out"),
+                ("install", command_payload("install source agent-out/note.md"), "agent-out"),
+                ("backslash", {"tool_name": "Write", "tool_input": {
+                    "file_path": str(repo) + "/agent-out\\note.md", "content": "hello"}}, "agent-out"),
+            )
+            for label, payload, reason in cases:
+                with self.subTest(label=label):
+                    code, decision, stderr = run_hook("portable-paths-scan.py", payload, cwd=repo)
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, reason)
+
     def test_artifact_routing_is_not_waived_by_the_portable_paths_hatch(self) -> None:
         """`SKIP_PORTABLE_PATH_SCAN` waives portable paths, not artifact routing.
 
