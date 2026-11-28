@@ -8,6 +8,33 @@ The shared scripts accept neutral `AGENT_RUNTIME_*` environment variables. Do
 not fork a hook per product unless the payload protocol or runtime harness
 requires different behavior.
 
+## Python event runner
+
+`event-runner.py` can run the Python handlers selected for one event in a
+single interpreter. The dispatcher sends requests in evaluation order. It
+continues to own rule selection, interpretation, failure posture, and
+deadlines. In particular, it requests coordination only after applying the
+existing aggregate-decision gate. The runner cannot start an unrequested
+handler.
+
+The runner's stdin starts with a decimal payload byte count and a newline,
+followed by exactly that many bytes (up to 1 MiB). Each subsequent request is
+`<stdout-limit> <handler-basename>\n`, where the limit is at most 512 KiB.
+The dispatcher must validate the installed runner and each allowlisted
+handler before use. Each reply is `<exit-status> <stdout-length>\n` followed
+by exactly that many stdout bytes. The runner retains one byte past the limit
+to signal overflow and flushes the reply before reading another request.
+The dispatcher closes stdin to end the event.
+
+The existing Python entry points receive the original payload and a separate
+stdout capture for each invocation. Shared parser state is cleared between
+invocations. The dispatcher owns process-group termination. If a deadline
+expires and evaluation must continue, it can start a fresh runner for the
+next handler without replaying any request.
+
+The provider-facing integration is tracked in
+[nils-cli#4214](https://github.com/sympoies/nils-cli/issues/4214).
+
 ## Sensitive file inspection
 
 `block-sensitive-file-reads.py` is a standalone PreToolUse handler. It is not
