@@ -804,5 +804,5 @@ The Bash pre-tool hook allows non-interactive remote `ssh` commands and suggests
 for shell scripts. SSH connection options may need corresponding host configuration.
 Interactive SSH, session attachment, file transfer and Git transport are excluded.
 The hook records only UTC daily counts of detected raw SSH and `remote-cli exec` or
-`shell` invocations under `${XDG_STATE_HOME:-~/.local/state}/agent-runtime-kit/remote-ssh-counts/`.
+`shell` invocations under `${AGENT_RUNTIME_REMOTE_SSH_COUNTS_DIR}`, defaulting to `${XDG_STATE_HOME}/remote-ssh-advisory/`.
 Counts describe detected tool invocations, not successful remote operations.

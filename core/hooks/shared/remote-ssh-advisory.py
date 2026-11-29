@@ -112,7 +112,8 @@ def invocations(command: str, depth: int = 0):
 def count(found: list[tuple[str, object]]) -> None:
     if not found:
         return
-    root = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "agent-runtime-kit" / "remote-ssh-counts"
+    configured = os.environ.get("AGENT_RUNTIME_REMOTE_SSH_COUNTS_DIR", "").strip()
+    root = Path(configured) if configured else Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "remote-ssh-advisory"
     try:
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         day = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
