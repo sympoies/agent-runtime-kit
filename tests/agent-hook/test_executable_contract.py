@@ -860,6 +860,34 @@ capability = { id = "agent-session.semantic-conflict.v1", reason_code = "semanti
         )
         self.assertEqual(clear["action"], "allow")
 
+    def test_remote_ssh_advisory_reaches_provider(self) -> None:
+        for product in ("codex", "claude"):
+            with self.subTest(product=product):
+                self.install_source_handler(product, "hook_common.py")
+                self.install_source_handler(product, "remote-ssh-advisory.py")
+                self.write_policy(f"""
+[[rules]]
+id = "fixture.remote-ssh-advisory"
+products = ["{product}"]
+events = ["PreToolUse"]
+matcher = "Bash"
+priority = 100
+mode = "enforce"
+failure_posture = "open"
+timeout_posture = "warn"
+override_class = "free"
+capability = {{ id = "runtime-kit.handler.v1", handler_id = "remote-ssh-advisory" }}
+""")
+                result = self.run_hook(
+                    "dispatch", "--product", product, "--format", "provider",
+                    payload={"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                             "cwd": str(self.root),
+                             "tool_input": {"command": "ssh example.test 'printf hello'"}},
+                )
+                output = json.loads(result.stdout)["hookSpecificOutput"]
+                self.assertIn("remote-cli exec example.test -- printf hello", output.get("additionalContext", ""))
+                self.assertNotEqual(output.get("permissionDecision"), "deny")
+
     def test_runtime_handler_capability_is_bounded_to_owned_roots(self) -> None:
         cases = {
             "block-direct-git-commit": (

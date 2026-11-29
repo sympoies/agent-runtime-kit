@@ -161,6 +161,31 @@
       "legacy_handler": "block-direct-python"
     },
     {
+      "id": "runtime.codex.pre-tool-use.bash.remote-ssh-advisory",
+      "products": [
+        "codex"
+      ],
+      "events": [
+        "PreToolUse"
+      ],
+      "matcher": "Bash",
+      "capability": {
+        "id": "runtime-kit.handler.v1",
+        "handler_id": "remote-ssh-advisory"
+      },
+      "mode": "enforce",
+      "priority": 165,
+      "failure_posture": "open",
+      "timeout_posture": "warn",
+      "override_class": "free",
+      "state_owner": "agent-runtime.remote-ssh-counts.v1",
+      "transformation": "advisory",
+      "recovery": "config-or-exact-capability",
+      "docs": "core/hooks/README.md",
+      "test_owner": "tests/hooks/test_shared_hooks.py",
+      "disposition": "typed-capability"
+    },
+    {
       "id": "runtime.codex.pre-tool-use.bash.mcp-secret-scan",
       "products": [
         "codex"
@@ -521,8 +546,7 @@
       "recovery": "config-or-exact-capability",
       "docs": "core/hooks/README.md",
       "test_owner": "tests/agent-hook/test_executable_contract.py",
-      "disposition": "added-project-readback",
-      "legacy_handler": null
+      "disposition": "added-project-readback"
     },
     {
       "id": "runtime.codex.session-start.startup-resume-clear.project-readback",
@@ -547,8 +571,7 @@
       "recovery": "config-or-exact-capability",
       "docs": "core/hooks/README.md",
       "test_owner": "tests/agent-hook/test_executable_contract.py",
-      "disposition": "added-project-readback",
-      "legacy_handler": null
+      "disposition": "added-project-readback"
     },
     {
       "id": "runtime.codex.session-start.startup-resume-clear.user-prompt-agent-memory",
@@ -573,8 +596,7 @@
       "recovery": "config-or-exact-capability",
       "docs": "core/policies/memory.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
-      "disposition": "relocated-startup-capability",
-      "legacy_handler": null
+      "disposition": "relocated-startup-capability"
     },
     {
       "id": "runtime.codex.session-start.startup-resume-clear.session-start-healthcheck",
@@ -729,8 +751,7 @@
       "recovery": "config-or-exact-capability",
       "docs": "core/policies/memory.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
-      "disposition": "relocated-startup-capability",
-      "legacy_handler": null
+      "disposition": "relocated-startup-capability"
     },
     {
       "id": "runtime.claude.stop.all.agent-scope-lock-guard",
@@ -1043,6 +1064,31 @@
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
       "legacy_handler": "block-direct-python"
+    },
+    {
+      "id": "runtime.claude.pre-tool-use.bash.remote-ssh-advisory",
+      "products": [
+        "claude"
+      ],
+      "events": [
+        "PreToolUse"
+      ],
+      "matcher": "Bash",
+      "capability": {
+        "id": "runtime-kit.handler.v1",
+        "handler_id": "remote-ssh-advisory"
+      },
+      "mode": "enforce",
+      "priority": 165,
+      "failure_posture": "open",
+      "timeout_posture": "warn",
+      "override_class": "free",
+      "state_owner": "agent-runtime.remote-ssh-counts.v1",
+      "transformation": "advisory",
+      "recovery": "config-or-exact-capability",
+      "docs": "core/hooks/README.md",
+      "test_owner": "tests/hooks/test_shared_hooks.py",
+      "disposition": "typed-capability"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.mcp-secret-scan",
@@ -1459,8 +1505,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.codex.interrupt.activity",
@@ -1485,8 +1530,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/test_policy_contract.py::test_codex_interrupt_activity_ingress_is_required_and_product_scoped",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.stop-failure.activity",
@@ -1511,8 +1555,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/test_policy_contract.py::test_claude_stop_failure_activity_ingress_is_required",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.notification.activity",
@@ -1537,8 +1580,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/test_policy_contract.py::test_claude_notification_activity_ingress_is_required",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.permission-request.activity",
@@ -1563,8 +1605,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/test_policy_contract.py::test_claude_permission_request_activity_ingress_is_required",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.pre-tool-use.ask-user-question.activity",
@@ -1589,8 +1630,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/test_policy_contract.py::test_claude_ask_user_question_activity_ingress_is_required",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.post-tool.ask-user-question.activity",
@@ -1616,8 +1656,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/test_policy_contract.py::test_claude_ask_user_question_activity_ingress_is_required",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.activity.session-start",
@@ -1643,8 +1682,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.codex.pre-tool-use.bash.activity",
@@ -1669,8 +1707,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.codex.pre-tool-use.bash.semantic-conflict",
@@ -1695,8 +1732,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.codex.pre-tool-use.bash.owner-liveness",
@@ -1722,8 +1758,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.activity",
@@ -1748,8 +1783,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.semantic-conflict",
@@ -1774,8 +1808,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.owner-liveness",
@@ -1801,8 +1834,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.pre-tool-use.bash.activity",
@@ -1827,8 +1859,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.pre-tool-use.bash.semantic-conflict",
@@ -1853,8 +1884,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.pre-tool-use.bash.owner-liveness",
@@ -1880,8 +1910,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.pre-tool-use.write-edit-notebook-edit.activity",
@@ -1906,8 +1935,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.pre-tool-use.write-edit-notebook-edit.semantic-conflict",
@@ -1932,8 +1960,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.pre-tool-use.write-edit-notebook-edit.owner-liveness",
@@ -1959,8 +1986,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.pre-tool-use.multi-edit.activity",
@@ -1985,8 +2011,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.pre-tool-use.multi-edit.semantic-conflict",
@@ -2011,8 +2036,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.pre-tool-use.multi-edit.owner-liveness",
@@ -2038,8 +2062,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.semantic-conflict.user-prompt-submit",
@@ -2065,8 +2088,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/coordination-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.codex.pre-tool-use.bash.transaction",
@@ -2091,8 +2113,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/cutover-sequencing-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.transaction",
@@ -2117,8 +2138,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/cutover-sequencing-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.codex.post-tool.transaction",
@@ -2144,8 +2164,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/cutover-sequencing-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.pre-tool-use.bash.transaction",
@@ -2170,8 +2189,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/cutover-sequencing-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.pre-tool-use.write-edit-notebook-edit.transaction",
@@ -2196,8 +2214,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/cutover-sequencing-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.pre-tool-use.multi-edit.transaction",
@@ -2222,8 +2239,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/cutover-sequencing-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.claude.post-tool.transaction",
@@ -2249,8 +2265,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/cutover-sequencing-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     },
     {
       "id": "coord.stop.transaction",
@@ -2276,8 +2291,7 @@
       "recovery": "exact-capability-only",
       "docs": "core/policies/session-coordination.md",
       "test_owner": "tests/agent-hook/fixtures/cutover-sequencing-cases.json",
-      "disposition": "added-coordination",
-      "legacy_handler": null
+      "disposition": "added-coordination"
     }
   ]
 }

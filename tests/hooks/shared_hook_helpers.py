@@ -252,7 +252,7 @@ def inventory_rules(
             continue
         if event is not None and event not in rule["events"]:
             continue
-        if handler is not None and rule["legacy_handler"] != handler:
+        if handler is not None and rule.get("legacy_handler") != handler:
             continue
         if capability is not None and rule["capability"]["id"] != capability:
             continue

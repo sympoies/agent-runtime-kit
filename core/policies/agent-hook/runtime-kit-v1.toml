@@ -80,6 +80,19 @@ override_class = "downgrade-only"
 capability = { id = "runtime-kit.handler.v1", handler_id = "block-direct-python" }
 
 [[rules]]
+id = "runtime.codex.pre-tool-use.bash.remote-ssh-advisory"
+# inventory: {"state_owner":"agent-runtime.remote-ssh-counts.v1","transformation":"advisory","recovery":"config-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability"}
+products = ["codex"]
+events = ["PreToolUse"]
+matcher = "Bash"
+priority = 165
+mode = "enforce"
+failure_posture = "open"
+timeout_posture = "warn"
+override_class = "free"
+capability = { id = "runtime-kit.handler.v1", handler_id = "remote-ssh-advisory" }
+
+[[rules]]
 id = "runtime.codex.pre-tool-use.bash.mcp-secret-scan"
 # inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"mcp-secret-scan"}
 products = ["codex"]
@@ -249,7 +262,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "checkout-lease-guard
 
 [[rules]]
 id = "runtime.codex.session-start.project-readback"
-# inventory: {"state_owner":"none","transformation":"additional-context","recovery":"config-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/agent-hook/test_executable_contract.py","disposition":"added-project-readback","legacy_handler":null}
+# inventory: {"state_owner":"none","transformation":"additional-context","recovery":"config-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/agent-hook/test_executable_contract.py","disposition":"added-project-readback"}
 products = ["codex"]
 events = ["SessionStart"]
 matcher = "compact"
@@ -262,7 +275,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "user-prompt-agent-do
 
 [[rules]]
 id = "runtime.codex.session-start.startup-resume-clear.project-readback"
-# inventory: {"state_owner":"none","transformation":"additional-context","recovery":"config-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/agent-hook/test_executable_contract.py","disposition":"added-project-readback","legacy_handler":null}
+# inventory: {"state_owner":"none","transformation":"additional-context","recovery":"config-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/agent-hook/test_executable_contract.py","disposition":"added-project-readback"}
 products = ["codex"]
 events = ["SessionStart"]
 matcher = "startup|resume|clear"
@@ -275,7 +288,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "user-prompt-agent-do
 
 [[rules]]
 id = "runtime.codex.session-start.startup-resume-clear.user-prompt-agent-memory"
-# inventory: {"state_owner":"none","transformation":"additional-context","recovery":"config-or-exact-capability","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"relocated-startup-capability","legacy_handler":null}
+# inventory: {"state_owner":"none","transformation":"additional-context","recovery":"config-or-exact-capability","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"relocated-startup-capability"}
 products = ["codex"]
 events = ["SessionStart"]
 matcher = "startup|resume|clear"
@@ -349,7 +362,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "checkout-lease-guard
 
 [[rules]]
 id = "runtime.claude.session-start.startup-resume-clear.user-prompt-agent-memory"
-# inventory: {"state_owner":"none","transformation":"additional-context","recovery":"config-or-exact-capability","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"relocated-startup-capability","legacy_handler":null}
+# inventory: {"state_owner":"none","transformation":"additional-context","recovery":"config-or-exact-capability","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"relocated-startup-capability"}
 products = ["claude"]
 events = ["SessionStart"]
 matcher = "startup|resume|clear"
@@ -512,6 +525,19 @@ failure_posture = "closed"
 timeout_posture = "warn"
 override_class = "downgrade-only"
 capability = { id = "runtime-kit.handler.v1", handler_id = "block-direct-python" }
+
+[[rules]]
+id = "runtime.claude.pre-tool-use.bash.remote-ssh-advisory"
+# inventory: {"state_owner":"agent-runtime.remote-ssh-counts.v1","transformation":"advisory","recovery":"config-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability"}
+products = ["claude"]
+events = ["PreToolUse"]
+matcher = "Bash"
+priority = 165
+mode = "enforce"
+failure_posture = "open"
+timeout_posture = "warn"
+override_class = "free"
+capability = { id = "runtime-kit.handler.v1", handler_id = "remote-ssh-advisory" }
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.mcp-secret-scan"
@@ -714,7 +740,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "portable-paths-scan"
 
 [[rules]]
 id = "coord.activity.prompt-stop"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["codex", "claude"]
 events = ["UserPromptSubmit", "Stop"]
 priority = 10
@@ -726,7 +752,7 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.codex.interrupt.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_codex_interrupt_activity_ingress_is_required_and_product_scoped","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_codex_interrupt_activity_ingress_is_required_and_product_scoped","disposition":"added-coordination"}
 products = ["codex"]
 events = ["Interrupt"]
 priority = 10
@@ -738,7 +764,7 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.claude.stop-failure.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_stop_failure_activity_ingress_is_required","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_stop_failure_activity_ingress_is_required","disposition":"added-coordination"}
 products = ["claude"]
 events = ["StopFailure"]
 priority = 10
@@ -750,7 +776,7 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.claude.notification.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_notification_activity_ingress_is_required","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_notification_activity_ingress_is_required","disposition":"added-coordination"}
 products = ["claude"]
 events = ["Notification"]
 matcher = "agent_needs_input|idle_prompt"
@@ -763,7 +789,7 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.claude.permission-request.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_permission_request_activity_ingress_is_required","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_permission_request_activity_ingress_is_required","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PermissionRequest"]
 priority = 10
@@ -775,7 +801,7 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.claude.pre-tool-use.ask-user-question.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_ask_user_question_activity_ingress_is_required","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_ask_user_question_activity_ingress_is_required","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "AskUserQuestion"
@@ -788,7 +814,7 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.claude.post-tool.ask-user-question.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_ask_user_question_activity_ingress_is_required","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_ask_user_question_activity_ingress_is_required","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PostToolUse", "PostToolUseFailure"]
 matcher = "AskUserQuestion"
@@ -801,7 +827,7 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.activity.session-start"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["codex", "claude"]
 events = ["SessionStart"]
 matcher = "startup|resume|clear"
@@ -814,7 +840,7 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.codex.pre-tool-use.bash.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -827,7 +853,7 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.codex.pre-tool-use.bash.semantic-conflict"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -839,7 +865,7 @@ override_class = "locked"
 capability = { id = "agent-session.semantic-conflict.v1", reason_code = "semantic-conflict" }
 [[rules]]
 id = "coord.codex.pre-tool-use.bash.owner-liveness"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -852,7 +878,7 @@ capability = { id = "agent-session.owner-liveness.v1", reason_code = "foreign-wr
 
 [[rules]]
 id = "coord.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit|apply_patch"
@@ -865,7 +891,7 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.semantic-conflict"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit|apply_patch"
@@ -878,7 +904,7 @@ capability = { id = "agent-session.semantic-conflict.v1", reason_code = "semanti
 
 [[rules]]
 id = "coord.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.owner-liveness"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit|apply_patch"
@@ -891,7 +917,7 @@ capability = { id = "agent-session.owner-liveness.v1", reason_code = "foreign-wr
 
 [[rules]]
 id = "coord.claude.pre-tool-use.bash.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -904,7 +930,7 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.claude.pre-tool-use.bash.semantic-conflict"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -917,7 +943,7 @@ capability = { id = "agent-session.semantic-conflict.v1", reason_code = "semanti
 
 [[rules]]
 id = "coord.claude.pre-tool-use.bash.owner-liveness"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -930,7 +956,7 @@ capability = { id = "agent-session.owner-liveness.v1", reason_code = "foreign-wr
 
 [[rules]]
 id = "coord.claude.pre-tool-use.write-edit-notebook-edit.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit"
@@ -943,7 +969,7 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.claude.pre-tool-use.write-edit-notebook-edit.semantic-conflict"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit"
@@ -956,7 +982,7 @@ capability = { id = "agent-session.semantic-conflict.v1", reason_code = "semanti
 
 [[rules]]
 id = "coord.claude.pre-tool-use.write-edit-notebook-edit.owner-liveness"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit"
@@ -969,7 +995,7 @@ capability = { id = "agent-session.owner-liveness.v1", reason_code = "foreign-wr
 
 [[rules]]
 id = "coord.claude.pre-tool-use.multi-edit.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "MultiEdit"
@@ -982,7 +1008,7 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.claude.pre-tool-use.multi-edit.semantic-conflict"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "MultiEdit"
@@ -995,7 +1021,7 @@ capability = { id = "agent-session.semantic-conflict.v1", reason_code = "semanti
 
 [[rules]]
 id = "coord.claude.pre-tool-use.multi-edit.owner-liveness"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "MultiEdit"
@@ -1008,7 +1034,7 @@ capability = { id = "agent-session.owner-liveness.v1", reason_code = "foreign-wr
 
 [[rules]]
 id = "coord.semantic-conflict.user-prompt-submit"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.coordination","transformation":"admission","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["codex", "claude"]
 events = ["UserPromptSubmit"]
 priority = 20
@@ -1020,7 +1046,7 @@ capability = { id = "agent-session.semantic-conflict.v1", reason_code = "semanti
 
 [[rules]]
 id = "coord.codex.pre-tool-use.bash.transaction"
-# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"admit-after-allow","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"admit-after-allow","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -1033,7 +1059,7 @@ capability = { id = "agent-session.coordination.v1", reason_code = "operation-li
 
 [[rules]]
 id = "coord.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.transaction"
-# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"admit-after-allow","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"admit-after-allow","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit|apply_patch"
@@ -1046,7 +1072,7 @@ capability = { id = "agent-session.coordination.v1", reason_code = "operation-li
 
 [[rules]]
 id = "coord.codex.post-tool.transaction"
-# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"complete-or-reconcile","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"complete-or-reconcile","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination"}
 products = ["codex"]
 events = ["PostToolUse", "PostToolUseFailure"]
 matcher = "Bash|Write|Edit|NotebookEdit|apply_patch"
@@ -1059,7 +1085,7 @@ capability = { id = "agent-session.coordination.v1", reason_code = "operation-li
 
 [[rules]]
 id = "coord.claude.pre-tool-use.bash.transaction"
-# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"admit-after-allow","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"admit-after-allow","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -1072,7 +1098,7 @@ capability = { id = "agent-session.coordination.v1", reason_code = "operation-li
 
 [[rules]]
 id = "coord.claude.pre-tool-use.write-edit-notebook-edit.transaction"
-# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"admit-after-allow","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"admit-after-allow","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit"
@@ -1085,7 +1111,7 @@ capability = { id = "agent-session.coordination.v1", reason_code = "operation-li
 
 [[rules]]
 id = "coord.claude.pre-tool-use.multi-edit.transaction"
-# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"admit-after-allow","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"admit-after-allow","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "MultiEdit"
@@ -1098,7 +1124,7 @@ capability = { id = "agent-session.coordination.v1", reason_code = "operation-li
 
 [[rules]]
 id = "coord.claude.post-tool.transaction"
-# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"complete-or-reconcile","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"complete-or-reconcile","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PostToolUse", "PostToolUseFailure"]
 matcher = "Bash|Write|Edit|NotebookEdit|MultiEdit"
@@ -1111,7 +1137,7 @@ capability = { id = "agent-session.coordination.v1", reason_code = "operation-li
 
 [[rules]]
 id = "coord.stop.transaction"
-# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"reconcile","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination","legacy_handler":null}
+# inventory: {"state_owner":"agent-session.work-context.v1","transformation":"reconcile","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/cutover-sequencing-cases.json","disposition":"added-coordination"}
 products = ["codex", "claude"]
 events = ["Stop"]
 priority = 900
