@@ -16,7 +16,7 @@ The inventory and `tests/agent-hook/fixtures/legacy-registrations.tsv` are deriv
 with `python3 scripts/dev/hook_policy_inventory.py --write`; use `--check` for a
 read-only drift check. Add a registration in the bundle with its annotation and
 handler script, then regenerate instead of copying totals into mirrors or tests.
-New registrations use `legacy_handler: null`; existing legacy provenance stays
+New registrations omit `legacy_handler`; existing legacy provenance stays
 unchanged. Dispatcher fixtures select product/event/matcher; expected IDs and
 counts come from the parsed policy. Explicit ingress and capability contracts
 remain independently asserted.

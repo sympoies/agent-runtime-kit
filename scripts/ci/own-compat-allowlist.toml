@@ -182,7 +182,7 @@ expires = "2026-11-30"
 [[allow]]
 path = "core/policies/agent-hook/runtime-kit-v1.toml"
 match = "legacy_handler"
-count = 87
+count = 51
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
@@ -372,7 +372,7 @@ expires = "2026-11-30"
 [[allow]]
 path = "manifests/hook-rules.yaml"
 match = "legacy_handler"
-count = 87
+count = 51
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
@@ -449,7 +449,7 @@ external = "nils-cli 1.36.21"
 [[allow]]
 path = "scripts/dev/hook_policy_inventory.py"
 match = "legacy_handler"
-count = 5
+count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"

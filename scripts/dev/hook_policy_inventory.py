@@ -15,8 +15,11 @@ POLICY_PATH = Path("core/policies/agent-hook/runtime-kit-v1.toml")
 ANNOTATION_PREFIX = "# inventory: "
 ANNOTATION_FIELDS = (
     "state_owner", "transformation", "recovery", "docs", "test_owner",
-    "disposition", "legacy_handler",
+    "disposition",
 )
+# Present only for a rule that still fronts a legacy handler; omitted otherwise.
+LEGACY = "legacy_handler"
+OPTIONAL_ANNOTATION_FIELDS = (LEGACY,)
 RULE_FIELDS = (
     "id", "products", "events", "matcher", "capability", "mode", "priority",
     "failure_posture", "timeout_posture", "override_class",
@@ -43,16 +46,22 @@ def policy_inventory(path: Path) -> dict[str, Any]:
         if len(annotations) != 1:
             raise ValueError(f"{rule['id']}: expected one inventory annotation")
         metadata = json.loads(annotations[0])
-        if not isinstance(metadata, dict) or set(metadata) != set(ANNOTATION_FIELDS):
+        if (
+            not isinstance(metadata, dict)
+            or not set(ANNOTATION_FIELDS) <= set(metadata)
+            or not set(metadata) <= set(ANNOTATION_FIELDS + OPTIONAL_ANNOTATION_FIELDS)
+        ):
             raise ValueError(f"{rule['id']}: invalid inventory annotation fields")
+        if LEGACY in metadata and not (isinstance(metadata[LEGACY], str) and metadata[LEGACY]):
+            raise ValueError(f"{rule['id']}: {LEGACY} must be omitted or a non-empty string")
         derived = {key: rule.get(key) for key in RULE_FIELDS}
-        derived.update((key, metadata[key]) for key in ANNOTATION_FIELDS)
+        derived.update((key, metadata[key]) for key in ANNOTATION_FIELDS + OPTIONAL_ANNOTATION_FIELDS if key in metadata)
         rules.append(derived)
-    legacy = [rule for rule in rules if rule["legacy_handler"] is not None]
+    legacy = [rule for rule in rules if LEGACY in rule]
     return {
         "schema_version": "agent-runtime-kit.hook-rules.v1",
         "policy_bundle": POLICY_PATH.as_posix(),
-        "legacy_handler_count": len({rule["legacy_handler"] for rule in legacy}),
+        "legacy_handler_count": len({rule[LEGACY] for rule in legacy}),
         "legacy_registration_count": sum(
             len(rule["products"]) * len(rule["events"]) for rule in legacy
         ),
@@ -62,9 +71,9 @@ def policy_inventory(path: Path) -> dict[str, Any]:
 
 def legacy_registrations(inventory: dict[str, Any]) -> list[tuple[str, str, str, str]]:
     return [
-        (product, event, rule["matcher"] or "", rule["legacy_handler"])
+        (product, event, rule["matcher"] or "", rule[LEGACY])
         for rule in inventory["rules"]
-        if rule["legacy_handler"] is not None
+        if LEGACY in rule
         for product in rule["products"]
         for event in rule["events"]
     ]

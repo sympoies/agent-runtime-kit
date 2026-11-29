@@ -72,7 +72,6 @@ INVENTORY_RULE_FIELDS = {
     "docs",
     "test_owner",
     "disposition",
-    "legacy_handler",
 }
 
 POLICY_RULE_FIELDS = {
@@ -270,7 +269,7 @@ class AgentHookPolicyContractTests(unittest.TestCase):
         )
         annotation = next(line for line in block.splitlines() if line.startswith(hook_inventory.ANNOTATION_PREFIX))
         metadata = json.loads(annotation.removeprefix(hook_inventory.ANNOTATION_PREFIX))
-        metadata["legacy_handler"] = None
+        metadata.pop("legacy_handler", None)
         extra = block.replace(
             'id = "runtime.codex.pre-tool-use.bash.forge-label-reminder"',
             'id = "fixture.additional-reminder-registration"',
@@ -285,7 +284,7 @@ class AgentHookPolicyContractTests(unittest.TestCase):
             added = generated["rules"][-1]
             self.assertEqual(added["id"], "fixture.additional-reminder-registration")
             self.assertEqual(added["priority"], 225)
-            self.assertIsNone(added["legacy_handler"])
+            self.assertNotIn("legacy_handler", added)
             self.assertEqual(hook_inventory.legacy_registrations(generated), hook_inventory.legacy_registrations(base))
             outputs = hook_inventory.generated_files(root)
             self.assertEqual(
@@ -322,6 +321,34 @@ class AgentHookPolicyContractTests(unittest.TestCase):
             self.assertEqual(inventory.read_text(encoding="utf-8"), '{"rules": []}\n')
             self.assertEqual((root / hook_inventory.POLICY_PATH).read_text(encoding="utf-8"), source)
 
+    def test_inventory_annotation_marks_retained_handlers_only(self) -> None:
+        key = hook_inventory.LEGACY
+        source = POLICY.read_text(encoding="utf-8")
+        annotation = next(
+            line for line in source.splitlines()
+            if line.startswith(hook_inventory.ANNOTATION_PREFIX)
+            and key not in json.loads(line.removeprefix(hook_inventory.ANNOTATION_PREFIX))
+        )
+        metadata = json.loads(annotation.removeprefix(hook_inventory.ANNOTATION_PREFIX))
+        base = hook_inventory.policy_inventory(POLICY)
+        with self.inventory_fixture() as directory:
+            root = Path(directory)
+            for value in ("fixture-handler", None):
+                changed = source.replace(
+                    annotation,
+                    hook_inventory.ANNOTATION_PREFIX + json.dumps({**metadata, key: value}),
+                    1,
+                )
+                self.seed_inventory_fixture(root, changed)
+                path = root / hook_inventory.POLICY_PATH
+                if value is None:
+                    with self.assertRaisesRegex(ValueError, "must be omitted or a non-empty string"):
+                        hook_inventory.policy_inventory(path)
+                    continue
+                rules = hook_inventory.policy_inventory(path)["rules"]
+                self.assertEqual(sum(key in rule for rule in rules), sum(key in rule for rule in base["rules"]) + 1)
+                self.assertIn(value, {rule.get(key) for rule in rules})
+
     def test_missing_inventory_annotation_cannot_erase_provenance(self) -> None:
         source = POLICY.read_text(encoding="utf-8")
         annotation = next(line for line in source.splitlines() if line.startswith(hook_inventory.ANNOTATION_PREFIX))
@@ -337,10 +364,10 @@ class AgentHookPolicyContractTests(unittest.TestCase):
         annotation = next(
             line for line in source.splitlines()
             if line.startswith(hook_inventory.ANNOTATION_PREFIX)
-            and json.loads(line.removeprefix(hook_inventory.ANNOTATION_PREFIX))["legacy_handler"] is not None
+            and "legacy_handler" in json.loads(line.removeprefix(hook_inventory.ANNOTATION_PREFIX))
         )
         metadata = json.loads(annotation.removeprefix(hook_inventory.ANNOTATION_PREFIX))
-        metadata["legacy_handler"] = None
+        metadata.pop("legacy_handler")
         erased = source.replace(annotation, hook_inventory.ANNOTATION_PREFIX + json.dumps(metadata), 1)
         with self.inventory_fixture() as directory:
             root = Path(directory)
@@ -615,18 +642,18 @@ class AgentHookPolicyContractTests(unittest.TestCase):
         ids = [rule["id"] for rule in rules]
         self.assertEqual(len(ids), len(set(ids)), "duplicate inventory rule id")
         for rule in rules:
-            self.assertEqual(set(rule), INVENTORY_RULE_FIELDS, rule.get("id"))
+            self.assertEqual(set(rule) - {"legacy_handler"}, INVENTORY_RULE_FIELDS, rule.get("id"))
 
         dispositions: dict[str, set[str]] = defaultdict(set)
         for rule in rules:
-            handler = rule["legacy_handler"]
+            handler = rule.get("legacy_handler")
             if handler is not None:
                 dispositions[handler].add(rule["disposition"])
         self.assertEqual(set(dispositions), EXPECTED_HANDLERS)
         for handler, values in dispositions.items():
             self.assertEqual(len(values), 1, f"ambiguous disposition for {handler}")
 
-        legacy_rules = [rule for rule in rules if rule["legacy_handler"] is not None]
+        legacy_rules = [rule for rule in rules if "legacy_handler" in rule]
         inventory_registrations = [
             (
                 rule["products"][0],
@@ -648,7 +675,7 @@ class AgentHookPolicyContractTests(unittest.TestCase):
             self.assertEqual(values, sorted(values), key)
             self.assertEqual(len(values), len(set(values)), key)
 
-        added_rules = [rule for rule in rules if rule["legacy_handler"] is None]
+        added_rules = [rule for rule in rules if "legacy_handler" not in rule]
         memory_rules = [rule for rule in added_rules if rule["id"] in MEMORY_RULE_IDS]
         self.assertEqual(len(memory_rules), 2)
         self.assertEqual(
