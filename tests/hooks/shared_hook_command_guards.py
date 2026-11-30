@@ -4335,6 +4335,10 @@ class CommandGuardsTests(HookTestCase):
                         )
                         self.assertEqual(code, 0, stderr)
                         self.assert_blocked(decision, "trusted git-cli executable")
+                        self.assertIn(
+                            "git-cli worktree remove <target> --format json",
+                            str(decision.get("reason", "")),
+                        )
                         self.assertTrue(linked.exists())
 
 

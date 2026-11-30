@@ -2081,6 +2081,117 @@ class CheckoutLeaseTests(HookTestCase):
             sys.modules.pop(spec.name, None)
 
 
+    def test_checkout_lease_removal_refusals_name_failed_condition(self) -> None:
+        # Issue #415: each managed-removal refusal must name the condition it
+        # failed and document the allowed form, so a piped command, a
+        # harness-wrapped (no literal command context) command, and an
+        # environment-assignment command get distinct messages, while a sole
+        # literal removal — bare or with a literal cd prefix — still passes.
+        # The pipe test is tied to the offending segment: a quoted `'|'`
+        # argument or a pipe elsewhere in the command must not mislabel the
+        # named command as piped, and any unquoted pipeline (even into an
+        # inert peer) keeps the bare removal untrusted.
+        spec = importlib.util.spec_from_file_location(
+            "removal_refusal_conditions", HOOK_DIR / "checkout-lease-guard.py"
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        try:
+            spec.loader.exec_module(module)
+            self._check_removal_refusal_conditions(module)
+        finally:
+            sys.modules.pop(spec.name, None)
+
+    def _check_removal_refusal_conditions(self, module) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            primary = root / "primary"
+            self._init_checkout_lease_repo(primary)
+            linked = self._add_checkout_lease_worktree(primary, "feature/refusal-copy")
+            state = root / "state"
+            target = shlex.quote(str(linked))
+            env = {"AGENT_SESSION_COORDINATION_MODE": "advisory",
+                   "AGENT_RUNTIME_STATE_HOME": str(state)}
+
+            def run(command: str) -> dict[str, object] | None:
+                payload = self._checkout_lease_payload(
+                    "owner", primary, tool_name="Bash", command=command)
+                code, decision, stderr = run_hook(
+                    "checkout-lease-guard.py", payload, cwd=primary, env=env)
+                self.assertEqual(code, 0, stderr)
+                return decision
+
+            for command in (
+                f"git-cli worktree remove {target} --format json",
+                f"cd {shlex.quote(str(primary))} && git-cli worktree remove {target} --format json",
+            ):
+                with self.subTest(allowed=command):
+                    self.assert_allowed(run(command))
+                    self.assertTrue(linked.exists(), "PreToolUse never performs cleanup")
+
+            blocked = {
+                "pipe": f"git-cli worktree remove {target} --format json | cut -d' ' -f1",
+                "quoted-pipe": f"ls '|' ; git-cli worktree remove {target} --format json",
+                "ls-then-pipe": f"ls && git-cli worktree remove {target} --format json | cat",
+                "piped-inert-peer": (
+                    f"git-cli worktree remove {target} --format json | echo done"
+                ),
+                "wrapped": self._harness_wrapped(
+                    f"git-cli worktree remove {target} --format json",
+                    str(root / "cwd-sentinel")),
+                "assignment": f"FOO=bar git-cli worktree remove {target} --format json",
+                "assignment-only-segment": f"FOO=1 ; git-cli worktree remove {target} --format json",
+                "dynamic-cd": f"cd $HOME && git-cli worktree remove {target} --format json",
+                "command-p": f"command -p git-cli worktree remove {target} --format json",
+                "cleared-env": f"env -i git-cli worktree remove {target} --format json",
+                "secret-assignment": f"SUPER=do-not-echo git-cli worktree remove {target} --format json",
+                "long-executable": (
+                    f"git-cli worktree remove {target} --format json | {'x' * 200}cat"
+                ),
+            }
+            reasons: dict[str, str] = {}
+            for label, command in blocked.items():
+                decision = run(command)
+                self.assertIsInstance(decision, dict, f"{label}: expected a block")
+                reasons[label] = str(decision["reason"])
+
+            self.assertIn("cannot be piped", reasons["pipe"])
+            self.assertIn("`cut`", reasons["pipe"])
+            self.assertIn("co-resident command `ls`", reasons["quoted-pipe"])
+            self.assertNotIn("cannot be piped", reasons["quoted-pipe"])
+            self.assertIn("co-resident command `ls`", reasons["ls-then-pipe"])
+            self.assertNotIn("cannot be piped", reasons["ls-then-pipe"])
+            self.assertNotIn("`cat`", reasons["ls-then-pipe"])
+            self.assertIn("cannot be piped", reasons["piped-inert-peer"])
+            self.assertIn("`echo`", reasons["piped-inert-peer"])
+            self.assertIn("literal git-cli command", reasons["wrapped"])
+            self.assertIn(module.REMOVAL_ALLOWED_FORM, reasons["wrapped"])
+            self.assertIn("environment-variable assignments (`FOO`)", reasons["assignment"])
+            self.assertNotIn("FOO=bar", reasons["assignment"])
+            self.assertIn(
+                "environment-variable assignments (`FOO`)", reasons["assignment-only-segment"]
+            )
+            self.assertIn("literal `cd <repo>` prefix", reasons["dynamic-cd"])
+            self.assertIn("command -p", reasons["command-p"])
+            self.assertNotIn("re-targeted", reasons["command-p"])
+            self.assertIn("re-targeted", reasons["cleared-env"])
+            self.assertNotIn("command -p", reasons["cleared-env"])
+            self.assertIn("`SUPER`", reasons["secret-assignment"])
+            self.assertNotIn("do-not-echo", reasons["secret-assignment"])
+            self.assertNotIn("x" * 40, reasons["long-executable"])
+            for reason in reasons.values():
+                self.assertIn("git-cli worktree remove <target> --format json", reason)
+            dynamic = {reasons["pipe"], reasons["quoted-pipe"], reasons["wrapped"],
+                       reasons["assignment"], reasons["dynamic-cd"], reasons["command-p"],
+                       reasons["cleared-env"]}
+            self.assertEqual(len(dynamic), 7, "each refusal names its own condition")
+            # The explicit-target classifier branch stays reachable when the
+            # function is consulted without the caller's removal gate.
+            bare_refusal = module.managed_removal_refusal("echo ok", primary)
+            self.assertIn("explicit target", bare_refusal)
+
+
     def test_checkout_lease_advisory_removal_delegates_to_cli(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
