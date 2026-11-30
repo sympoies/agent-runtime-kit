@@ -2260,11 +2260,11 @@ class CheckoutLeaseTests(HookTestCase):
                     "Managed worktree removal cannot be piped: the removal shares a "
                     "pipeline with `cut`.",
                 ),
-                "pipe-inert-peer": (
-                    "git-cli worktree remove /tmp/x | echo done",
-                    "Managed worktree removal cannot be piped: the removal shares a "
-                    "pipeline with `echo`.",
-                ),
+                # An inert pipeline peer (e.g. `echo`) is skipped by the
+                # co-resident scan and reaches the pipe check only after the
+                # git-cli trust check, so its exact body is environment-dependent
+                # when the classifier is consulted directly. It is pinned through
+                # the real hook below, where the trusted git-cli is provided.
                 "assignment": (
                     "FOO=1 ; git-cli worktree remove /tmp/x",
                     "Managed worktree removal cannot carry environment-variable "
@@ -2367,6 +2367,20 @@ class CheckoutLeaseTests(HookTestCase):
                     "the removal must be a sole literal command."
                 ),
                 str(stderr_merge["reason"]),
+            )
+
+            # An inert pipeline peer is skipped by the co-resident scan, so the
+            # "cannot be piped" body is reached through the trusted git-cli path in
+            # the real hook; pin the full body there (the classifier-direct pipe
+            # body is already pinned by the `cut` peer above).
+            inert_pipe = run(f"git-cli worktree remove {target} --format json | echo done")
+            self.assertIsInstance(inert_pipe, dict)
+            self.assertEqual(
+                expect(
+                    "Managed worktree removal cannot be piped: the removal shares a "
+                    "pipeline with `echo`."
+                ),
+                str(inert_pipe["reason"]),
             )
 
 
