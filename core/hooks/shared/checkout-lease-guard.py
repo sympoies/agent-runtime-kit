@@ -1073,15 +1073,43 @@ def managed_worktree_remove_targets(command: str, base: Path) -> list[Path]:
     return [resolve_worktree_remove_target(*target_arguments[0])]
 
 
-def trusted_managed_removal(command: str, base: Path) -> bool:
-    """Delegate one removal to trusted git-cli without acquiring its target lease."""
+REMOVAL_ALLOWED_FORM = (
+    "Allowed form: `cd <repo> && git-cli worktree remove <target> --format json`, or a "
+    "sole `git-cli worktree remove <target> --format json` with an explicit target, as "
+    "the command's only mutation; no pipes, shell setup, or environment-variable "
+    "assignments."
+)
+
+
+def shell_command_pipes(command: str) -> bool:
+    """Return True when the command pipes output into another command."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>()")
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return False
+    return any(
+        token.startswith("|") and not token.startswith("||") for token in tokens
+    )
+
+
+def managed_removal_refusal(command: str, base: Path) -> str:
+    """Return the refusal naming the failed delegation condition, empty when trusted.
+
+    Delegation trusts one removal to git-cli without acquiring its target lease.
+    Literal cd is safe for this target-aware owner. Shell setup can change
+    executable resolution or proof roots and cannot share this delegation.
+    """
     commands = parsed_shell_commands(command)
-    # Literal cd is safe for this target-aware owner. Shell setup can change
-    # executable resolution or proof roots and cannot share this delegation.
     for tokens in commands:
         invocation = invocation_without_redirections(invocation_tokens(tokens))
         if not invocation:
-            return False
+            return (
+                "Managed worktree removal requires a literal git-cli command in a "
+                f"stable shell context: the command has an empty segment. "
+                f"{REMOVAL_ALLOWED_FORM}"
+            )
         executable = os.path.basename(invocation[0])
         if executable == "cd":
             arguments = invocation[1:]
@@ -1090,14 +1118,29 @@ def trusted_managed_removal(command: str, base: Path) -> bool:
             if len(arguments) != 1 or any(
                 character in arguments[0] for character in DYNAMIC_ARGUMENT_CHARS
             ):
-                return False
+                return (
+                    "Managed worktree removal requires a literal `cd <repo>` prefix "
+                    f"with exactly one static directory path. {REMOVAL_ALLOWED_FORM}"
+                )
         elif not is_managed_worktree_remove(invocation) and executable not in {
             "echo", "printf", "pwd", ":", "true",
         }:
-            return False
+            if shell_command_pipes(command):
+                return (
+                    f"Managed worktree removal cannot be piped: the removal shares a "
+                    f"pipeline with `{executable}`. {REMOVAL_ALLOWED_FORM}"
+                )
+            return (
+                "Managed worktree removal requires a literal git-cli command in a "
+                f"stable shell context: found co-resident command `{executable}`. "
+                f"{REMOVAL_ALLOWED_FORM}"
+            )
     targets = managed_worktree_remove_targets(command, base)
     if not targets:
-        return False
+        return (
+            "Managed worktree removal requires a literal git-cli command with an "
+            f"explicit target. {REMOVAL_ALLOWED_FORM}"
+        )
     for tokens in commands:
         invocation = invocation_without_redirections(invocation_tokens(tokens))
         if is_managed_worktree_remove(invocation):
@@ -1108,14 +1151,45 @@ def trusted_managed_removal(command: str, base: Path) -> bool:
             }
             inherited = {name: os.environ[name] for name in environment_names if name in os.environ}
             effective = marker_environment_before_invocation(tokens, environment_names, inherited)
-            return (
-                effective == inherited
-                and tokens[:2] != ["command", "-p"]
-                and invocation_environment_is_stable(invocation, "git-cli")
-                and not any(is_assignment(token) for token in tokens)
-                and resolved_executable_matches(invocation[0], "git-cli", managed_cli=True)
-            )
-    return False
+            if effective != inherited:
+                changed = sorted(
+                    name
+                    for name in environment_names
+                    if effective.get(name) != inherited.get(name)
+                )
+                return (
+                    "Managed worktree removal requires a stable shell context: the "
+                    f"runtime environment is re-targeted before git-cli "
+                    f"(`{' '.join(changed)}`). {REMOVAL_ALLOWED_FORM}"
+                )
+            if tokens[:2] == ["command", "-p"]:
+                return (
+                    "Managed worktree removal cannot be wrapped with `command -p`; "
+                    f"invoke git-cli literally. {REMOVAL_ALLOWED_FORM}"
+                )
+            if not invocation_environment_is_stable(invocation, "git-cli"):
+                return (
+                    "Managed worktree removal requires a stable shell context: the "
+                    f"executable or Git environment is re-targeted before git-cli. "
+                    f"{REMOVAL_ALLOWED_FORM}"
+                )
+            assignments = [token for token in tokens if is_assignment(token)]
+            if assignments:
+                return (
+                    "Managed worktree removal cannot carry environment-variable "
+                    f"assignments (`{' '.join(assignments)}`). {REMOVAL_ALLOWED_FORM}"
+                )
+            if not resolved_executable_matches(invocation[0], "git-cli", managed_cli=True):
+                return (
+                    "Managed worktree removal requires a trusted git-cli executable: "
+                    "the invoked git-cli does not resolve to a trusted installed CLI. "
+                    f"{REMOVAL_ALLOWED_FORM}"
+                )
+            return ""
+    return (
+        "Managed worktree removal requires a literal git-cli command with an "
+        f"explicit target. {REMOVAL_ALLOWED_FORM}"
+    )
 
 
 def semantic_commit_invocation_repo_target(invocation: list[str]) -> str | None:
@@ -3299,12 +3373,10 @@ def main() -> int:
                         if reason:
                             emit_block(reason)
                             return ALLOW
-                if trusted_managed_removal(command, payload_base(payload)):
+                refusal = managed_removal_refusal(command, payload_base(payload))
+                if not refusal:
                     return ALLOW
-                emit_block(
-                    "Managed worktree removal requires a trusted git-cli executable "
-                    "and stable shell context; use a literal git-cli command with an explicit target."
-                )
+                emit_block(refusal)
                 return ALLOW
             except LeaseError as exc:
                 emit_block(lease_error_block_reason(exc))

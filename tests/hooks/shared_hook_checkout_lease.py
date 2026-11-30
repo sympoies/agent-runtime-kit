@@ -2081,6 +2081,58 @@ class CheckoutLeaseTests(HookTestCase):
             sys.modules.pop(spec.name, None)
 
 
+    def test_checkout_lease_removal_refusals_name_failed_condition(self) -> None:
+        # Issue #415: each managed-removal refusal must name the condition it
+        # failed and document the allowed form, so a piped command, a
+        # harness-wrapped (no literal command context) command, and an
+        # environment-assignment command get distinct messages, while a sole
+        # literal removal — bare or with a literal cd prefix — still passes.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            primary = root / "primary"
+            self._init_checkout_lease_repo(primary)
+            linked = self._add_checkout_lease_worktree(primary, "feature/refusal-copy")
+            state = root / "state"
+            target = shlex.quote(str(linked))
+            env = {"AGENT_SESSION_COORDINATION_MODE": "advisory",
+                   "AGENT_RUNTIME_STATE_HOME": str(state)}
+
+            def run(command: str) -> dict[str, object] | None:
+                payload = self._checkout_lease_payload(
+                    "owner", primary, tool_name="Bash", command=command)
+                code, decision, stderr = run_hook(
+                    "checkout-lease-guard.py", payload, cwd=primary, env=env)
+                self.assertEqual(code, 0, stderr)
+                return decision
+
+            for command in (
+                f"git-cli worktree remove {target} --format json",
+                f"cd {shlex.quote(str(primary))} && git-cli worktree remove {target} --format json",
+            ):
+                with self.subTest(allowed=command):
+                    self.assert_allowed(run(command))
+                    self.assertTrue(linked.exists(), "PreToolUse never performs cleanup")
+
+            pipe = run(f"git-cli worktree remove {target} --format json | cut -d' ' -f1")
+            self.assert_blocked(pipe, "cannot be piped")
+            self.assert_blocked(pipe, "cut")
+            wrapped = run(self._harness_wrapped(
+                f"git-cli worktree remove {target} --format json",
+                str(root / "cwd-sentinel")))
+            self.assert_blocked(wrapped, "literal git-cli command")
+            self.assert_blocked(wrapped, "cd <repo> &&")
+            assignment = run(f"FOO=bar git-cli worktree remove {target} --format json")
+            self.assert_blocked(assignment, "environment-variable assignment")
+            self.assert_blocked(assignment, "FOO=bar")
+            for decision in (pipe, wrapped, assignment):
+                self.assertIn(
+                    "git-cli worktree remove <target> --format json",
+                    str(decision["reason"]),  # type: ignore[union-attr]
+                )
+            reasons = [str(decision["reason"]) for decision in (pipe, wrapped, assignment)]
+            self.assertEqual(len(set(reasons)), 3, "each refusal names its own condition")
+
+
     def test_checkout_lease_advisory_removal_delegates_to_cli(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
