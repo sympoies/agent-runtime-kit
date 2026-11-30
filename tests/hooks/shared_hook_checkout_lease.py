@@ -2191,6 +2191,184 @@ class CheckoutLeaseTests(HookTestCase):
             bare_refusal = module.managed_removal_refusal("echo ok", primary)
             self.assertIn("explicit target", bare_refusal)
 
+    def test_checkout_lease_removal_refusals_pin_exact_bodies(self) -> None:
+        # Issue #459 (F7): every reachable managed-removal refusal must pin its
+        # FULL message body, so neither the condition sentence nor the shared
+        # allowed-form tail can drift unnoticed. The allowed form is restated
+        # here as a literal (not read from the module) precisely so a wording
+        # change to REMOVAL_ALLOWED_FORM breaks these assertions.
+        spec = importlib.util.spec_from_file_location(
+            "removal_refusal_pins", HOOK_DIR / "checkout-lease-guard.py"
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        try:
+            spec.loader.exec_module(module)
+            self._check_removal_refusal_exact_bodies(module)
+        finally:
+            sys.modules.pop(spec.name, None)
+
+    def _check_removal_refusal_exact_bodies(self, module) -> None:
+        allowed_form = (
+            "Allowed form: a sole `git-cli worktree remove <target> --format json` "
+            "with an explicit target (`--format json` optional), optionally prefixed "
+            "with a literal `cd <repo> &&`, as the command's only mutation; no pipes, "
+            "shell setup, or environment-variable assignments."
+        )
+        # The literal tail must equal the module's own constant; the per-condition
+        # assertions below pin the complete body including this tail.
+        self.assertEqual(allowed_form, module.REMOVAL_ALLOWED_FORM)
+
+        def expect(sentence: str) -> str:
+            return f"{sentence} {allowed_form}"
+
+        base = Path("/nonexistent-checkout-base")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            primary = root / "primary"
+            self._init_checkout_lease_repo(primary)
+            linked = self._add_checkout_lease_worktree(primary, "feature/pins")
+            state = root / "state"
+            target = shlex.quote(str(linked))
+            env = {"AGENT_SESSION_COORDINATION_MODE": "advisory",
+                   "AGENT_RUNTIME_STATE_HOME": str(state)}
+
+            def classify(command: str) -> str:
+                # The classifier ignores `base`; drive it directly for a stable,
+                # ambient-independent body. Fix the inherited environment so
+                # re-targeted refusals name exactly the variable under test.
+                with mock.patch.dict(
+                    os.environ, {"PATH": os.environ.get("PATH", ""), "HOME": "/realhome"},
+                    clear=True,
+                ):
+                    return module.managed_removal_refusal(command, base)
+
+            cases = {
+                "explicit-target": (
+                    "echo ok",
+                    "Managed worktree removal requires a literal git-cli command "
+                    "with an explicit target.",
+                ),
+                "co-resident": (
+                    "ls ; git-cli worktree remove /tmp/x",
+                    "Managed worktree removal requires a literal git-cli command in "
+                    "a stable shell context: found co-resident command `ls`.",
+                ),
+                "pipe-peer": (
+                    "git-cli worktree remove /tmp/x | cut -dx",
+                    "Managed worktree removal cannot be piped: the removal shares a "
+                    "pipeline with `cut`.",
+                ),
+                "pipe-inert-peer": (
+                    "git-cli worktree remove /tmp/x | echo done",
+                    "Managed worktree removal cannot be piped: the removal shares a "
+                    "pipeline with `echo`.",
+                ),
+                "assignment": (
+                    "FOO=1 ; git-cli worktree remove /tmp/x",
+                    "Managed worktree removal cannot carry environment-variable "
+                    "assignments (`FOO`).",
+                ),
+                "assignment-prefix": (
+                    "FOO=bar git-cli worktree remove /tmp/x",
+                    "Managed worktree removal cannot carry environment-variable "
+                    "assignments (`FOO`).",
+                ),
+                "re-targeted-env": (
+                    "HOME=/elsewhere git-cli worktree remove /tmp/x",
+                    "Managed worktree removal requires a stable shell context: the "
+                    "runtime environment is re-targeted before git-cli (`HOME`).",
+                ),
+                "command-p": (
+                    "command -p git-cli worktree remove /tmp/x",
+                    "Managed worktree removal cannot be wrapped with `command -p`; "
+                    "invoke git-cli literally.",
+                ),
+                "untrusted-executable": (
+                    "/nonexistent/git-cli worktree remove /tmp/x",
+                    "Managed worktree removal requires a trusted git-cli executable: "
+                    "the invoked git-cli does not resolve to a trusted installed CLI.",
+                ),
+                # F5: a sole removal carrying an unquoted output redirection must
+                # name the redirection, not a phantom co-resident command or an
+                # empty segment produced by the splitter.
+                "redirection-stderr-merge": (
+                    "git-cli worktree remove /tmp/x 2>&1",
+                    "Managed worktree removal cannot carry an unquoted redirection; "
+                    "the removal must be a sole literal command.",
+                ),
+                "redirection-out-to-err": (
+                    "git-cli worktree remove /tmp/x >&2",
+                    "Managed worktree removal cannot carry an unquoted redirection; "
+                    "the removal must be a sole literal command.",
+                ),
+                "redirection-both-append": (
+                    "git-cli worktree remove /tmp/x &>>/tmp/f",
+                    "Managed worktree removal cannot carry an unquoted redirection; "
+                    "the removal must be a sole literal command.",
+                ),
+                "redirection-in-dup": (
+                    "git-cli worktree remove /tmp/x <&0",
+                    "Managed worktree removal cannot carry an unquoted redirection; "
+                    "the removal must be a sole literal command.",
+                ),
+                # F6: an over-long variable name is truncated with a marker, so the
+                # echoed body stays bounded.
+                "assignment-long-name": (
+                    ("A" * 20000) + "=v git-cli worktree remove /tmp/x",
+                    "Managed worktree removal cannot carry environment-variable "
+                    f"assignments (`{'A' * 45}...`).",
+                ),
+                "assignment-many-names": (
+                    " ".join(f"VAR{n}=v" for n in range(12))
+                    + " git-cli worktree remove /tmp/x",
+                    "Managed worktree removal cannot carry environment-variable "
+                    "assignments (`VAR0 VAR1 VAR10 VAR11 VAR2 VAR3 VAR4 VAR5 +4 more`).",
+                ),
+            }
+            for label, (command, sentence) in cases.items():
+                with self.subTest(condition=label):
+                    self.assertEqual(expect(sentence), classify(command))
+
+            # The cd-prefix refusal is produced by the caller's scope handler and
+            # carries its own full body.
+            self.assertEqual(
+                expect(
+                    "Managed worktree removal requires a literal `cd <repo>` prefix "
+                    "with exactly one static directory path."
+                ),
+                module.managed_removal_cd_prefix_refusal(),
+            )
+
+            # Plain file redirections on a sole removal stay allowed (no change to
+            # which commands are refused); only the redirection shapes above flip
+            # their label. Confirm through the real hook, not just the classifier.
+            def run(command: str) -> object:
+                payload = self._checkout_lease_payload(
+                    "owner", primary, tool_name="Bash", command=command)
+                code, decision, stderr = run_hook(
+                    "checkout-lease-guard.py", payload, cwd=primary, env=env)
+                self.assertEqual(code, 0, stderr)
+                return decision
+
+            for redirect in (">", ">>", "2>", ">|", "<"):
+                with self.subTest(plain_redirect=redirect):
+                    self.assert_allowed(run(
+                        f"git-cli worktree remove {target} {redirect}{root}/out.log"))
+
+            # The fd-dup redirect through the full hook keeps its refusal and now
+            # names the redirection condition.
+            stderr_merge = run(f"git-cli worktree remove {target} 2>&1")
+            self.assertIsInstance(stderr_merge, dict)
+            self.assertEqual(
+                expect(
+                    "Managed worktree removal cannot carry an unquoted redirection; "
+                    "the removal must be a sole literal command."
+                ),
+                str(stderr_merge["reason"]),
+            )
+
 
     def test_checkout_lease_advisory_removal_delegates_to_cli(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

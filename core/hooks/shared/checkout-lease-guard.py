@@ -1173,6 +1173,15 @@ def command_pipe_peer(command: str) -> str | None:
 
 PUBLIC_COMMAND_LABEL_RE = re.compile(r"[A-Za-z0-9._/@+-]{1,48}\Z")
 ENV_ASSIGNMENT_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+# A segment that, after redirection stripping, is only a bare descriptor number is
+# the operand fragment of an unquoted `&`-bearing redirection (e.g. the `1` split
+# out of `2>&1`), not a co-resident command.
+_REMOVAL_BARE_FD_RE = re.compile(r"\A\d+\Z")
+
+MAX_ASSIGNMENT_ECHO_NAMES = 8
+MAX_ASSIGNMENT_ECHO_NAME_CHARS = 48
+_ASSIGNMENT_ECHO_TRUNCATION = "..."
+_ASSIGNMENT_ECHO_OVERFLOW_SUFFIX = "more"
 
 
 def public_command_label(executable: str) -> str | None:
@@ -1194,11 +1203,60 @@ def assignment_variable_names(tokens: list[str]) -> list[str]:
     return sorted(names)
 
 
+def bounded_assignment_echo(names: list[str]) -> str:
+    """Render validated variable names as a bounded, control-free echo.
+
+    A refusal may name assignment variables but never an unbounded run of them:
+    each name is truncated to a fixed width with a trailing marker and at most
+    ``MAX_ASSIGNMENT_ECHO_NAMES`` names are listed before an overflow marker, so a
+    20,000-character name or a hundred assignments still produce a short reason.
+    Assignment values are never included.
+    """
+    shown = [
+        name[: MAX_ASSIGNMENT_ECHO_NAME_CHARS - len(_ASSIGNMENT_ECHO_TRUNCATION)]
+        + _ASSIGNMENT_ECHO_TRUNCATION
+        if len(name) > MAX_ASSIGNMENT_ECHO_NAME_CHARS
+        else name
+        for name in names[:MAX_ASSIGNMENT_ECHO_NAMES]
+    ]
+    overflow = len(names) - len(shown)
+    if overflow:
+        shown.append(f"+{overflow} {_ASSIGNMENT_ECHO_OVERFLOW_SUFFIX}")
+    return " ".join(shown)
+
+
 def managed_removal_cd_prefix_refusal() -> str:
     return (
         "Managed worktree removal requires a literal `cd <repo>` prefix with exactly "
         f"one static directory path. {REMOVAL_ALLOWED_FORM}"
     )
+
+
+def managed_removal_redirection_refusal() -> str:
+    return (
+        "Managed worktree removal cannot carry an unquoted redirection; the removal "
+        f"must be a sole literal command. {REMOVAL_ALLOWED_FORM}"
+    )
+
+
+def segment_is_redirection_operand(tokens: list[str]) -> bool:
+    """Whether a command segment is a redirection operand, not a real command.
+
+    ``parsed_shell_commands`` splits an unquoted redirection that contains `&`
+    (`2>&1`, `>&2`, `&>f`, `&>>f`, `<&0`) so the operand lands in its own segment
+    beside the removal. That fragment carries no executable: after redirection
+    stripping it is empty (a lone `>f`/`>>f`) or reduces to bare descriptor digits
+    (the `1` of `2>&1`). Both mean the removal itself was written with a
+    redirection the delegation does not support, so it must be named as such
+    rather than as a phantom co-resident command or an empty segment.
+    """
+    words = invocation_tokens(tokens)
+    if not words:
+        return False
+    invocation = invocation_without_redirections(words)
+    if not invocation:
+        return True
+    return all(_REMOVAL_BARE_FD_RE.match(word) for word in invocation)
 
 
 def managed_removal_refusal(command: str, base: Path) -> str:
@@ -1209,6 +1267,7 @@ def managed_removal_refusal(command: str, base: Path) -> str:
     managed_worktree_remove_targets, which the caller has already run). Shell setup
     can change executable resolution or proof roots and cannot share this delegation.
     """
+    saw_redirection_operand = False
     for tokens in parsed_shell_commands(command):
         invocation = invocation_without_redirections(invocation_tokens(tokens))
         if not invocation:
@@ -1216,8 +1275,12 @@ def managed_removal_refusal(command: str, base: Path) -> str:
             if names:
                 return (
                     "Managed worktree removal cannot carry environment-variable "
-                    f"assignments (`{' '.join(names)}`). {REMOVAL_ALLOWED_FORM}"
+                    f"assignments (`{bounded_assignment_echo(names)}`). "
+                    f"{REMOVAL_ALLOWED_FORM}"
                 )
+            if segment_is_redirection_operand(tokens):
+                saw_redirection_operand = True
+                continue
             return (
                 "Managed worktree removal requires a literal git-cli command in a "
                 f"stable shell context: the command has an empty segment. "
@@ -1227,6 +1290,9 @@ def managed_removal_refusal(command: str, base: Path) -> str:
         if is_managed_worktree_remove(invocation) or executable in {
             "cd", "echo", "printf", "pwd", ":", "true",
         }:
+            continue
+        if segment_is_redirection_operand(tokens):
+            saw_redirection_operand = True
             continue
         label = public_command_label(executable)
         if segment_follows_pipe_operator(command, executable):
@@ -1241,6 +1307,8 @@ def managed_removal_refusal(command: str, base: Path) -> str:
             f"{('`' + label + '`') if label else 'another command'}. "
             f"{REMOVAL_ALLOWED_FORM}"
         )
+    if saw_redirection_operand:
+        return managed_removal_redirection_refusal()
     for tokens in parsed_shell_commands(command):
         invocation = invocation_without_redirections(invocation_tokens(tokens))
         if not is_managed_worktree_remove(invocation):
@@ -1276,10 +1344,10 @@ def managed_removal_refusal(command: str, base: Path) -> str:
             )
         if any(is_assignment(token) for token in tokens):
             names = assignment_variable_names(tokens)
+            echoed = bounded_assignment_echo(names) if names else "name withheld"
             return (
                 "Managed worktree removal cannot carry environment-variable "
-                f"assignments (`{' '.join(names) if names else 'name withheld'}`). "
-                f"{REMOVAL_ALLOWED_FORM}"
+                f"assignments (`{echoed}`). {REMOVAL_ALLOWED_FORM}"
             )
         if not resolved_executable_matches(invocation[0], "git-cli", managed_cli=True):
             return (
