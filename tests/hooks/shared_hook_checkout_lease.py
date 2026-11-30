@@ -2113,24 +2113,47 @@ class CheckoutLeaseTests(HookTestCase):
                     self.assert_allowed(run(command))
                     self.assertTrue(linked.exists(), "PreToolUse never performs cleanup")
 
-            pipe = run(f"git-cli worktree remove {target} --format json | cut -d' ' -f1")
-            self.assert_blocked(pipe, "cannot be piped")
-            self.assert_blocked(pipe, "cut")
-            wrapped = run(self._harness_wrapped(
-                f"git-cli worktree remove {target} --format json",
-                str(root / "cwd-sentinel")))
-            self.assert_blocked(wrapped, "literal git-cli command")
-            self.assert_blocked(wrapped, "cd <repo> &&")
-            assignment = run(f"FOO=bar git-cli worktree remove {target} --format json")
-            self.assert_blocked(assignment, "environment-variable assignment")
-            self.assert_blocked(assignment, "FOO=bar")
-            for decision in (pipe, wrapped, assignment):
-                self.assertIn(
-                    "git-cli worktree remove <target> --format json",
-                    str(decision["reason"]),  # type: ignore[union-attr]
-                )
-            reasons = [str(decision["reason"]) for decision in (pipe, wrapped, assignment)]
-            self.assertEqual(len(set(reasons)), 3, "each refusal names its own condition")
+            blocked = {
+                "pipe": f"git-cli worktree remove {target} --format json | cut -d' ' -f1",
+                "quoted-pipe": f"ls '|' ; git-cli worktree remove {target} --format json",
+                "wrapped": self._harness_wrapped(
+                    f"git-cli worktree remove {target} --format json",
+                    str(root / "cwd-sentinel")),
+                "assignment": f"FOO=bar git-cli worktree remove {target} --format json",
+                "assignment-only-segment": f"FOO=1 ; git-cli worktree remove {target} --format json",
+                "dynamic-cd": f"cd $HOME && git-cli worktree remove {target} --format json",
+                "command-p": f"command -p git-cli worktree remove {target} --format json",
+                "cleared-env": f"env -i git-cli worktree remove {target} --format json",
+                "secret-assignment": f"SUPER=do-not-echo git-cli worktree remove {target} --format json",
+                "long-executable": (
+                    f"git-cli worktree remove {target} --format json | {'x' * 200}cat"
+                ),
+            }
+            reasons = {label: str(run(command)["reason"]) for label, command in blocked.items()}
+
+            self.assertIn("cannot be piped", reasons["pipe"])
+            self.assertIn("`cut`", reasons["pipe"])
+            self.assertIn("co-resident command `ls`", reasons["quoted-pipe"])
+            self.assertNotIn("cannot be piped", reasons["quoted-pipe"])
+            self.assertIn("literal git-cli command", reasons["wrapped"])
+            self.assertIn("cd <repo> &&", reasons["wrapped"])
+            self.assertIn("environment-variable assignments (`FOO`)", reasons["assignment"])
+            self.assertNotIn("FOO=bar", reasons["assignment"])
+            self.assertIn(
+                "environment-variable assignments (`FOO`)", reasons["assignment-only-segment"]
+            )
+            self.assertIn("literal `cd <repo>` prefix", reasons["dynamic-cd"])
+            self.assertIn("command -p", reasons["command-p"])
+            self.assertIn("re-targeted", reasons["cleared-env"])
+            self.assertIn("`SUPER`", reasons["secret-assignment"])
+            self.assertNotIn("do-not-echo", reasons["secret-assignment"])
+            self.assertNotIn("x" * 40, reasons["long-executable"])
+            for reason in reasons.values():
+                self.assertIn("git-cli worktree remove <target> --format json", reason)
+            dynamic = {reasons["pipe"], reasons["quoted-pipe"], reasons["wrapped"],
+                       reasons["assignment"], reasons["dynamic-cd"], reasons["command-p"],
+                       reasons["cleared-env"]}
+            self.assertEqual(len(dynamic), 7, "each refusal names its own condition")
 
 
     def test_checkout_lease_advisory_removal_delegates_to_cli(self) -> None:
