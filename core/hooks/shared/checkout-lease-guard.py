@@ -1074,51 +1074,101 @@ def managed_worktree_remove_targets(command: str, base: Path) -> list[Path]:
 
 
 REMOVAL_ALLOWED_FORM = (
-    "Allowed form: `cd <repo> && git-cli worktree remove <target> --format json`, or a "
-    "sole `git-cli worktree remove <target> --format json` with an explicit target, as "
-    "the command's only mutation; no pipes, shell setup, or environment-variable "
-    "assignments."
+    "Allowed form: a sole `git-cli worktree remove <target> --format json` with an "
+    "explicit target (`--format json` optional), optionally prefixed with a literal "
+    "`cd <repo> &&`, as the command's only mutation; no pipes, shell setup, or "
+    "environment-variable assignments."
 )
 
 
-def command_uses_pipe(command: str) -> bool:
-    """Return True when the command pipes output outside of quoting.
+ENV_ASSIGNMENT_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*\Z", re.DOTALL)
+
+
+def shell_word_pipe_flags(command: str) -> list[tuple[str, bool]]:
+    """Return (word, directly-after-unquoted-pipe) pairs for a shell command.
 
     A plain scanner (not shlex) is required here: shlex posix mode strips
     quotes, so a quoted `'|'` argument would be mistaken for a pipe
-    operator. `||` is a conditional separator, not a pipeline.
+    operator. Operator runs `||` (conditional), `>|` (clobber redirect), and
+    `>&` are not pipelines; only a bare `|` (or zsh `|&`) is.
     """
+    words: list[tuple[str, bool]] = []
     quote: str | None = None
+    word: list[str] = []
+    pending_pipe = False
     index = 0
-    while index < len(command):
+    length = len(command)
+
+    def flush() -> None:
+        nonlocal pending_pipe
+        candidate = "".join(word)
+        word.clear()
+        if not candidate:
+            return
+        words.append((candidate, pending_pipe))
+        if pending_pipe and not ENV_ASSIGNMENT_TOKEN_RE.fullmatch(candidate):
+            pending_pipe = False
+
+    while index < length:
         character = command[index]
         if quote == "'":
             if character == "'":
                 quote = None
+            else:
+                word.append(character)
         elif quote == '"':
-            if character == "\\":
+            if character == "\\" and index + 1 < length:
+                word.append(command[index + 1])
                 index += 2
                 continue
             if character == '"':
                 quote = None
+            else:
+                word.append(character)
         elif character == "'":
             quote = "'"
         elif character == '"':
             quote = '"'
-        elif character == "\\":
+        elif character == "\\" and index + 1 < length:
+            word.append(command[index + 1])
             index += 2
             continue
-        elif character == "|":
-            if index + 1 < len(command) and command[index + 1] == "|":
-                index += 2
-                continue
-            if index > 0 and command[index - 1] == ">":
-                # `>|` is the clobber-redirect operator, not a pipeline.
-                index += 1
-                continue
-            return True
+        elif character.isspace():
+            flush()
+        elif character in ";|&<>":
+            flush()
+            end = index
+            while end < length and command[end] in ";|&<>":
+                end += 1
+            pending_pipe = command[index:end] in {"|", "|&"}
+            index = end
+            continue
+        else:
+            word.append(character)
         index += 1
-    return False
+    flush()
+    return words
+
+
+def segment_follows_pipe_operator(command: str, executable: str) -> bool:
+    """Return True when `executable` is the command word piped into directly."""
+    return any(
+        after_pipe and os.path.basename(word) == executable
+        for word, after_pipe in shell_word_pipe_flags(command)
+    )
+
+
+def command_pipe_peer(command: str) -> str | None:
+    """Return the first command word piped into anywhere, or None.
+
+    The bare trusted-removal form requires that no unquoted pipeline exist
+    in the whole command, even when every segment individually looks
+    inert (for example a removal piped into `echo`).
+    """
+    for word, after_pipe in shell_word_pipe_flags(command):
+        if after_pipe and not ENV_ASSIGNMENT_TOKEN_RE.fullmatch(word):
+            return os.path.basename(word)
+    return None
 
 
 PUBLIC_COMMAND_LABEL_RE = re.compile(r"[A-Za-z0-9._/@+-]{1,48}\Z")
@@ -1179,7 +1229,7 @@ def managed_removal_refusal(command: str, base: Path) -> str:
         }:
             continue
         label = public_command_label(executable)
-        if command_uses_pipe(command):
+        if segment_follows_pipe_operator(command, executable):
             return (
                 "Managed worktree removal cannot be piped: the removal shares a "
                 f"pipeline with {('`' + label + '`') if label else 'another command'}. "
@@ -1237,9 +1287,18 @@ def managed_removal_refusal(command: str, base: Path) -> str:
                 "the invoked git-cli does not resolve to a trusted installed CLI. "
                 f"{REMOVAL_ALLOWED_FORM}"
             )
+        peer = command_pipe_peer(command)
+        if peer is not None:
+            label = public_command_label(peer)
+            return (
+                "Managed worktree removal cannot be piped: the removal shares a "
+                f"pipeline with {('`' + label + '`') if label else 'another command'}. "
+                f"{REMOVAL_ALLOWED_FORM}"
+            )
         return ""
-    # Every managed removal already resolved its target in the caller's scope
-    # check, so a command reaching here without a removal invocation cannot exist.
+    # The hook caller only invokes this after confirming a removal invocation
+    # exists, so reaching this point means the classifier was called directly
+    # without that gate; the explicit-target refusal still applies.
     return (
         "Managed worktree removal requires a literal git-cli command with an "
         f"explicit target. {REMOVAL_ALLOWED_FORM}"
