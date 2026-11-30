@@ -23,7 +23,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "README.md"
@@ -32,7 +33,8 @@ count = 2
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/agents/code-review/reviewer-api-contract/AGENT.md.tera"
@@ -69,7 +71,8 @@ count = 1
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/hooks/shared/hook_common.py"
@@ -78,7 +81,8 @@ count = 1
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/hooks/shared/stop-finish-line-gate.py"
@@ -87,7 +91,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/hooks/shared/stop-finish-line-gate.py"
@@ -96,7 +101,8 @@ count = 4
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/hooks/shared/stop-finish-line-gate.py"
@@ -105,7 +111,8 @@ count = 7
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/hooks/shared/stop-finish-line-gate.py"
@@ -114,7 +121,8 @@ count = 3
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/hooks/shared/stop-finish-line-gate.py"
@@ -123,7 +131,8 @@ count = 3
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/hooks/shared/stop-finish-line-gate.py"
@@ -132,7 +141,8 @@ count = 3
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/hooks/shared/stop-finish-line-gate.py"
@@ -141,7 +151,8 @@ count = 4
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/hooks/shared/stop-finish-line-gate.py"
@@ -150,7 +161,8 @@ count = 2
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/hooks/shared/stop-finish-line-gate.py"
@@ -159,7 +171,8 @@ count = 5
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/hooks/shared/stop-finish-line-gate.py"
@@ -168,7 +181,8 @@ count = 2
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/policies/agent-hook/README.md"
@@ -177,7 +191,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/policies/agent-hook/runtime-kit-v1.toml"
@@ -186,7 +201,8 @@ count = 51
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/policies/agent-hook/runtime-kit-v1.toml"
@@ -205,7 +221,8 @@ count = 1
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "core/skills/code-review/code-review-specialists/references/REVIEW_OUTCOME_POSTING_CONTRACT.md"
@@ -269,7 +286,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "docker/entrypoint.sh"
@@ -278,7 +296,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "docs/source/development-reference.md"
@@ -367,7 +386,8 @@ count = 1
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "manifests/hook-rules.yaml"
@@ -376,7 +396,8 @@ count = 51
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "manifests/hook-rules.yaml"
@@ -385,7 +406,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "manifests/hook-rules.yaml"
@@ -394,7 +416,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "manifests/hook-rules.yaml"
@@ -453,7 +476,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "scripts/dev/hook_policy_inventory.py"
@@ -462,7 +486,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "scripts/dev/hook_policy_inventory.py"
@@ -471,7 +496,8 @@ count = 3
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "scripts/dev/hook_policy_inventory.py"
@@ -480,7 +506,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "scripts/dev/hook_policy_inventory.py"
@@ -489,7 +516,8 @@ count = 2
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "scripts/setup.sh"
@@ -498,7 +526,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -507,7 +536,8 @@ count = 2
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -516,7 +546,8 @@ count = 5
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -525,7 +556,8 @@ count = 3
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -534,7 +566,8 @@ count = 3
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -543,7 +576,8 @@ count = 4
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -552,7 +586,8 @@ count = 2
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -561,7 +596,8 @@ count = 23
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -580,7 +616,8 @@ count = 4
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_cutover_contract.py"
@@ -589,7 +626,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_executable_contract.py"
@@ -627,7 +665,8 @@ count = 8
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -645,7 +684,8 @@ count = 2
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -654,7 +694,8 @@ count = 10
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -663,7 +704,8 @@ count = 3
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -672,7 +714,8 @@ count = 3
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -681,7 +724,8 @@ count = 3
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -690,7 +734,8 @@ count = 3
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -708,7 +753,8 @@ count = 2
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -726,7 +772,8 @@ count = 3
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_setup_migration.py"
@@ -735,7 +782,8 @@ count = 1
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_setup_migration.py"
@@ -744,7 +792,8 @@ count = 1
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_setup_migration.py"
@@ -753,7 +802,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/ci/test_nils_cli_version_policy.py"
@@ -772,7 +822,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/hooks/shared_hook_command_guards.py"
@@ -781,7 +832,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/hooks/shared_hook_finish_line.py"
@@ -790,7 +842,8 @@ count = 2
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/hooks/shared_hook_finish_line.py"
@@ -799,7 +852,8 @@ count = 6
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/hooks/shared_hook_finish_line.py"
@@ -808,7 +862,8 @@ count = 9
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/hooks/shared_hook_finish_line.py"
@@ -817,7 +872,8 @@ count = 2
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/hooks/shared_hook_finish_line.py"
@@ -826,7 +882,8 @@ count = 1
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/hooks/shared_hook_finish_line.py"
@@ -835,7 +892,8 @@ count = 1
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/hooks/shared_hook_helpers.py"
@@ -844,7 +902,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/dispatch/run.sh"
@@ -873,7 +932,8 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -882,7 +942,8 @@ count = 1
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -891,7 +952,8 @@ count = 4
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -900,7 +962,8 @@ count = 15
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -909,7 +972,8 @@ count = 9
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -918,7 +982,8 @@ count = 3
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -927,7 +992,8 @@ count = 3
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -936,7 +1002,8 @@ count = 3
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -945,7 +1012,8 @@ count = 3
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -964,7 +1032,8 @@ count = 2
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/codex-agent/run.py"
@@ -983,7 +1052,8 @@ count = 3
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/convergence/run.sh"
@@ -992,7 +1062,8 @@ count = 6
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/convergence/run.sh"
@@ -1001,7 +1072,8 @@ count = 12
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/convergence/run.sh"
@@ -1010,7 +1082,8 @@ count = 2
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/lib/runtime-home.sh"
@@ -1019,7 +1092,8 @@ count = 1
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-11-30"
+expires = "2026-12-31"
+extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/lib/tracker-commands.sh"
