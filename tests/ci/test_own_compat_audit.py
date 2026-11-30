@@ -145,6 +145,24 @@ class OwnCompatAuditTests(unittest.TestCase):
                 result = self.run_audit()
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 
+    def test_second_extension_of_already_extended_row_is_refused(self):
+        # The one-time extension is enforced against fetched main, not merely
+        # the candidate row: a row that already records an extension may not be
+        # pushed out again, even within the 31-day bound.
+        self.allow(expires="2026-12-31",
+                   extension="Coordinator decision 2026-11-30, one-time.")
+        self.write("scripts/ci/own-compat-allowlist.toml", self.baseline.read_text())
+        self.track()
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgSign=false",
+                        "commit", "-qm", "Fixture extended baseline"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+        self.allow(expires="2027-01-15",
+                   extension="Coordinator decision 2026-12-15, one-time.")
+        result = self.run_audit()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("deadline", result.stdout)
+
     def test_stale_row(self):
         self.allow()
         self.write("scripts/example.py", "CURRENT_FORMAT = 2\n")
@@ -166,6 +184,25 @@ class OwnCompatAuditTests(unittest.TestCase):
         result = self.run_audit()
         self.assertEqual(result.returncode, 1)
         self.assertIn("expired", result.stdout)
+
+    def test_expiry_warning_is_non_failing_within_14_days(self):
+        # A row expiring in 10 days warns but still passes (exit 0).
+        self.allow(expires="2026-11-08")
+        result = self.run_audit()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("warning", result.stdout)
+        self.assertIn("scripts/example.py", result.stdout)
+        # The 14-day window is inclusive; the 15th day does not warn.
+        self.allow(expires="2026-11-12")
+        self.assertIn("warning", self.run_audit().stdout)
+        self.allow(expires="2026-11-13")
+        self.assertNotIn("warning", self.run_audit().stdout)
+        # An already-expired row fails and is reported as expired, not a warning.
+        self.allow(expires="2026-10-29")
+        result = self.run_audit()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("expired", result.stdout)
+        self.assertNotIn("warning", result.stdout)
 
     def test_external_support_requires_named_version(self):
         self.allow(kind="external", external="Bash 3.2")
