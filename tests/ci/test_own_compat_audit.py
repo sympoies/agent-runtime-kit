@@ -163,6 +163,53 @@ class OwnCompatAuditTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("deadline", result.stdout)
 
+    def test_stripping_the_extension_field_is_refused(self):
+        # Once fetched main records an extension, the field is immutable:
+        # removing it with the date unchanged must not re-arm a "first"
+        # extension that a later PR could move out another 31 days.
+        self.allow(expires="2026-12-31",
+                   extension="Coordinator decision 2026-11-30, one-time.")
+        self.write("scripts/ci/own-compat-allowlist.toml", self.baseline.read_text())
+        self.track()
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgSign=false",
+                        "commit", "-qm", "Fixture extended baseline"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+        self.allow(expires="2026-12-31")
+        result = self.run_audit()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("deadline", result.stdout)
+
+    def test_strip_then_extend_sequence_is_refused(self):
+        # The blocking chain: strip the field, then move the date with
+        # self-written text. Every step against the same extended main fails,
+        # so the one-time extension cannot be re-armed through the sequence;
+        # an unchanged row still passes.
+        self.allow(expires="2026-12-31",
+                   extension="Coordinator decision 2026-11-30, one-time.")
+        self.write("scripts/ci/own-compat-allowlist.toml", self.baseline.read_text())
+        self.track()
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgSign=false",
+                        "commit", "-qm", "Fixture extended baseline"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+        cases = ({"expires": "2027-01-15"},                              # strip + later
+                 {"expires": "2026-12-31"},                              # strip only
+                 {"expires": "2027-01-15",
+                  "extension": "Coordinator decision 2026-11-30, one-time."},   # +31, same text
+                 {"expires": "2027-01-15",
+                  "extension": "Coordinator decision 2026-12-15, one-time."})   # +31, new text
+        for updates in cases:
+            with self.subTest(updates=updates):
+                self.allow(**updates)
+                result = self.run_audit()
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("deadline", result.stdout)
+        self.allow(expires="2026-12-31",
+                   extension="Coordinator decision 2026-11-30, one-time.")
+        self.assertEqual(self.run_audit().returncode, 0,
+                         self.run_audit().stdout + self.run_audit().stderr)
+
     def test_stale_row(self):
         self.allow()
         self.write("scripts/example.py", "CURRENT_FORMAT = 2\n")
