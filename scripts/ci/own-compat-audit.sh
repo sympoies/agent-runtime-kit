@@ -138,13 +138,18 @@ def ratchet(rows):
         limit = old["count"] if old else cache[path][row["match"]]
         if row["count"] > limit:
             errors.append(f"ratchet: {path} {row['match']} adds occurrences beyond fetched main")
-        # A deadline may move later only with a recorded one-time extension and
-        # by at most 31 days; ownership never moves.
+        # A deadline may move later only as a row's one-time extension: the
+        # fetched-main row must not already carry one, and the move is bounded
+        # to 31 days. Once main records an extension the field is immutable —
+        # stripping or rewriting it would re-arm a "first" extension. Ownership
+        # never moves.
         old_expiry = dt.date.fromisoformat(old["expires"]) if old else None
         later = old is not None and row["expiry"] > old_expiry
-        extended = later and "extension" in row and row["expiry"] <= old_expiry + dt.timedelta(days=31)
+        extended = (later and "extension" in row and "extension" not in old
+                    and row["expiry"] <= old_expiry + dt.timedelta(days=31))
         if old and old["kind"] == "scheduled" and (
             row["kind"] != "scheduled" or row["issue"] != old["issue"] or (later and not extended)
+            or ("extension" in old and row.get("extension") != old["extension"])
         ):
             errors.append(f"ratchet: {path} {row['match']} weakens scheduled removal ownership/deadline")
     return errors
@@ -219,6 +224,7 @@ except (ValueError, TypeError, OSError, subprocess.CalledProcessError) as error:
     sys.exit(2)
 
 errors = ratchet_errors
+warnings = []
 listed = set()
 for row in rows:
     key = row["path"], row["match"]
@@ -230,10 +236,15 @@ for row in rows:
         errors.append(f"count changed: {row['path']} {row['match']} expected={row['count']} actual={count}")
     if args.today >= row["expiry"]:
         errors.append(f"expired: {row['path']} {row['match']} {row['expires']}")
+    elif (row["expiry"] - args.today).days <= 14:
+        warnings.append(f"warning: {row['path']} {row['match']} "
+                        f"expires {row['expires']} in {(row['expiry'] - args.today).days} day(s)")
     if row["kind"] == "rollback-window" and release_date is not None and release_date >= release(row["remove_before_release"]):
         errors.append(f"release-expired: {row['path']} {row['match']} remove before {row['remove_before_release']}")
 for key in sorted(hits.keys() - listed):
     errors.append(f"unlisted: {key[0]}:{lines[key]}: {key[1]} (count={hits[key]})")
+for warning in warnings:
+    print(f"own-compat-audit: {warning}")
 for error in errors:
     print(f"own-compat-audit: {error}")
 if errors:
