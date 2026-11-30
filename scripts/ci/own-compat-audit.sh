@@ -138,9 +138,13 @@ def ratchet(rows):
         limit = old["count"] if old else cache[path][row["match"]]
         if row["count"] > limit:
             errors.append(f"ratchet: {path} {row['match']} adds occurrences beyond fetched main")
+        # A deadline may move later only with a recorded one-time extension and
+        # by at most 31 days; ownership never moves.
+        old_expiry = dt.date.fromisoformat(old["expires"]) if old else None
+        later = old is not None and row["expiry"] > old_expiry
+        extended = later and "extension" in row and row["expiry"] <= old_expiry + dt.timedelta(days=31)
         if old and old["kind"] == "scheduled" and (
-            row["kind"] != "scheduled" or row["issue"] != old["issue"]
-            or row["expiry"] > dt.date.fromisoformat(old["expires"])
+            row["kind"] != "scheduled" or row["issue"] != old["issue"] or (later and not extended)
         ):
             errors.append(f"ratchet: {path} {row['match']} weakens scheduled removal ownership/deadline")
     return errors
@@ -164,8 +168,11 @@ def load_baseline(path):
         if not isinstance(kind, str) or kind not in KINDS:
             raise ValueError("unknown kind")
         extra = {"external"} if kind == "external" else WINDOW if kind == "rollback-window" else set()
-        if set(row) != COMMON | extra:
+        optional = {"extension"} if kind == "scheduled" else set()
+        if not COMMON | extra <= set(row) or set(row) - (COMMON | extra | optional):
             raise ValueError("malformed kind fields")
+        if "extension" in row and (not isinstance(row["extension"], str) or not row["extension"].strip()):
+            raise ValueError("extension must record the coordinator decision")
         if any(not isinstance(row[key], str) or not row[key].strip()
                for key in COMMON - {"count"}):
             raise ValueError("baseline string fields must be nonempty")

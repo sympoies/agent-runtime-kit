@@ -128,6 +128,22 @@ class OwnCompatAuditTests(unittest.TestCase):
         result = self.run_audit()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("deadline", result.stdout)
+        # A recorded one-time extension may move the deadline by at most 31 days.
+        self.allow(expires="2027-01-31", extension="Coordinator decision 2026-11-30, one-time.")
+        result = self.run_audit()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.allow(expires="2027-02-01", extension="Coordinator decision 2026-11-30, one-time.")
+        result = self.run_audit()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("deadline", result.stdout)
+
+    def test_extension_field_is_scheduled_only_and_nonempty(self):
+        for update in ({"extension": ""}, {"extension": 1},
+                       {"kind": "guidance", "extension": "Coordinator decision."}):
+            with self.subTest(update=update):
+                self.allow(**update)
+                result = self.run_audit()
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 
     def test_stale_row(self):
         self.allow()
