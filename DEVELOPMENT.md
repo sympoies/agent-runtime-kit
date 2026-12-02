@@ -61,10 +61,16 @@ The exact path/substrings and occurrence counts in
 `scripts/ci/own-compat-allowlist.toml` inventory existing debt, not permission to
 add compatibility. Every row has a kind, reason, owning public issue and hard
 expiry; deletion slices remove their rows. Unlisted, malformed, stale, changed
-counts and expired rows fail. When fetched `origin/main` is available, the audit
-also rejects new baselined occurrences and weakened scheduled removal deadlines
-or ownership. External rows name supported versions. Narrow negative declarations are ignored; other current defaults, rejection fixtures
-and immutable provenance references require explicit classification.
+counts and expired rows fail; rows within 14 days of expiry print a warning.
+When fetched `origin/main` is available, the audit also rejects new baselined
+occurrences and weakened scheduled removal deadlines or ownership. A scheduled
+row may move its expiry later once, by at most 31 days, by adding an `extension`
+field that records the coordinator decision; once `main` has that field it cannot
+be changed or removed.
+
+External rows name supported versions. Narrow negative declarations are ignored;
+other current defaults, rejection fixtures and immutable provenance references
+require explicit classification.
 
 Before release, run `bash scripts/ci/own-compat-audit.sh --release YYYY.MM.DD`
 with the actual kit release. Rollback windows require the supplied adjacent
