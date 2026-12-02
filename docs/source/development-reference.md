@@ -166,6 +166,8 @@ provider-visible.
 
 ## Refreshing Runtime Surfaces
 
+For a rollout, fast-forward the checkout first, then run the sync with `--apply`.
+
 After managed runtime surface changes land, use
 `scripts/sync-runtime-surfaces.sh` for the daily refresh path. It pulls the
 active checkout, renders and wires the per-product home prompts, renders Codex
