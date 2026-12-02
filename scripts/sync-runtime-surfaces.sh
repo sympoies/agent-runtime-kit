@@ -612,8 +612,12 @@ pull_source() {
   fi
   run_cmd git -C "$SOURCE_ROOT" pull --ff-only
   if [ "$APPLY" = "1" ]; then
-    after="$(git hash-object "$SCRIPT_DIR/sync-runtime-surfaces.sh" "$SCRIPT_DIR/lib/runtime-python.sh")"
+    after="$(git hash-object "$SCRIPT_DIR/sync-runtime-surfaces.sh" "$SCRIPT_DIR/lib/runtime-python.sh" 2>/dev/null)" || after=""
     if [ "$before" != "$after" ]; then
+      if [ ! -f "$SCRIPT_DIR/sync-runtime-surfaces.sh" ]; then
+        err "sync script was removed during pull; rerun from the updated checkout"
+        return 1
+      fi
       log "sync script changed during pull; restarting"
       exec bash "$SCRIPT_DIR/sync-runtime-surfaces.sh" "$@"
     fi
