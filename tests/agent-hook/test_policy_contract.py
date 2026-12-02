@@ -94,7 +94,7 @@ LOCKED_CAPABILITIES = {
 
 COORDINATION_CAPABILITY_COUNTS = Counter(
     {
-        "agent-session.activity.v1": 13,
+        "agent-session.activity.v1": 14,
         "agent-session.semantic-conflict.v1": 6,
         "agent-session.owner-liveness.v1": 5,
         "agent-session.coordination.v1": 8,
@@ -617,6 +617,16 @@ class AgentHookPolicyContractTests(unittest.TestCase):
                 )
         self.assertEqual(request["timeout_posture"], "closed")
         self.assertEqual(clear["timeout_posture"], "warn")
+
+    def test_claude_tool_results_cover_activity_starts(self) -> None:
+        rules = [r for r in load_inventory()["rules"] if r["products"] == ["claude"]
+                 and r["capability"]["id"] == "agent-session.activity.v1"]
+        starts = {tool for r in rules if "PreToolUse" in r["events"]
+                  for tool in r.get("matcher", "").split("|") if tool}
+        for event in ("PostToolUse", "PostToolUseFailure"):
+            results = {tool for r in rules if event in r["events"]
+                       for tool in r.get("matcher", "").split("|") if tool}
+            self.assertEqual(starts - results, set(), event)
 
     def test_inventory_dispositions_cover_every_legacy_handler(self) -> None:
         inventory = load_inventory()

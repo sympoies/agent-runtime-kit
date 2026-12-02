@@ -1659,6 +1659,32 @@
       "disposition": "added-coordination"
     },
     {
+      "id": "coord.claude.post-tool.activity",
+      "products": [
+        "claude"
+      ],
+      "events": [
+        "PostToolUse",
+        "PostToolUseFailure"
+      ],
+      "matcher": "Bash|Write|Edit|NotebookEdit|MultiEdit",
+      "capability": {
+        "id": "agent-session.activity.v1",
+        "reason_code": "agent-activity"
+      },
+      "mode": "enforce",
+      "priority": 10,
+      "failure_posture": "closed",
+      "timeout_posture": "warn",
+      "override_class": "locked",
+      "state_owner": "agent-session.coordination",
+      "transformation": "activity",
+      "recovery": "exact-capability-only",
+      "docs": "core/policies/session-coordination.md",
+      "test_owner": "tests/agent-hook/test_policy_contract.py::test_claude_tool_results_cover_activity_starts",
+      "disposition": "added-coordination"
+    },
+    {
       "id": "coord.activity.session-start",
       "products": [
         "codex",
