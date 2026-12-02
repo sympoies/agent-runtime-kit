@@ -826,6 +826,19 @@ override_class = "locked"
 capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" }
 
 [[rules]]
+id = "coord.claude.post-tool.activity"
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_tool_results_cover_activity_starts","disposition":"added-coordination"}
+products = ["claude"]
+events = ["PostToolUse", "PostToolUseFailure"]
+matcher = "Bash|Write|Edit|NotebookEdit|MultiEdit"
+priority = 10
+mode = "enforce"
+failure_posture = "closed"
+timeout_posture = "warn"
+override_class = "locked"
+capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" }
+
+[[rules]]
 id = "coord.activity.session-start"
 # inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/fixtures/coordination-cases.json","disposition":"added-coordination"}
 products = ["codex", "claude"]
