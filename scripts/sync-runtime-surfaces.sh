@@ -602,11 +602,26 @@ resolve_symlink_target() {
 # -----------------------------------------------------------------------------
 
 pull_source() {
+  local before after
   if [ "$NO_PULL" = "1" ]; then
     log "git pull skipped (--no-pull)"
     return 0
   fi
+  if [ "$APPLY" = "1" ]; then
+    before="$(git hash-object "$SCRIPT_DIR/sync-runtime-surfaces.sh" "$SCRIPT_DIR/lib/runtime-python.sh")"
+  fi
   run_cmd git -C "$SOURCE_ROOT" pull --ff-only
+  if [ "$APPLY" = "1" ]; then
+    after="$(git hash-object "$SCRIPT_DIR/sync-runtime-surfaces.sh" "$SCRIPT_DIR/lib/runtime-python.sh" 2>/dev/null)" || after=""
+    if [ "$before" != "$after" ]; then
+      if [ ! -f "$SCRIPT_DIR/sync-runtime-surfaces.sh" ]; then
+        err "sync script was removed during pull; rerun from the updated checkout"
+        return 1
+      fi
+      log "sync script changed during pull; restarting"
+      exec bash "$SCRIPT_DIR/sync-runtime-surfaces.sh" "$@"
+    fi
+  fi
 }
 
 check_source_counts() {
@@ -4903,7 +4918,7 @@ main() {
 
   log "$PROG_NAME starting (source_root=$SOURCE_ROOT product=$PRODUCT apply=$APPLY no_pull=$NO_PULL no_prune=$NO_PRUNE no_verify=$NO_VERIFY)"
 
-  pull_source
+  pull_source "$@"
   check_source_counts
   sync_agent_hook_policy
   if [ "$AGENT_HOOK_REMOVE" = "1" ]; then
