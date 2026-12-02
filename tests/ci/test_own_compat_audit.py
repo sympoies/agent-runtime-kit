@@ -175,10 +175,12 @@ class OwnCompatAuditTests(unittest.TestCase):
                         "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgSign=false",
                         "commit", "-qm", "Fixture extended baseline"], check=True)
         subprocess.run(["git", "-C", str(self.root), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
-        self.allow(expires="2026-12-31")
-        result = self.run_audit()
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("deadline", result.stdout)
+        for updates in ({}, {"extension": "Edited decision text."}):
+            with self.subTest(updates=updates):
+                self.allow(expires="2026-12-31", **updates)
+                result = self.run_audit()
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("deadline", result.stdout)
 
     def test_strip_then_extend_sequence_is_refused(self):
         # The blocking chain: strip the field, then move the date with

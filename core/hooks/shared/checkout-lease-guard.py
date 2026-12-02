@@ -1173,10 +1173,9 @@ def command_pipe_peer(command: str) -> str | None:
 
 PUBLIC_COMMAND_LABEL_RE = re.compile(r"[A-Za-z0-9._/@+-]{1,48}\Z")
 ENV_ASSIGNMENT_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
-# A segment that, after redirection stripping, is only a bare descriptor number is
-# the operand fragment of an unquoted `&`-bearing redirection (e.g. the `1` split
-# out of `2>&1`), not a co-resident command.
-_REMOVAL_BARE_FD_RE = re.compile(r"\A\d+\Z")
+# A bare descriptor number or close marker may be an operand fragment split
+# from an `&`-bearing redirection, rather than a co-resident command.
+_REMOVAL_BARE_FD_RE = re.compile(r"\A(?:\d+|-)\Z")
 
 MAX_ASSIGNMENT_ECHO_NAMES = 8
 MAX_ASSIGNMENT_ECHO_NAME_CHARS = 48
@@ -1234,7 +1233,7 @@ def managed_removal_cd_prefix_refusal() -> str:
 
 def managed_removal_redirection_refusal() -> str:
     return (
-        "Managed worktree removal cannot carry an unquoted redirection; the removal "
+        "Managed worktree removal cannot carry this shell fragment; the removal "
         f"must be a sole literal command. {REMOVAL_ALLOWED_FORM}"
     )
 
@@ -1245,10 +1244,9 @@ def segment_is_redirection_operand(tokens: list[str]) -> bool:
     ``parsed_shell_commands`` splits an unquoted redirection that contains `&`
     (`2>&1`, `>&2`, `&>f`, `&>>f`, `<&0`) so the operand lands in its own segment
     beside the removal. That fragment carries no executable: after redirection
-    stripping it is empty (a lone `>f`/`>>f`) or reduces to bare descriptor digits
-    (the `1` of `2>&1`). Both mean the removal itself was written with a
-    redirection the delegation does not support, so it must be named as such
-    rather than as a phantom co-resident command or an empty segment.
+    stripping it is empty (a lone `>f`/`>>f`) or reduces to bare descriptor
+    digits or a close marker (the `1` of `2>&1` or `-` of `>&-`). These fragments also occur outside redirections, so the
+    refusal describes the shell fragment without attributing its origin.
     """
     words = invocation_tokens(tokens)
     if not words:
