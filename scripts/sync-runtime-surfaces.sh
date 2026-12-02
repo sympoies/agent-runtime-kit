@@ -765,7 +765,16 @@ verify_home_policy() {
   local report
   local status
 
-  [ "$PRODUCT" = "hermes" ] && return 0
+  if [ "$PRODUCT" = "hermes" ]; then
+    if [ ! -d "$SOURCE_ROOT/core/policies" ]; then
+      if [ "$APPLY" = "1" ]; then
+        err "installed source lacks core/policies/"
+        return 1
+      fi
+      warn "installed source lacks core/policies/"
+    fi
+    return 0
+  fi
   set +e
   report="$(check_home_policy)"
   status=$?

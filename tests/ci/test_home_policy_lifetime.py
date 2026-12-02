@@ -29,7 +29,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 mkdir -p "$root/build/$product"
-printf '# rendered %s home policy @KIT_POLICIES_PATH@\\n' "$product" >"$root/build/$product/AGENT_HOME.md"
+printf '# rendered %s home policy `@KIT_POLICIES_PATH@`\\n' "$product" >"$root/build/$product/AGENT_HOME.md"
 """
 
 BREW_STUB = """#!/usr/bin/env bash
@@ -55,7 +55,7 @@ case "$cmd" in
   render)
     name="${product:-neutral}"
     mkdir -p "$root/build/$name"
-    printf '# rendered %s home policy @KIT_POLICIES_PATH@\n' "$name" >"$root/build/$name/AGENT_HOME.md"
+    printf '# rendered %s home policy `@KIT_POLICIES_PATH@`\n' "$name" >"$root/build/$name/AGENT_HOME.md"
     ;;
   bootstrap-host | doctor) mkdir -p "$root/build/$product" ;;
   *) exit 64 ;;
@@ -136,6 +136,26 @@ class HomePolicyLifetimeTests(unittest.TestCase):
         link = self.home / ".hermes/skills/development-policy/SKILL.md"
         self.assertIn(str(self.source / "core/policies") + "/", link.read_text())
         self.assertNotIn("@KIT_POLICIES_PATH@", link.read_text())
+
+    def test_hermes_verification_rejects_lost_policies_directory(self):
+        self.assertEqual(self.wire("hermes").returncode, 0)
+        (self.source / "core/policies").rmdir()
+        result = self.owner("PRODUCT=hermes; verify_home_policy\n")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("core/policies", result.stdout)
+
+    def test_hermes_install_rejects_missing_policies_directory(self):
+        (self.source / "core/policies").rmdir()
+        result = self.wire("hermes")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("core/policies", result.stdout)
+
+    def test_probe_rejects_path_with_extra_child(self):
+        self.assertEqual(self.wire(*PRODUCTS).returncode, 0)
+        for store in self.store.values():
+            store.write_text("`%s/missing-child/`\n" % (self.source / "core/policies"))
+        code, report = self.probe()
+        self.assertNotEqual(code, 0, report)
 
     def test_probe_rejects_missing_policies_directory(self):
         policies = self.source / "core/policies"

@@ -57,6 +57,8 @@ def materialize(args):
     if POLICIES_MARKER not in data:
         sys.exit("home policy is missing the policies path marker")
     path = os.path.join(os.path.realpath(args.source_root), "core", "policies") + os.sep
+    if not os.path.isdir(path):
+        sys.exit("Installed source lacks core/policies/.")
     write_atomic(args.source, data.replace(POLICIES_MARKER, os.fsencode(path)))
 
 
@@ -111,7 +113,7 @@ def probe(product, link, store_dir, source_root):
             if state == "ok":
                 expected_path = os.fsencode(os.path.join(os.path.realpath(source_root), "core", "policies") + os.sep)
                 with open(target, "rb") as handle:
-                    state = "healthy" if expected_path in handle.read() else "wrong-policy-path"
+                    state = "healthy" if b"`" + expected_path + b"`" in handle.read() else "wrong-policy-path"
         elif not os.path.exists(target):
             state = "dangling"
         else:
