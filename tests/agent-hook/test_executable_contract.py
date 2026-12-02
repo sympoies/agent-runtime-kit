@@ -908,6 +908,40 @@ capability = {{ id = "runtime-kit.handler.v1", handler_id = "remote-ssh-advisory
                 self.assertNotEqual(output.get("continue"), False, output)
                 self.assertTrue(output.get("systemMessage") or output.get("hookSpecificOutput"), output)
 
+    def test_claude_observation_activity_helper_failures_warn(self) -> None:
+        helper_dir = self.root / "observation-helper-bin"
+        helper_dir.mkdir(mode=0o700)
+        helper = helper_dir / "agent-session"
+        env = {**self.env, "PATH": str(helper_dir) + os.pathsep + os.defpath,
+               "AGENT_SESSION_BIN": str(helper), "AGENT_HOOK_HANDLER_TIMEOUT_MS": "100"}
+        events = (("Notification", "notification", {"notification_type": "idle_prompt"}),
+                  ("PermissionRequest", "permission-request", {"tool_name": "Bash"}),
+                  ("PreToolUse", "pre-tool-use.ask-user-question", {"tool_name": "AskUserQuestion"}),
+                  ("PostToolUse", "post-tool.ask-user-question", {"tool_name": "AskUserQuestion"}),
+                  ("PostToolUseFailure", "post-tool.ask-user-question", {"tool_name": "AskUserQuestion"}))
+        blocks = POLICY.read_text().split("[[rules]]")
+        for event, name, fields in events:
+            rule_id = f"coord.claude.{name}.activity"
+            block = next(block for block in blocks if f'id = "{rule_id}"' in block)
+            self.write_policy("[[rules]]" + block)
+            for case, script in (("missing", None), ("old", "exit 64"),
+                                 ("timeout", "exec /bin/sleep 2")):
+                with self.subTest(event=event, case=case):
+                    helper.unlink(missing_ok=True)
+                    if script is not None:
+                        helper.write_text("#!/bin/sh\n" + script + "\n")
+                        helper.chmod(0o700)
+                    payload = {"hook_event_name": event, "cwd": str(REPO_ROOT),
+                               "session_id": "fixture-current", "tool_use_id": "fixture-tool", **fields}
+                    result = self.run_hook("dispatch", "--product", "claude", "--format", "provider",
+                                           payload=payload, env=env)
+                    output = json.loads(result.stdout)
+                    self.assertNotEqual(output.get("continue"), False, output)
+                    self.assertNotEqual(output.get("decision"), "block", output)
+                    self.assertNotEqual(output.get("hookSpecificOutput", {}).get("permissionDecision"), "deny", output)
+                    self.assertNotEqual(output.get("hookSpecificOutput", {}).get("decision", {}).get("behavior"), "deny", output)
+                    self.assertTrue(output.get("systemMessage") or output.get("hookSpecificOutput", {}).get("additionalContext"), output)
+
     def test_runtime_handler_capability_is_bounded_to_owned_roots(self) -> None:
         cases = {
             "block-direct-git-commit": (

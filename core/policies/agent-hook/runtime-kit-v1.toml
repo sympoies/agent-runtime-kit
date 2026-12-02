@@ -776,15 +776,16 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.claude.notification.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_notification_activity_ingress_is_required","disposition":"added-coordination"}
+# Losing an observation is preferable to interrupting the session.
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_notification_activity_ingress_is_required","disposition":"added-coordination"}
 products = ["claude"]
 events = ["Notification"]
 matcher = "agent_needs_input|idle_prompt"
 priority = 10
 mode = "enforce"
-failure_posture = "closed"
+failure_posture = "warn"
 timeout_posture = "warn"
-override_class = "locked"
+override_class = "downgrade-only"
 capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" }
 
 [[rules]]
@@ -801,40 +802,43 @@ capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" 
 
 [[rules]]
 id = "coord.claude.permission-request.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_permission_request_activity_ingress_is_required","disposition":"added-coordination"}
+# Losing an observation is preferable to interrupting the session.
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_permission_request_activity_ingress_is_required","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PermissionRequest"]
 priority = 10
 mode = "enforce"
-failure_posture = "closed"
+failure_posture = "warn"
 timeout_posture = "warn"
-override_class = "locked"
+override_class = "downgrade-only"
 capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" }
 
 [[rules]]
 id = "coord.claude.pre-tool-use.ask-user-question.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_ask_user_question_activity_ingress_is_required","disposition":"added-coordination"}
+# Losing an observation is preferable to interrupting the session.
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_ask_user_question_activity_ingress_is_required","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "AskUserQuestion"
 priority = 10
 mode = "enforce"
-failure_posture = "closed"
-timeout_posture = "closed"
-override_class = "locked"
+failure_posture = "warn"
+timeout_posture = "warn"
+override_class = "downgrade-only"
 capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" }
 
 [[rules]]
 id = "coord.claude.post-tool.ask-user-question.activity"
-# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_ask_user_question_activity_ingress_is_required","disposition":"added-coordination"}
+# Losing an observation is preferable to interrupting the session.
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_ask_user_question_activity_ingress_is_required","disposition":"added-coordination"}
 products = ["claude"]
 events = ["PostToolUse", "PostToolUseFailure"]
 matcher = "AskUserQuestion"
 priority = 10
 mode = "enforce"
-failure_posture = "closed"
+failure_posture = "warn"
 timeout_posture = "warn"
-override_class = "locked"
+override_class = "downgrade-only"
 capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" }
 
 [[rules]]

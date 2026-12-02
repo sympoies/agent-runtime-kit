@@ -542,12 +542,12 @@ class AgentHookPolicyContractTests(unittest.TestCase):
         )
         self.assertEqual(rule["mode"], "enforce")
         self.assertEqual(rule["priority"], 10)
-        self.assertEqual(rule["failure_posture"], "closed")
+        self.assertEqual(rule["failure_posture"], "warn")
         self.assertEqual(rule["timeout_posture"], "warn")
-        self.assertEqual(rule["override_class"], "locked")
+        self.assertEqual(rule["override_class"], "downgrade-only")
         self.assertEqual(rule["state_owner"], "agent-session.coordination")
         self.assertEqual(rule["transformation"], "activity")
-        self.assertEqual(rule["recovery"], "exact-capability-only")
+        self.assertEqual(rule["recovery"], "config-downgrade-or-exact-capability")
         self.assertEqual(
             rule["test_owner"],
             "tests/agent-hook/test_policy_contract.py::"
@@ -574,12 +574,12 @@ class AgentHookPolicyContractTests(unittest.TestCase):
         )
         self.assertEqual(rule["mode"], "enforce")
         self.assertEqual(rule["priority"], 10)
-        self.assertEqual(rule["failure_posture"], "closed")
+        self.assertEqual(rule["failure_posture"], "warn")
         self.assertEqual(rule["timeout_posture"], "warn")
-        self.assertEqual(rule["override_class"], "locked")
+        self.assertEqual(rule["override_class"], "downgrade-only")
         self.assertEqual(rule["state_owner"], "agent-session.coordination")
         self.assertEqual(rule["transformation"], "activity")
-        self.assertEqual(rule["recovery"], "exact-capability-only")
+        self.assertEqual(rule["recovery"], "config-downgrade-or-exact-capability")
         self.assertEqual(
             rule["test_owner"],
             "tests/agent-hook/test_policy_contract.py::"
@@ -620,17 +620,17 @@ class AgentHookPolicyContractTests(unittest.TestCase):
                 )
                 self.assertEqual(rule["mode"], "enforce")
                 self.assertEqual(rule["priority"], 10)
-                self.assertEqual(rule["failure_posture"], "closed")
-                self.assertEqual(rule["override_class"], "locked")
+                self.assertEqual(rule["failure_posture"], "warn")
+                self.assertEqual(rule["override_class"], "downgrade-only")
                 self.assertEqual(rule["state_owner"], "agent-session.coordination")
                 self.assertEqual(rule["transformation"], "activity")
-                self.assertEqual(rule["recovery"], "exact-capability-only")
+                self.assertEqual(rule["recovery"], "config-downgrade-or-exact-capability")
                 self.assertEqual(
                     rule["test_owner"],
                     "tests/agent-hook/test_policy_contract.py::"
                     "test_claude_ask_user_question_activity_ingress_is_required",
                 )
-        self.assertEqual(request["timeout_posture"], "closed")
+        self.assertEqual(request["timeout_posture"], "warn")
         self.assertEqual(clear["timeout_posture"], "warn")
 
     def test_claude_tool_results_cover_activity_starts(self) -> None:
