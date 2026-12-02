@@ -2290,28 +2290,53 @@ class CheckoutLeaseTests(HookTestCase):
                     "Managed worktree removal requires a trusted git-cli executable: "
                     "the invoked git-cli does not resolve to a trusted installed CLI.",
                 ),
-                # F5: a sole removal carrying an unquoted output redirection must
-                # name the redirection, not a phantom co-resident command or an
-                # empty segment produced by the splitter.
+                # Split redirection operands receive the shell-fragment refusal rather
+                # than a phantom co-resident command or empty-segment refusal.
                 "redirection-stderr-merge": (
                     "git-cli worktree remove /tmp/x 2>&1",
-                    "Managed worktree removal cannot carry an unquoted redirection; "
+                    "Managed worktree removal cannot carry this shell fragment; "
                     "the removal must be a sole literal command.",
                 ),
                 "redirection-out-to-err": (
                     "git-cli worktree remove /tmp/x >&2",
-                    "Managed worktree removal cannot carry an unquoted redirection; "
+                    "Managed worktree removal cannot carry this shell fragment; "
                     "the removal must be a sole literal command.",
                 ),
                 "redirection-both-append": (
                     "git-cli worktree remove /tmp/x &>>/tmp/f",
-                    "Managed worktree removal cannot carry an unquoted redirection; "
+                    "Managed worktree removal cannot carry this shell fragment; "
                     "the removal must be a sole literal command.",
                 ),
                 "redirection-in-dup": (
                     "git-cli worktree remove /tmp/x <&0",
-                    "Managed worktree removal cannot carry an unquoted redirection; "
+                    "Managed worktree removal cannot carry this shell fragment; "
                     "the removal must be a sole literal command.",
+                ),
+                "close-output": (
+                    f"git-cli worktree remove {target} >&-",
+                    "Managed worktree removal cannot carry this shell fragment; "
+                    "the removal must be a sole literal command.",
+                ),
+                "close-input": (
+                    f"git-cli worktree remove {target} <&-",
+                    "Managed worktree removal cannot carry this shell fragment; "
+                    "the removal must be a sole literal command.",
+                ),
+                "multi-digit-fd": (
+                    f"git-cli worktree remove {target} <&10",
+                    "Managed worktree removal cannot carry this shell fragment; "
+                    "the removal must be a sole literal command.",
+                ),
+                "assignment-segment-long": (
+                    ("A" * 20000) + f"=v ; git-cli worktree remove {target}",
+                    "Managed worktree removal cannot carry environment-variable "
+                    f"assignments (`{'A' * 45}...`).",
+                ),
+                "assignment-segment-many": (
+                    " ".join(f"VAR{n}=v" for n in range(12))
+                    + f" ; git-cli worktree remove {target}",
+                    "Managed worktree removal cannot carry environment-variable "
+                    "assignments (`VAR0 VAR1 VAR10 VAR11 VAR2 VAR3 VAR4 VAR5 +4 more`).",
                 ),
                 # F6: an over-long variable name is truncated with a marker, so the
                 # echoed body stays bounded.
@@ -2330,6 +2355,15 @@ class CheckoutLeaseTests(HookTestCase):
             for label, (command, sentence) in cases.items():
                 with self.subTest(condition=label):
                     self.assertEqual(expect(sentence), classify(command))
+
+            for command in (
+                f"git-cli worktree remove {target} 2\\>",
+                f"git-cli worktree remove {target} | 0",
+                f"git-cli worktree remove {target} && 1",
+                f"echo ok 2>&1 ; git-cli worktree remove {target}",
+            ):
+                with self.subTest(non_removal_redirect=command):
+                    self.assertNotIn("unquoted redirection", classify(command))
 
             # The cd-prefix refusal is produced by the caller's scope handler and
             # carries its own full body.
@@ -2358,12 +2392,12 @@ class CheckoutLeaseTests(HookTestCase):
                         f"git-cli worktree remove {target} {redirect}{root}/out.log"))
 
             # The fd-dup redirect through the full hook keeps its refusal and now
-            # names the redirection condition.
+            # names the shell fragment.
             stderr_merge = run(f"git-cli worktree remove {target} 2>&1")
             self.assertIsInstance(stderr_merge, dict)
             self.assertEqual(
                 expect(
-                    "Managed worktree removal cannot carry an unquoted redirection; "
+                    "Managed worktree removal cannot carry this shell fragment; "
                     "the removal must be a sole literal command."
                 ),
                 str(stderr_merge["reason"]),
