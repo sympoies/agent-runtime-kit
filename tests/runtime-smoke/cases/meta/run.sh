@@ -697,7 +697,7 @@ case "$command_name" in
     if [ "$target" = "home-prompt" ]; then
       render_product="${product:-neutral}"
       mkdir -p "$source_root/build/$render_product"
-      printf '# AGENT_HOME %s fixture\n' "$render_product" >"$source_root/build/$render_product/AGENT_HOME.md"
+      printf '# AGENT_HOME %s fixture `@KIT_POLICIES_PATH@`\n' "$render_product" >"$source_root/build/$render_product/AGENT_HOME.md"
       printf 'render home-prompt %s\n' "$render_product"
     else
       mkdir -p "$source_root/build/$product/plugins/meta/skills/demo"

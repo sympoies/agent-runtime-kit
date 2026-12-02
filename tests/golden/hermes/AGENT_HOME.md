@@ -40,7 +40,7 @@ Home-scope fallback. A closer
 
 ## Conditional Routing
 
-- Open only needed runbooks in the runtime kit's `core/policies/`:
+- Open only needed runbooks in the installer-rendered path `@KIT_POLICIES_PATH@`:
   `files-hooks-validation.md` (edits, validation), `external-facts.md`
   (unstable facts), `browser-test-routing.md` (rendered interaction),
   `session-coordination.md` (peer delivery/overlap), and `devlog-capability.md`

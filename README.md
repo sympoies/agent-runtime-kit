@@ -120,8 +120,9 @@ copyable prompt in
 
 ## Development workflow
 
-The compact home policy is auto-loaded and routes to the runbooks under
-`core/policies/` by name. Each repository declares its finish-line validation in
+The compact home policy is auto-loaded and names the installed checkout’s
+`core/policies/` path. Run `bash scripts/sync-runtime-surfaces.sh
+--check-home-policy` to check the installed links and policies directory. Each repository declares its finish-line validation in
 a root `VALIDATION.toml`; the finish-line hooks enforce it.
 
 Documentation placement changes can load
