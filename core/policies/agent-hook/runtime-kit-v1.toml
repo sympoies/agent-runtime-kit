@@ -788,6 +788,18 @@ override_class = "locked"
 capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" }
 
 [[rules]]
+id = "coord.claude.permission-denied.activity"
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_permission_denied_activity_ingress_is_required","disposition":"added-coordination"}
+products = ["claude"]
+events = ["PermissionDenied"]
+priority = 10
+mode = "enforce"
+failure_posture = "warn"
+timeout_posture = "warn"
+override_class = "downgrade-only"
+capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" }
+
+[[rules]]
 id = "coord.claude.permission-request.activity"
 # inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_permission_request_activity_ingress_is_required","disposition":"added-coordination"}
 products = ["claude"]

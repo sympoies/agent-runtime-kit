@@ -922,6 +922,12 @@ remove_agent_hook_cutover codex
             ],
             [{"event": "Notification", "matcher": "agent_needs_input|idle_prompt"}],
         )
+        self.assertIn("PermissionDenied", applied["owned_events"])
+        self.assertEqual(
+            [group for group in applied["owned_groups"] if group["event"] == "PermissionDenied"],
+            [{"event": "PermissionDenied"}],
+        )
+        self.assertEqual(len(settings["hooks"]["PermissionDenied"]), 1)
         self.assertIn("PermissionRequest", applied["owned_events"])
         self.assertEqual(
             [

@@ -888,6 +888,26 @@ capability = {{ id = "runtime-kit.handler.v1", handler_id = "remote-ssh-advisory
                 self.assertIn("remote-cli exec example.test -- printf hello", output.get("additionalContext", ""))
                 self.assertNotEqual(output.get("permissionDecision"), "deny")
 
+    def test_claude_permission_denied_helper_failures_warn(self) -> None:
+        helper_dir = self.root / "helper-bin"
+        helper_dir.mkdir(mode=0o700)
+        helper = helper_dir / "agent-session"
+        env = {**self.env, "PATH": str(helper_dir) + os.pathsep + os.defpath, "AGENT_SESSION_BIN": str(helper),
+               "AGENT_HOOK_HANDLER_TIMEOUT_MS": "100"}
+        payload = {"hook_event_name": "PermissionDenied", "cwd": str(REPO_ROOT),
+                   "session_id": "fixture-current", "tool_name": "Bash", "tool_use_id": "fixture-tool"}
+        for case, script in (("missing", None), ("old", "exit 64"),
+                             ("timeout", "exec /bin/sleep 2")):
+            with self.subTest(case=case):
+                if script is not None:
+                    helper.write_text("#!/bin/sh\n" + script + "\n")
+                    helper.chmod(0o700)
+                result = self.run_hook("dispatch", "--product", "claude", "--format", "provider",
+                                       payload=payload, env=env)
+                output = json.loads(result.stdout)
+                self.assertNotEqual(output.get("continue"), False, output)
+                self.assertTrue(output.get("systemMessage") or output.get("hookSpecificOutput"), output)
+
     def test_runtime_handler_capability_is_bounded_to_owned_roots(self) -> None:
         cases = {
             "block-direct-git-commit": (
