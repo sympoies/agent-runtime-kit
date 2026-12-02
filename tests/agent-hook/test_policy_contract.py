@@ -94,7 +94,7 @@ LOCKED_CAPABILITIES = {
 
 COORDINATION_CAPABILITY_COUNTS = Counter(
     {
-        "agent-session.activity.v1": 14,
+        "agent-session.activity.v1": 15,
         "agent-session.semantic-conflict.v1": 6,
         "agent-session.owner-liveness.v1": 5,
         "agent-session.coordination.v1": 8,
@@ -146,6 +146,7 @@ TERMINAL_COORDINATION_GROUPS = {
 
 ACTIVITY_INGRESS_GROUPS = {
     ("codex", "Interrupt", ""),
+    ("claude", "PermissionDenied", ""),
 }
 
 # Exact Claude clarification correlation. The AskUserQuestion request and its
@@ -448,6 +449,18 @@ class AgentHookPolicyContractTests(unittest.TestCase):
     def test_inventory_and_policy_sources_exist(self) -> None:
         self.assertTrue(INVENTORY.is_file(), "missing manifests/hook-rules.yaml")
         self.assertTrue(POLICY.is_file(), "missing versioned runtime-kit policy bundle")
+
+    def test_claude_permission_denied_activity_ingress_is_required(self) -> None:
+        rules = tomllib.loads(POLICY.read_text())["rules"]
+        matching = [rule for rule in rules if rule["id"] == "coord.claude.permission-denied.activity"]
+        self.assertEqual(len(matching), 1)
+        rule = matching[0]
+        self.assertEqual(rule["products"], ["claude"])
+        self.assertEqual(rule["events"], ["PermissionDenied"])
+        self.assertEqual(rule["priority"], 10)
+        self.assertEqual(rule["mode"], "enforce")
+        self.assertEqual(rule["override_class"], "locked")
+        self.assertEqual(rule["capability"], {"id": "agent-session.activity.v1", "reason_code": "agent-activity"})
 
     def test_claude_stop_failure_activity_ingress_is_required(self) -> None:
         matching = [

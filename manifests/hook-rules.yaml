@@ -1583,6 +1583,31 @@
       "disposition": "added-coordination"
     },
     {
+      "id": "coord.claude.permission-denied.activity",
+      "products": [
+        "claude"
+      ],
+      "events": [
+        "PermissionDenied"
+      ],
+      "matcher": null,
+      "capability": {
+        "id": "agent-session.activity.v1",
+        "reason_code": "agent-activity"
+      },
+      "mode": "enforce",
+      "priority": 10,
+      "failure_posture": "closed",
+      "timeout_posture": "warn",
+      "override_class": "locked",
+      "state_owner": "agent-session.coordination",
+      "transformation": "activity",
+      "recovery": "exact-capability-only",
+      "docs": "core/policies/session-coordination.md",
+      "test_owner": "tests/agent-hook/test_policy_contract.py::test_claude_permission_denied_activity_ingress_is_required",
+      "disposition": "added-coordination"
+    },
+    {
       "id": "coord.claude.permission-request.activity",
       "products": [
         "claude"
