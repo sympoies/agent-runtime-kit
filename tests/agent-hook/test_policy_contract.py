@@ -459,7 +459,9 @@ class AgentHookPolicyContractTests(unittest.TestCase):
         self.assertEqual(rule["events"], ["PermissionDenied"])
         self.assertEqual(rule["priority"], 10)
         self.assertEqual(rule["mode"], "enforce")
-        self.assertEqual(rule["override_class"], "locked")
+        self.assertEqual(rule["failure_posture"], "warn")
+        self.assertEqual(rule["timeout_posture"], "warn")
+        self.assertEqual(rule["override_class"], "downgrade-only")
         self.assertEqual(rule["capability"], {"id": "agent-session.activity.v1", "reason_code": "agent-activity"})
 
     def test_claude_stop_failure_activity_ingress_is_required(self) -> None:
