@@ -680,6 +680,9 @@ ensure_home_prompt() {
     exit 1
   fi
 
+  run_cmd runtime_python "$SCRIPT_DIR/lib/home-policy.py" materialize \
+    --source "$rendered" --source-root "$SOURCE_ROOT"
+
   if store_dir="$(home_policy_store_dir "$product")"; then
     owner_managed=1
     run_cmd runtime_python "$SCRIPT_DIR/lib/home-policy.py" publish \

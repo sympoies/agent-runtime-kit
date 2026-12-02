@@ -20,6 +20,7 @@ POLICY_NAME = "AGENT_HOME.md"
 RECORD_NAME = "source.json"
 SCHEMA = "agent-runtime-kit.home-policy.v1"
 SYNC_SCRIPT = "scripts/sync-runtime-surfaces.sh"
+POLICIES_MARKER = b"@KIT_POLICIES_PATH@"
 
 
 def canon(path):
@@ -48,6 +49,15 @@ def write_atomic(path, data):
     finally:
         if os.path.lexists(tmp):
             os.unlink(tmp)
+
+
+def materialize(args):
+    with open(args.source, "rb") as handle:
+        data = handle.read()
+    if POLICIES_MARKER not in data:
+        sys.exit("home policy is missing the policies path marker")
+    path = os.path.join(os.path.realpath(args.source_root), "core", "policies") + os.sep
+    write_atomic(args.source, data.replace(POLICIES_MARKER, os.fsencode(path)))
 
 
 def publish(args):
@@ -98,7 +108,10 @@ def probe(product, link, store_dir, source_root):
         target = link_target(link)
         if target == owned:
             state = read_state(target)
-            state = "healthy" if state == "ok" else state
+            if state == "ok":
+                expected_path = os.fsencode(os.path.join(os.path.realpath(source_root), "core", "policies") + os.sep)
+                with open(target, "rb") as handle:
+                    state = "healthy" if expected_path in handle.read() else "wrong-policy-path"
         elif not os.path.exists(target):
             state = "dangling"
         else:
@@ -115,14 +128,21 @@ def probe(product, link, store_dir, source_root):
 
 def check(args):
     products = [probe(p, link, store, args.source_root) for p, link, store in args.entry]
-    ok = all(item["healthy"] for item in products)
-    print(json.dumps({"schema_version": SCHEMA, "ok": ok, "products": products}, sort_keys=True))
+    policies = os.path.join(os.path.realpath(args.source_root), "core", "policies")
+    policy_ok = os.path.isdir(policies)
+    ok = policy_ok and all(item["healthy"] for item in products)
+    print(json.dumps({"schema_version": SCHEMA, "ok": ok, "products": products,
+                      "policies": {"path": policies, "healthy": policy_ok,
+                                   "message": None if policy_ok else "Installed source lacks core/policies/."}}, sort_keys=True))
     return 0 if ok else 1
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    mat = sub.add_parser("materialize")
+    mat.add_argument("--source", required=True)
+    mat.add_argument("--source-root", required=True)
     pub = sub.add_parser("publish")
     pub.add_argument("--product", required=True)
     pub.add_argument("--source", required=True)
@@ -133,6 +153,9 @@ def main():
     chk.add_argument("--entry", nargs=3, action="append", required=True,
                      metavar=("PRODUCT", "LINK", "STORE_DIR"))
     args = parser.parse_args()
+    if args.command == "materialize":
+        materialize(args)
+        return 0
     if args.command == "publish":
         publish(args)
         return 0

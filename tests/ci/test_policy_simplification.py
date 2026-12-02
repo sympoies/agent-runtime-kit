@@ -438,9 +438,9 @@ class PolicySimplificationContractTests(unittest.TestCase):
             resolved,
         )
 
-    def test_hermes_reads_the_same_runbooks_without_agent_docs(self) -> None:
+    def test_hermes_reads_the_same_installer_rendered_runbooks(self) -> None:
         hermes_home = read("build/hermes/AGENT_HOME.md")
-        self.assertIn("runtime kit's `core/policies/`", hermes_home)
+        self.assertIn("`@KIT_POLICIES_PATH@`", hermes_home)
         self.assertNotIn("agent-docs", hermes_home)
         self.assertNotIn("$AGENT_DOCS_HOME", hermes_home)
         edit_contract = " ".join(read("core/policies/files-hooks-validation.md").split())

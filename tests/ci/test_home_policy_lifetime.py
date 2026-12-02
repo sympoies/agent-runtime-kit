@@ -29,7 +29,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 mkdir -p "$root/build/$product"
-printf '# rendered %s home policy\\n' "$product" >"$root/build/$product/AGENT_HOME.md"
+printf '# rendered %s home policy @KIT_POLICIES_PATH@\\n' "$product" >"$root/build/$product/AGENT_HOME.md"
 """
 
 BREW_STUB = """#!/usr/bin/env bash
@@ -55,7 +55,7 @@ case "$cmd" in
   render)
     name="${product:-neutral}"
     mkdir -p "$root/build/$name"
-    printf '# rendered %s home policy\n' "$name" >"$root/build/$name/AGENT_HOME.md"
+    printf '# rendered %s home policy @KIT_POLICIES_PATH@\n' "$name" >"$root/build/$name/AGENT_HOME.md"
     ;;
   bootstrap-host | doctor) mkdir -p "$root/build/$product" ;;
   *) exit 64 ;;
@@ -87,6 +87,7 @@ class HomePolicyLifetimeTests(unittest.TestCase):
         for path in (self.source / "scripts", self.source / "manifests", self.home / ".claude",
                      self.home / ".codex", self.bin):
             path.mkdir(parents=True)
+        (self.source / "core/policies").mkdir(parents=True)
         (self.source / "AGENT_HOME.md").write_text("# raw policy\n")
         (self.source / "manifests/skills.yaml").write_text("skills: []\n")
         (self.source / "scripts/sync-runtime-surfaces.sh").write_text("#!/usr/bin/env bash\n")
@@ -130,13 +131,29 @@ class HomePolicyLifetimeTests(unittest.TestCase):
         _, report = self.probe()
         return {item["product"]: item["state"] for item in report["products"]}
 
+    def test_hermes_policy_contains_installed_source_path(self):
+        self.assertEqual(self.wire("hermes").returncode, 0)
+        link = self.home / ".hermes/skills/development-policy/SKILL.md"
+        self.assertIn(str(self.source / "core/policies") + "/", link.read_text())
+        self.assertNotIn("@KIT_POLICIES_PATH@", link.read_text())
+
+    def test_probe_rejects_missing_policies_directory(self):
+        policies = self.source / "core/policies"
+        self.assertEqual(self.wire(*PRODUCTS).returncode, 0)
+        code, report = self.probe()
+        self.assertEqual(code, 0, report)
+        policies.rmdir()
+        code, report = self.probe()
+        self.assertNotEqual(code, 0, report)
+        self.assertIn("core/policies", json.dumps(report))
+
     def test_installed_policy_survives_build_cleanup(self):
         proc = self.wire(*PRODUCTS)
         self.assertEqual(proc.returncode, 0, proc.stdout)
         shutil.rmtree(self.source / "build")  # only the fixture's rebuildable render output
         for product in PRODUCTS:
             with self.subTest(product=product):
-                self.assertIn("rendered %s home policy" % product, self.links[product].read_text())
+                self.assertIn(str(self.source / "core/policies") + "/", self.links[product].read_text())
         code, report = self.probe()
         self.assertEqual(code, 0, report)
         self.assertTrue(report["ok"])
@@ -160,11 +177,13 @@ class HomePolicyLifetimeTests(unittest.TestCase):
                 store.write_text("")
             elif kind == "unreadable":
                 store.chmod(0)
+            elif kind == "wrong-policy-path":
+                store.write_text("wrong policy location\n")
             elif kind == "foreign":
                 link.unlink()
                 link.symlink_to(foreign)
 
-        for kind in ("absent", "dangling", "empty", "unreadable", "foreign"):
+        for kind in ("absent", "dangling", "empty", "unreadable", "foreign", "wrong-policy-path"):
             with self.subTest(kind=kind):
                 if kind == "unreadable" and os.geteuid() == 0:
                     self.skipTest("root bypasses file modes")
@@ -227,6 +246,7 @@ class HomePolicyLifetimeTests(unittest.TestCase):
         checkout = home / ".config/agent-runtime-kit"
         (checkout / "scripts").mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "-C", str(checkout), "init", "-q"], check=True)
+        (checkout / "core/policies").mkdir(parents=True)
         (checkout / "AGENT_HOME.md").write_text("# raw policy\n")
         wrapper = checkout / "scripts/sync-runtime-surfaces.sh"
         wrapper.write_text(SYNC_WRAPPER)
