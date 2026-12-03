@@ -47,6 +47,9 @@ def values(args, key):
 
 class Fixture:
     def __init__(self, root):
+        # TMPDIR may itself be a symlink; subprocesses and artifact checks use
+        # physical paths, so build every fixture path from the same root.
+        root = root.resolve()
         self.root = root
         self.home = root / 'home'
         self.codex_home = self.home / '.codex'
