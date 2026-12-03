@@ -98,6 +98,29 @@ class CommandGuardsTests(HookTestCase):
                     self.assertEqual(code, 0, stderr)
                     self.assertNotIn("remote-cli", json.dumps(decision))
 
+    def test_remote_ssh_advisory_stdin_context(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for command, expected in (
+                ("echo hi > >(ssh example.test cat)", False),
+                ("tar -cf >(ssh example.test cat) dir", False),
+                ("tar czf - dir > >(ssh example.test 'cat > backup.tgz')", False),
+                ("bash -c 'cat data | ssh example.test cat'", False),
+                ("eval 'ssh example.test cat < data'", False),
+                ("cat data | bash -c 'ssh example.test cat'", False),
+                ("(ssh example.test cat) < data", False),
+                ("ssh example.test 'ps aux | grep sshd'", True),
+                ("ssh example.test 'sort < /etc/hosts'", True),
+                ("ssh example.test journalctl | tail -20", True),
+                ("ssh example.test uptime; ls | wc -l", True),
+                ("echo '<tag>'; ssh example.test uptime", True),
+            ):
+                with self.subTest(command=command):
+                    code, decision, stderr = run_hook(
+                        "remote-ssh-advisory.py", command_payload(command), env={"XDG_STATE_HOME": tmp}
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assertEqual("remote-cli" in json.dumps(decision), expected)
+
     def test_delivery_cd_symlink_loop_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             loop = Path(tmp) / "loop"

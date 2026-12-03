@@ -6,6 +6,7 @@ import datetime
 import fcntl
 import json
 import os
+import re
 import shlex
 import sys
 from pathlib import Path, PurePosixPath
@@ -19,10 +20,10 @@ SSH_VALUE_OPTIONS = set("BbcDEeFIiJLlmOopQRSWw")
 
 def tokens(command: str) -> list[str]:
     try:
-        lexer = shlex.shlex(normalize_command_separators(strip_heredoc_bodies(command, inert_only=True)), posix=True, punctuation_chars=";&|()")
+        lexer = shlex.shlex(normalize_command_separators(strip_heredoc_bodies(command, inert_only=True)), posix=True, punctuation_chars=";&|()<>")
         lexer.whitespace_split = True
         lexer.commenters = ""
-        return list(lexer)
+        return [part for token in lexer for part in (re.findall(r"[<>]+|[;&|]+|[()]", token) if token and all(c in ";&|()<>" for c in token) else [token])]
     except ValueError:
         return []
 
@@ -85,26 +86,36 @@ def advisory(host: str, remote: str) -> str:
     return "Consider: remote-cli shell --script-file <local-script-file> " + shlex.quote(host) + " (put the remote script in the file)."
 
 
-def invocations(command: str, depth: int = 0):
+def invocations(command: str, depth: int = 0, inherited_stdin: bool = False):
     if depth > 5:
         return
+    parsed = tokens(command)
+    # A redirected group or process substitution can feed any nested command.
+    compound_stdin = ("(" in parsed and any(token.startswith("<") for token in parsed)) or any(
+        parsed[i] == ">" and parsed[i + 1] == "(" for i in range(len(parsed) - 1)
+    )
     simple: list[str] = []
-    for token in [*tokens(command), ";"]:
+    previous = ";"
+    for token in [*parsed, ";"]:
         if token in SEPARATORS or token and all(c in ";&|()" for c in token):
             args = invocation_tokens(simple)
+            stdin_possible = inherited_stdin or compound_stdin or previous in {"|", "|&"} or any(
+                part.startswith("<") for part in simple if part and all(c in "<>" for c in part)
+            )
             if args:
                 name = PurePosixPath(args[0]).name
                 if name == "ssh":
                     result = ssh_target(args[1:])
                     if result:
-                        yield "raw_ssh", result
+                        yield "raw_ssh", None if stdin_possible else result
                 elif name == "remote-cli" and len(args) > 1 and args[1] in {"exec", "shell"}:
                     yield "remote_cli", None
                 else:
                     nested = nested_shell_payload(args)
                     if nested:
-                        yield from invocations(nested, depth + 1)
+                        yield from invocations(nested, depth + 1, stdin_possible)
             simple = []
+            previous = token
         else:
             simple.append(token)
 
@@ -137,10 +148,7 @@ def main() -> int:
     command = command_from(read_payload())
     found = list(invocations(command))
     count(found)
-    # Shell grouping and nested commands can propagate stdin to ssh. If the
-    # source cannot be ruled out, suppress every rewrite in this command.
-    stdin_possible = "<" in command or "|" in command.replace("||", "")
-    messages = [advisory(*value) for kind, value in found if kind == "raw_ssh" and value and not stdin_possible]
+    messages = [advisory(*value) for kind, value in found if kind == "raw_ssh" and value]
     if messages:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "\n".join(messages)}}))
     return 0
