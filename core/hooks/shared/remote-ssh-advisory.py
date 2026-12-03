@@ -23,7 +23,7 @@ def tokens(command: str) -> list[str]:
         lexer = shlex.shlex(normalize_command_separators(strip_heredoc_bodies(command, inert_only=True)), posix=True, punctuation_chars=";&|()<>")
         lexer.whitespace_split = True
         lexer.commenters = ""
-        return [part for token in lexer for part in (re.findall(r"[<>]+|[;&|]+|[()]", token) if token and all(c in ";&|()<>" for c in token) else [token])]
+        return [part for token in lexer for part in (re.findall(r"[<>]+|[;]+|[&|]+|[()]", token) if token and all(c in ";&|()<>" for c in token) else [token])]
     except ValueError:
         return []
 
@@ -90,8 +90,12 @@ def invocations(command: str, depth: int = 0, inherited_stdin: bool = False):
     if depth > 5:
         return
     parsed = tokens(command)
-    # A redirected group or process substitution can feed any nested command.
-    compound_stdin = ("(" in parsed and any(token.startswith("<") for token in parsed)) or any(
+    # Input can be inherited by shell groups, loops, heredoc scripts, and
+    # later commands after exec. When its scope is unclear, omit rewrites.
+    has_input = any(token and all(c in "<>" for c in token) and "<" in token for token in parsed)
+    has_pipe = any(token in {"|", "|&"} for token in parsed)
+    compound = any(token in {"(", ")", "{", "}", "if", "then", "fi", "while", "until", "for", "do", "done", "case", "esac"} for token in parsed)
+    compound_stdin = has_input or (has_pipe and compound) or any(
         parsed[i] == ">" and parsed[i + 1] == "(" for i in range(len(parsed) - 1)
     )
     simple: list[str] = []
@@ -114,8 +118,9 @@ def invocations(command: str, depth: int = 0, inherited_stdin: bool = False):
                     nested = nested_shell_payload(args)
                     if nested:
                         yield from invocations(nested, depth + 1, stdin_possible)
+            if token != ";" or simple or previous not in {"|", "|&"}:
+                previous = token
             simple = []
-            previous = token
         else:
             simple.append(token)
 
