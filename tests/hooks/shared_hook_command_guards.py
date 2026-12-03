@@ -83,6 +83,73 @@ class CommandGuardsTests(HookTestCase):
                     self.assertEqual(code, 0, stderr)
                     self.assertIn(expected, decision["hookSpecificOutput"]["additionalContext"])
 
+    def test_remote_ssh_advisory_suppresses_stdin_rewrites(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for command in (
+                "cat data | ssh example.test cat",
+                "ssh example.test cat < data",
+                "ssh example.test cat <<EOF\ndata\nEOF",
+                "ssh example.test cat <<< data",
+            ):
+                with self.subTest(command=command):
+                    code, decision, stderr = run_hook(
+                        "remote-ssh-advisory.py", command_payload(command), env={"XDG_STATE_HOME": tmp}
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assertNotIn("remote-cli", json.dumps(decision))
+
+    def test_remote_ssh_advisory_stdin_context(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for command, expected in (
+                ("echo hi > >(ssh example.test cat)", False),
+                ("tar -cf >(ssh example.test cat) dir", False),
+                ("tar czf - dir > >(ssh example.test 'cat > backup.tgz')", False),
+                ("bash -c 'cat data | ssh example.test cat'", False),
+                ("eval 'ssh example.test cat < data'", False),
+                ("cat data | bash -c 'ssh example.test cat'", False),
+                ("(ssh example.test cat) < data", False),
+                ("ssh example.test 'ps aux | grep sshd'", True),
+                ("ssh example.test 'sort < /etc/hosts'", True),
+                ("ssh example.test journalctl | tail -20", True),
+                ("ssh example.test uptime; ls | wc -l", True),
+                ("echo '<tag>'; ssh example.test uptime", True),
+            ):
+                with self.subTest(command=command):
+                    code, decision, stderr = run_hook(
+                        "remote-ssh-advisory.py", command_payload(command), env={"XDG_STATE_HOME": tmp}
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assertEqual("remote-cli" in json.dumps(decision), expected)
+
+    def test_remote_ssh_advisory_inherited_and_descriptor_input(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for command in (
+                "cat data |\nssh example.test cat",
+                "cat data |\n\nssh example.test cat",
+                "cat data | # send it\nssh example.test cat",
+                "cat data |\n# send it\nssh example.test cat",
+                "make |&\n\nssh example.test cat",
+                "cat data | (ssh example.test cat)",
+                "cat data | { echo x; ssh example.test cat; }",
+                "cat data | while read h; do ssh example.test cat; done",
+                "cat data | if true; then ssh example.test cat; fi",
+                "{ ssh example.test cat; } < data",
+                "while read h; do ssh $h uptime; done < hosts",
+                "if true; then ssh example.test cat; fi < data",
+                "exec < data; ssh example.test cat",
+                "bash <<EOF\nssh example.test cat\necho rest\nEOF",
+                "ssh example.test cat 2>&1 < data",
+                "ssh example.test cat >&2 < data",
+                "ssh example.test cat &>log < data",
+                "ssh example.test cat 2>&1 <<< data",
+            ):
+                with self.subTest(command=command):
+                    code, decision, stderr = run_hook(
+                        "remote-ssh-advisory.py", command_payload(command), env={"XDG_STATE_HOME": tmp}
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assertNotIn("remote-cli", json.dumps(decision))
+
     def test_delivery_cd_symlink_loop_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             loop = Path(tmp) / "loop"

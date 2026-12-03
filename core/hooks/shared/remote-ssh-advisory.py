@@ -6,6 +6,7 @@ import datetime
 import fcntl
 import json
 import os
+import re
 import shlex
 import sys
 from pathlib import Path, PurePosixPath
@@ -19,10 +20,10 @@ SSH_VALUE_OPTIONS = set("BbcDEeFIiJLlmOopQRSWw")
 
 def tokens(command: str) -> list[str]:
     try:
-        lexer = shlex.shlex(normalize_command_separators(strip_heredoc_bodies(command, inert_only=True)), posix=True, punctuation_chars=";&|()")
+        lexer = shlex.shlex(normalize_command_separators(strip_heredoc_bodies(command, inert_only=True)), posix=True, punctuation_chars=";&|()<>")
         lexer.whitespace_split = True
         lexer.commenters = ""
-        return list(lexer)
+        return [part for token in lexer for part in (re.findall(r"[<>]+|[;]+|[&|]+|[()]", token) if token and all(c in ";&|()<>" for c in token) else [token])]
     except ValueError:
         return []
 
@@ -85,25 +86,40 @@ def advisory(host: str, remote: str) -> str:
     return "Consider: remote-cli shell --script-file <local-script-file> " + shlex.quote(host) + " (put the remote script in the file)."
 
 
-def invocations(command: str, depth: int = 0):
+def invocations(command: str, depth: int = 0, inherited_stdin: bool = False):
     if depth > 5:
         return
+    parsed = tokens(command)
+    # Input can be inherited by shell groups, loops, heredoc scripts, and
+    # later commands after exec. When its scope is unclear, omit rewrites.
+    has_input = any(token and all(c in "<>" for c in token) and "<" in token for token in parsed)
+    has_pipe = any(token in {"|", "|&"} for token in parsed)
+    compound = any(token in {"(", ")", "{", "}", "if", "then", "fi", "while", "until", "for", "do", "done", "case", "esac"} for token in parsed)
+    compound_stdin = has_input or (has_pipe and (compound or "\n" in command)) or any(
+        parsed[i] == ">" and parsed[i + 1] == "(" for i in range(len(parsed) - 1)
+    )
     simple: list[str] = []
-    for token in [*tokens(command), ";"]:
+    previous = ";"
+    for token in [*parsed, ";"]:
         if token in SEPARATORS or token and all(c in ";&|()" for c in token):
             args = invocation_tokens(simple)
+            stdin_possible = inherited_stdin or compound_stdin or previous in {"|", "|&"} or any(
+                part.startswith("<") for part in simple if part and all(c in "<>" for c in part)
+            )
             if args:
                 name = PurePosixPath(args[0]).name
                 if name == "ssh":
                     result = ssh_target(args[1:])
                     if result:
-                        yield "raw_ssh", result
+                        yield "raw_ssh", None if stdin_possible else result
                 elif name == "remote-cli" and len(args) > 1 and args[1] in {"exec", "shell"}:
                     yield "remote_cli", None
                 else:
                     nested = nested_shell_payload(args)
                     if nested:
-                        yield from invocations(nested, depth + 1)
+                        yield from invocations(nested, depth + 1, stdin_possible)
+            if token != ";" or simple or previous not in {"|", "|&"}:
+                previous = token
             simple = []
         else:
             simple.append(token)
@@ -134,7 +150,8 @@ def count(found: list[tuple[str, object]]) -> None:
 
 
 def main() -> int:
-    found = list(invocations(command_from(read_payload())))
+    command = command_from(read_payload())
+    found = list(invocations(command))
     count(found)
     messages = [advisory(*value) for kind, value in found if kind == "raw_ssh" and value]
     if messages:
