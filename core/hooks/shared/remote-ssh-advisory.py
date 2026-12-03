@@ -95,7 +95,7 @@ def invocations(command: str, depth: int = 0, inherited_stdin: bool = False):
     has_input = any(token and all(c in "<>" for c in token) and "<" in token for token in parsed)
     has_pipe = any(token in {"|", "|&"} for token in parsed)
     compound = any(token in {"(", ")", "{", "}", "if", "then", "fi", "while", "until", "for", "do", "done", "case", "esac"} for token in parsed)
-    compound_stdin = has_input or (has_pipe and compound) or any(
+    compound_stdin = has_input or (has_pipe and (compound or "\n" in command)) or any(
         parsed[i] == ">" and parsed[i + 1] == "(" for i in range(len(parsed) - 1)
     )
     simple: list[str] = []

