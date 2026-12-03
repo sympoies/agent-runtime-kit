@@ -134,9 +134,13 @@ def count(found: list[tuple[str, object]]) -> None:
 
 
 def main() -> int:
-    found = list(invocations(command_from(read_payload())))
+    command = command_from(read_payload())
+    found = list(invocations(command))
     count(found)
-    messages = [advisory(*value) for kind, value in found if kind == "raw_ssh" and value]
+    # Shell grouping and nested commands can propagate stdin to ssh. If the
+    # source cannot be ruled out, suppress every rewrite in this command.
+    stdin_possible = "<" in command or "|" in command.replace("||", "")
+    messages = [advisory(*value) for kind, value in found if kind == "raw_ssh" and value and not stdin_possible]
     if messages:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "\n".join(messages)}}))
     return 0

@@ -83,6 +83,21 @@ class CommandGuardsTests(HookTestCase):
                     self.assertEqual(code, 0, stderr)
                     self.assertIn(expected, decision["hookSpecificOutput"]["additionalContext"])
 
+    def test_remote_ssh_advisory_suppresses_stdin_rewrites(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for command in (
+                "cat data | ssh example.test cat",
+                "ssh example.test cat < data",
+                "ssh example.test cat <<EOF\ndata\nEOF",
+                "ssh example.test cat <<< data",
+            ):
+                with self.subTest(command=command):
+                    code, decision, stderr = run_hook(
+                        "remote-ssh-advisory.py", command_payload(command), env={"XDG_STATE_HOME": tmp}
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assertNotIn("remote-cli", json.dumps(decision))
+
     def test_delivery_cd_symlink_loop_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             loop = Path(tmp) / "loop"
