@@ -1350,7 +1350,7 @@ sync_agent_hook_policy() {
   fi
 
   log "syncing agent-hook policy config=$AGENT_HOOK_CONFIG policy=$AGENT_HOOK_POLICY"
-  print_cmd "${RUNTIME_PYTHON:-python3}" - "$source_policy" "$AGENT_HOOK_POLICY" "$AGENT_HOOK_CONFIG" "$AGENT_HOOK_STATE_DIR" "$APPLY"
+  print_cmd "${RUNTIME_PYTHON:-python3}" - "$source_policy" "$AGENT_HOOK_POLICY" "$AGENT_HOOK_CONFIG" "$AGENT_HOOK_STATE_DIR" "$APPLY" "$AGENT_HOOK_EXECUTABLE"
   runtime_python - "$source_policy" "$AGENT_HOOK_POLICY" "$AGENT_HOOK_CONFIG" "$AGENT_HOOK_STATE_DIR" "$APPLY" "$AGENT_HOOK_EXECUTABLE" <<'PY'
 import hashlib
 import json
