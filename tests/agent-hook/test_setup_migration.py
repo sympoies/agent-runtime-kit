@@ -830,6 +830,10 @@ remove_agent_hook_cutover codex
             'source "$1"; SOURCE_ROOT="$2"; APPLY=1; '
             'resolve_agent_hook_paths; sync_agent_hook_policy'
         )
+        version = subprocess.check_output([AGENT_HOOK, "--version"], text=True).split()[1]
+        if tuple(map(int, version.split("."))) >= (1, 46, 1):
+            enabled = tomllib.loads(self.policy.read_text(encoding="utf-8"))
+            self.assertTrue(enabled.get("python_runner"))
         self.run_sync_library(
             'source "$1"; SOURCE_ROOT="$2"; APPLY=1; '
             'resolve_agent_hook_paths; sync_agent_hook_policy',
