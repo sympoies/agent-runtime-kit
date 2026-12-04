@@ -803,6 +803,11 @@ The Bash pre-tool hook allows non-interactive remote `ssh` commands and suggests
 `remote-cli exec` for literal argument vectors or `remote-cli shell --script-file`
 for shell scripts. SSH connection options may need corresponding host configuration.
 Interactive SSH, session attachment, file transfer and Git transport are excluded.
+
+When shell input may reach SSH, the hook omits the rewrite suggestion because
+the proposed command cannot safely preserve that input. Detected SSH is still
+included in the best-effort counts.
+
 The hook records only UTC daily counts of detected raw SSH and `remote-cli exec` or
 `shell` invocations under `${AGENT_RUNTIME_REMOTE_SSH_COUNTS_DIR}`, defaulting to `${XDG_STATE_HOME}/remote-ssh-advisory/`.
 Counts describe detected tool invocations, not successful remote operations.
