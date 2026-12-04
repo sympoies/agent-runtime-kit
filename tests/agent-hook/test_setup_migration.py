@@ -795,6 +795,51 @@ remove_agent_hook_cutover codex
             "sha256:" + hashlib.sha256(self.policy.read_bytes()).hexdigest(),
         )
 
+    def test_sync_enables_runner_without_changing_rules(self) -> None:
+        version = subprocess.check_output([AGENT_HOOK, "--version"], text=True).split()[1]
+        if tuple(map(int, version.split("."))) < (1, 46, 1):
+            self.skipTest("agent-hook before 1.46.1 has no shared runner")
+        self.run_sync_library(
+            'source "$1"; SOURCE_ROOT="$2"; APPLY=1; '
+            'resolve_agent_hook_paths; sync_agent_hook_policy'
+        )
+        installed = tomllib.loads(self.policy.read_text(encoding="utf-8"))
+        source = tomllib.loads(POLICY_SOURCE.read_text(encoding="utf-8"))
+        self.assertTrue(installed.get("python_runner"))
+        self.assertEqual(installed["rules"], source["rules"])
+
+    def test_sync_omits_runner_for_older_agent_hook(self) -> None:
+        old_hook = self.root / "old-agent-hook"
+        old_hook.write_text(
+            '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "agent-hook 1.46.0"; '
+            f'else exec {shlex.quote(AGENT_HOOK)} "$@"; fi\n', encoding="utf-8"
+        )
+        old_hook.chmod(0o700)
+        self.run_sync_library(
+            'source "$1"; SOURCE_ROOT="$2"; APPLY=1; '
+            'resolve_agent_hook_paths; AGENT_HOOK_EXECUTABLE="$OLD_HOOK"; sync_agent_hook_policy',
+            extra_env={"OLD_HOOK": str(old_hook)},
+        )
+        installed = tomllib.loads(self.policy.read_text(encoding="utf-8"))
+        source = tomllib.loads(POLICY_SOURCE.read_text(encoding="utf-8"))
+        self.assertNotIn("python_runner", installed)
+        self.assertEqual(installed["rules"], source["rules"])
+
+    def test_sync_runner_rollback_keeps_rules(self) -> None:
+        self.run_sync_library(
+            'source "$1"; SOURCE_ROOT="$2"; APPLY=1; '
+            'resolve_agent_hook_paths; sync_agent_hook_policy'
+        )
+        self.run_sync_library(
+            'source "$1"; SOURCE_ROOT="$2"; APPLY=1; '
+            'resolve_agent_hook_paths; sync_agent_hook_policy',
+            extra_env={"AGENT_RUNTIME_HOOK_PYTHON_RUNNER": "0"},
+        )
+        installed = tomllib.loads(self.policy.read_text(encoding="utf-8"))
+        source = tomllib.loads(POLICY_SOURCE.read_text(encoding="utf-8"))
+        self.assertNotIn("python_runner", installed)
+        self.assertEqual(installed["rules"], source["rules"])
+
     def test_codex_add_remove_is_exact_and_preserves_unrelated_notify(self) -> None:
         self.codex_home.mkdir(parents=True, exist_ok=True)
         original_notify = ["custom-notify", "--flag"]

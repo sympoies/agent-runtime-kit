@@ -1351,17 +1351,18 @@ sync_agent_hook_policy() {
 
   log "syncing agent-hook policy config=$AGENT_HOOK_CONFIG policy=$AGENT_HOOK_POLICY"
   print_cmd "${RUNTIME_PYTHON:-python3}" - "$source_policy" "$AGENT_HOOK_POLICY" "$AGENT_HOOK_CONFIG" "$AGENT_HOOK_STATE_DIR" "$APPLY"
-  runtime_python - "$source_policy" "$AGENT_HOOK_POLICY" "$AGENT_HOOK_CONFIG" "$AGENT_HOOK_STATE_DIR" "$APPLY" <<'PY'
+  runtime_python - "$source_policy" "$AGENT_HOOK_POLICY" "$AGENT_HOOK_CONFIG" "$AGENT_HOOK_STATE_DIR" "$APPLY" "$AGENT_HOOK_EXECUTABLE" <<'PY'
 import hashlib
 import json
 import os
 import re
 import stat
+import subprocess
 import sys
 import tempfile
 import tomllib
 
-source_path, policy_path, config_path, state_dir, apply_flag = sys.argv[1:6]
+source_path, policy_path, config_path, state_dir, apply_flag, executable = sys.argv[1:7]
 apply = apply_flag == "1"
 owner = os.getuid()
 
@@ -1470,6 +1471,19 @@ def atomic_write(path, data, mode):
 
 
 source = read_trusted(source_path, required=True, maximum=1024 * 1024)
+# agent-hook before nils-cli 1.46.1 does not support the runner policy field.
+version = subprocess.run([executable, "--version"], check=True, capture_output=True, text=True).stdout
+match = re.match(r"agent-hook (\d+)\.(\d+)\.(\d+)(?:\s|$)", version)
+if not match:
+    raise SystemExit("unable to determine agent-hook version for policy sync")
+runner = os.environ.get("AGENT_RUNTIME_HOOK_PYTHON_RUNNER", "1")
+if runner not in {"0", "1"}:
+    raise SystemExit("AGENT_RUNTIME_HOOK_PYTHON_RUNNER must be 0 or 1")
+if tuple(map(int, match.groups())) >= (1, 46, 1) and runner == "1":
+    marker = b'bundle_id = "runtime-kit"\n'
+    if source.count(marker) != 1:
+        raise SystemExit("agent-hook policy must contain exactly one runtime-kit bundle_id")
+    source = source.replace(marker, marker + b"python_runner = true\n", 1)
 digest = "sha256:" + hashlib.sha256(source).hexdigest()
 policy_block = (
     "[policy]\n"

@@ -741,6 +741,17 @@ Install surfaces:
 - `scripts/sync-runtime-surfaces.sh` installs the shared digest-pinned policy
   and delegates exact Codex/Claude provider ingress to `agent-hook setup`.
 
+The installed policy enables the shared Python runner with agent-hook 1.46.1
+and newer; older versions retain standalone handlers. To restore standalone
+handlers without reinstalling the binary, run from the kit checkout:
+
+```sh
+AGENT_RUNTIME_HOOK_PYTHON_RUNNER=0 bash scripts/sync-runtime-surfaces.sh --apply
+```
+
+Run the normal sync without that setting to enable the runner again. The sync
+updates the policy digest together with the policy.
+
 ## Project read-back reminders
 
 Codex SessionStart routes `compact` to `user-prompt-agent-docs.sh`, using an
