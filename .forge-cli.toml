@@ -1,0 +1,17 @@
+# forge-cli repository policy; read from the provider base branch.
+#
+# `supervisors` lists the selectors allowed to take over a review handoff
+# whose coordinator has retired (`forge-cli pr review-handoff recover
+# --reason coordinator-retired`).
+#   - `role:steward` authorizes any session launched with an attested steward role.
+#   - The `sha256:` entries are temporary per-session bridges for the current
+#     coordinator and delivery stewards, which were launched without role
+#     attestation. Remove them once stewards run attested.
+[review_handoff]
+supervisors = [
+  "role:steward",
+  "sha256:04c39dc84d8c9f763a835abe0f903a855216ca654e6f6eee73413d8147454122", # coordinator
+  "sha256:7eedcb5c53113db3147d28f17636845624939895966f611b88b5fb69dd0fed8c", # delivery steward 1
+  "sha256:b2d36647febe990140685d6c962a36f49e031b9d3fe2b542564f543d1a0bcdb1", # delivery steward 3
+]
+stale_after = "2h"
