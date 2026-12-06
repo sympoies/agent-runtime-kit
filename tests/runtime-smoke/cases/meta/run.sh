@@ -749,6 +749,9 @@ SH
 set -euo pipefail
 command_name="${1:-}"
 case "$command_name" in
+  --version)
+    printf 'agent-hook 1.46.0\n'
+    ;;
   validate)
     printf '{"schema_version":"cli.agent-hook.validate.v1","ok":true,"data":{}}\n'
     ;;
