@@ -4680,3 +4680,133 @@ class CommandGuardsTests(HookTestCase):
             self.assertEqual(code, 0, stderr)
             self.assert_blocked(decision, "portable-paths")
 
+
+    FOREGROUND_LIMIT_DENY_MESSAGE = (
+        "Foreground limit is 3 min (this call asks for 10 min). Re-run with "
+        "run_in_background: true and end the turn; you are notified when it "
+        "exits. Do not sleep or poll.\n"
+        "If the next step needs the result, still background it and continue "
+        "after the notification.\n"
+        "Exception: prefix AGENT_RUNTIME_ALLOW_LONG_FOREGROUND=<reason> only "
+        "when the command must keep this turn open."
+    )
+
+    def test_foreground_bash_limit_denies_over_limit_calls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            code, decision, stderr = run_hook(
+                "foreground-bash-limit.py",
+                command_payload("pytest -q", timeout=600000),
+                env={"XDG_STATE_HOME": tmp},
+            )
+            self.assertEqual(code, 0, stderr)
+            self.assert_blocked(decision, self.FOREGROUND_LIMIT_DENY_MESSAGE)
+            reason = str(decision["reason"]) if decision else ""
+            self.assertLessEqual(len(reason.splitlines()), 3)
+            self.assertIn("run_in_background: true", reason)
+
+    def test_foreground_bash_limit_denies_just_over_boundary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            code, decision, stderr = run_hook(
+                "foreground-bash-limit.py",
+                command_payload("pytest -q", timeout=180001),
+                env={"XDG_STATE_HOME": tmp},
+            )
+            self.assertEqual(code, 0, stderr)
+            self.assert_blocked(decision, "Foreground limit is 3 min")
+
+    def test_foreground_bash_limit_allows_at_or_under_limit_and_background(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = [
+                ("pytest -q", {}),
+                ("pytest -q", {"timeout": 120000}),
+                ("pytest -q", {"timeout": 180000}),
+                ("pytest -q", {"timeout": "600000"}),
+                ("pytest -q", {"timeout": 600000, "run_in_background": True}),
+            ]
+            for command, tool_input in cases:
+                with self.subTest(command=command, tool_input=tool_input):
+                    code, decision, stderr = run_hook(
+                        "foreground-bash-limit.py",
+                        command_payload(command, **tool_input),
+                        env={"XDG_STATE_HOME": tmp},
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_allowed(decision)
+
+    def test_foreground_bash_limit_env_override_changes_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = {"XDG_STATE_HOME": tmp}
+            code, decision, stderr = run_hook(
+                "foreground-bash-limit.py",
+                command_payload("pytest -q", timeout=600000),
+                env={**base, "AGENT_RUNTIME_FOREGROUND_MAX_SECONDS": "600"},
+            )
+            self.assertEqual(code, 0, stderr)
+            self.assert_allowed(decision)
+
+            code, decision, stderr = run_hook(
+                "foreground-bash-limit.py",
+                command_payload("pytest -q", timeout=120000),
+                env={**base, "AGENT_RUNTIME_FOREGROUND_MAX_SECONDS": "60"},
+            )
+            self.assertEqual(code, 0, stderr)
+            self.assert_blocked(
+                decision, "Foreground limit is 1 min (this call asks for 2 min)"
+            )
+
+            code, decision, stderr = run_hook(
+                "foreground-bash-limit.py",
+                command_payload("pytest -q", timeout=600000),
+                env={**base, "AGENT_RUNTIME_FOREGROUND_MAX_SECONDS": "not-a-number"},
+            )
+            self.assertEqual(code, 0, stderr)
+            self.assert_blocked(decision, "Foreground limit is 3 min")
+
+    def test_foreground_bash_limit_escape_hatch_logs_reason(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"XDG_STATE_HOME": tmp}
+            for command, expected in [
+                (
+                    "AGENT_RUNTIME_ALLOW_LONG_FOREGROUND=interactive-step make check",
+                    "interactive-step",
+                ),
+                (
+                    'AGENT_RUNTIME_ALLOW_LONG_FOREGROUND="long build" make check',
+                    "long build",
+                ),
+            ]:
+                with self.subTest(command=command):
+                    code, decision, stderr = run_hook(
+                        "foreground-bash-limit.py",
+                        command_payload(command, timeout=600000),
+                        env=env,
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_allowed(decision)
+            audit = Path(tmp) / "foreground-bash-limit" / "exceptions.jsonl"
+            self.assertTrue(audit.is_file())
+            records = [
+                json.loads(line)
+                for line in audit.read_text(encoding="utf-8").splitlines()
+                if line
+            ]
+            self.assertEqual(
+                [record["reason"] for record in records],
+                ["interactive-step", "long build"],
+            )
+
+    def test_foreground_bash_limit_escape_hatch_empty_reason_denied(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"XDG_STATE_HOME": tmp}
+            for command in [
+                "AGENT_RUNTIME_ALLOW_LONG_FOREGROUND= make check",
+                'AGENT_RUNTIME_ALLOW_LONG_FOREGROUND="" make check',
+            ]:
+                with self.subTest(command=command):
+                    code, decision, stderr = run_hook(
+                        "foreground-bash-limit.py",
+                        command_payload(command, timeout=600000),
+                        env=env,
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, "Foreground limit is 3 min")
