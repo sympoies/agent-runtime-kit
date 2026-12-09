@@ -5,7 +5,7 @@ Claude Code Bash calls carry a timeout (milliseconds, default 120000) and a
 run_in_background flag. A foreground call whose timeout exceeds the foreground
 limit keeps the whole turn waiting for no benefit: background calls survive
 across turns and notify on exit. Over-limit calls are denied with a three-line
-message. The escape hatch AGENT_RUNTIME_ALLOW_LONG_FOREGROUND=<non-empty
+message. The escape hatch AGENT_RUNTIME_ALLOW_LONG_FOREGROUND=<non-blank
 reason> lets a call that must keep the turn open through, and the reason goes
 to the hook audit file so exceptions can be counted and the rule revisited.
 
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -39,6 +40,11 @@ def foreground_max_seconds() -> int:
 
 
 def duration_label(seconds: float) -> str:
+    # Non-finite values (JSON 1e999 parses to infinity, NaN is NaN) have no
+    # integer form; label them instead of raising so the deny message stays
+    # total (kit#491).
+    if not math.isfinite(seconds):
+        return "an unbounded duration"
     if seconds >= 60 and seconds == int(seconds) and int(seconds) % 60 == 0:
         return f"{int(seconds) // 60} min"
     if seconds == int(seconds):
@@ -64,10 +70,11 @@ def escape_reason(command: str) -> str | None:
 
     Follows shell assignment semantics: the reason is the token value after
     the first ``=``, so unquoted multi-word text after an unquoted ``=`` is
-    several words of which only the first is the value. An empty value (an
-    empty reason) returns ``""``; the caller denies it. Only leading
-    assignments of a simple command count, so a command that merely mentions
-    the variable (for example ``echo``) does not earn the escape.
+    several words of which only the first is the value. The value is stripped
+    of surrounding whitespace; an empty or whitespace-only reason returns
+    ``""`` and the caller denies it. Only leading assignments of a simple
+    command count, so a command that merely mentions the variable (for
+    example ``echo``) does not earn the escape.
     """
     if f"{ALLOW_ENV}=" not in command:
         return None
@@ -77,7 +84,7 @@ def escape_reason(command: str) -> str | None:
                 break
             name, _, value = token.partition("=")
             if name == ALLOW_ENV:
-                return value
+                return value.strip()
     return None
 
 
@@ -119,7 +126,10 @@ def main() -> int:
         return 0
     limit = foreground_max_seconds()
     requested = timeout / 1000
-    if requested <= limit:
+    # A non-finite timeout has no finite duration to compare against the
+    # limit; treat it as over the limit so the hook fails closed instead of
+    # crashing in the deny message (kit#491).
+    if math.isfinite(requested) and requested <= limit:
         return 0
     command = tool_input.get("command")
     reason = escape_reason(command if isinstance(command, str) else "")

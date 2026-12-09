@@ -271,6 +271,28 @@ class AgentHookPolicyContractTests(unittest.TestCase):
         )
         self.assertIn("runtime.claude.pre-tool-use.bash.foreground-bash-limit", ids)
 
+    def test_foreground_bash_limit_priority_and_provider_scope_are_pinned(self) -> None:
+        # The priority and the Claude-only scope are the shipped contract:
+        # sibling Bash rules are ordered around this priority, and the Codex
+        # hook surface exposes neither field the hook reads. Neither dimension
+        # is otherwise pinned — changing either keeps the policy, cutover, and
+        # event-runner suites green and only the stale-inventory consistency
+        # check notices, so pin both here (kit#491).
+        rules = hook_inventory.load_policy(POLICY)["rules"]
+        rule = next(
+            rule
+            for rule in rules
+            if rule["id"] == "runtime.claude.pre-tool-use.bash.foreground-bash-limit"
+        )
+        self.assertEqual(rule["priority"], 160)
+        self.assertEqual(rule["products"], ["claude"])
+        codex_ids = hook_inventory.matching_rule_ids(
+            {"rules": rules}, "codex", "PreToolUse", "Bash"
+        )
+        self.assertNotIn(
+            "runtime.claude.pre-tool-use.bash.foreground-bash-limit", codex_ids
+        )
+
     def test_new_registration_regenerates_without_count_edits(self) -> None:
         source = POLICY.read_text(encoding="utf-8")
         base = hook_inventory.policy_inventory(POLICY)
