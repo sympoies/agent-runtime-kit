@@ -261,6 +261,16 @@ class AgentHookPolicyContractTests(unittest.TestCase):
             )
             self.assertIn(f"runtime.{product}.pre-tool-use.bash.remote-ssh-advisory", ids)
 
+    def test_foreground_bash_limit_is_registered_for_claude_bash(self) -> None:
+        # Claude-only registration: the hook reads the Claude Bash timeout and
+        # run_in_background fields. The Codex hook surface exposes neither, so
+        # a Codex registration stays a recorded follow-up (kit#486).
+        rules = hook_inventory.load_policy(POLICY)["rules"]
+        ids = hook_inventory.matching_rule_ids(
+            {"rules": rules}, "claude", "PreToolUse", "Bash"
+        )
+        self.assertIn("runtime.claude.pre-tool-use.bash.foreground-bash-limit", ids)
+
     def test_new_registration_regenerates_without_count_edits(self) -> None:
         source = POLICY.read_text(encoding="utf-8")
         base = hook_inventory.policy_inventory(POLICY)

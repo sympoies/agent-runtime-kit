@@ -888,6 +888,50 @@ capability = {{ id = "runtime-kit.handler.v1", handler_id = "remote-ssh-advisory
                 self.assertIn("remote-cli exec example.test -- printf hello", output.get("additionalContext", ""))
                 self.assertNotEqual(output.get("permissionDecision"), "deny")
 
+    def test_foreground_bash_limit_reaches_provider(self) -> None:
+        # Claude-only registration (kit#486): the hook reads the Claude Bash
+        # timeout and run_in_background fields. agent-hook must admit the
+        # compiled handler id (v1.46.14+) and render the script's block
+        # decision through the provider ingress; an ordinary call still
+        # passes.
+        product = "claude"
+        self.install_source_handler(product, "hook_common.py")
+        self.install_source_handler(product, "foreground-bash-limit.py")
+        self.write_policy("""
+[[rules]]
+id = "fixture.foreground-bash-limit"
+products = ["claude"]
+events = ["PreToolUse"]
+matcher = "Bash"
+priority = 100
+mode = "enforce"
+failure_posture = "warn"
+timeout_posture = "warn"
+override_class = "downgrade-only"
+capability = { id = "runtime-kit.handler.v1", handler_id = "foreground-bash-limit" }
+""")
+        denied = self.run_hook(
+            "dispatch", "--product", product, "--format", "provider",
+            payload={"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                     "cwd": str(self.root),
+                     "tool_input": {"command": "pytest -q", "timeout": 600000}},
+        )
+        # The runtime-kit handler block reaches the provider as the handler's
+        # own block envelope, the same contract block-direct-git-commit uses.
+        denied_output = json.loads(denied.stdout)
+        self.assertEqual(denied_output.get("decision"), "block")
+        reason = denied_output.get("reason", "")
+        self.assertIn("Foreground limit is 3 min", reason)
+        self.assertIn("run_in_background: true", reason)
+        allowed = self.run_hook(
+            "dispatch", "--product", product, "--format", "provider",
+            payload={"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                     "cwd": str(self.root),
+                     "tool_input": {"command": "pytest -q", "timeout": 120000}},
+        )
+        allowed_output = json.loads(allowed.stdout)
+        self.assertNotEqual(allowed_output.get("decision"), "block")
+
     def test_claude_permission_denied_helper_failures_warn(self) -> None:
         helper_dir = self.root / "helper-bin"
         helper_dir.mkdir(mode=0o700)
