@@ -827,12 +827,15 @@ Counts describe detected tool invocations, not successful remote operations.
 
 The Bash pre-tool hook denies a foreground call whose timeout exceeds the
 foreground limit (default 180 s, override `AGENT_RUNTIME_FOREGROUND_MAX_SECONDS`;
-an invalid value uses the default). The deny message points at
-`run_in_background: true`, which survives across turns and notifies on exit;
-background calls are always allowed. A call that must keep the turn open may
-prefix `AGENT_RUNTIME_ALLOW_LONG_FOREGROUND=<non-empty reason>`; the reason is
-appended to a best-effort JSONL audit file under
+an invalid value uses the default). A non-finite or out-of-float-range timeout
+(for example `1e999`, which parses to infinity, or an integer too large for
+float) is denied as over the limit. The deny message points at
+`run_in_background: true`, which survives across turns and notifies on
+exit; background calls are always allowed. A call that must keep the turn open
+may prefix `AGENT_RUNTIME_ALLOW_LONG_FOREGROUND=<non-blank reason>`; the
+stripped reason is appended to a best-effort JSONL audit file under
 `${AGENT_RUNTIME_FOREGROUND_EXCEPTION_DIR}`, defaulting to
-`${XDG_STATE_HOME}/foreground-bash-limit/`. The hook is registered for Claude
-only: it reads the Claude Bash timeout and `run_in_background` fields, which
-the Codex hook surface does not expose.
+`${XDG_STATE_HOME}/foreground-bash-limit/`, and a whitespace-only reason is
+denied like an empty one. The hook is registered for Claude only: it reads the
+Claude Bash timeout and `run_in_background` fields, which the Codex hook
+surface does not expose.
