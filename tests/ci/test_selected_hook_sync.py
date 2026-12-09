@@ -51,7 +51,7 @@ class SelectedHookSyncTests(unittest.TestCase):
             log = root / 'calls'
             for name in ('agent-session', 'agent-hook'):
                 path = selected / name
-                path.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\ncase "$1" in\n setup) printf "{\\"schema_version\\":\\"cli.agent-hook.setup.v1\\",\\"ok\\":true,\\"data\\":{\\"schema_version\\":\\"agent-hook.setup-result.v1\\",\\"plan_digest\\":\\"digest\\",\\"configured\\":%s}}\\n" "$(case " $* " in *" --remove "*) echo false;; *) echo true;; esac)";;\n doctor) printf "{\\"schema_version\\":\\"cli.agent-hook.doctor.v1\\",\\"ok\\":true,\\"data\\":[{\\"status\\":\\"converged\\"}]}\\n";;\nesac\n')
+                path.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\ncase "$1" in\n --version) echo "agent-hook 1.46.0";;\n setup) printf "{\\"schema_version\\":\\"cli.agent-hook.setup.v1\\",\\"ok\\":true,\\"data\\":{\\"schema_version\\":\\"agent-hook.setup-result.v1\\",\\"plan_digest\\":\\"digest\\",\\"configured\\":%s}}\\n" "$(case " $* " in *" --remove "*) echo false;; *) echo true;; esac)";;\n doctor) printf "{\\"schema_version\\":\\"cli.agent-hook.doctor.v1\\",\\"ok\\":true,\\"data\\":[{\\"status\\":\\"converged\\"}]}\\n";;\nesac\n')
                 path.chmod(0o755)
             bad = poison / 'agent-hook'
             bad.write_text('#!/bin/sh\necho poison >> "$CALL_LOG"\nexit 99\n')
@@ -68,7 +68,7 @@ SOURCE_ROOT="$2"; APPLY=1; sync_agent_hook_policy; sync_agent_hook_setup codex; 
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(str(selected / 'agent-hook'), result.stdout)
             calls = log.read_text().splitlines()
-            self.assertEqual(len(calls), 6)
+            self.assertEqual(len(calls), 7)
             self.assertTrue(any(call.startswith("validate ") for call in calls))
             self.assertFalse(any('poison' in call for call in calls))
             self.assertTrue(any('--remove' in call for call in calls))

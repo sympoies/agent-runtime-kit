@@ -83,6 +83,7 @@ class EventRunnerTests(unittest.TestCase):
                 ("PreToolUse", "Bash", {"command": "pwd"}),
                 ("PreToolUse", "Bash", {"command": "git commit -m sample"}),
                 ("PreToolUse", "Write", {"file_path": "note.txt", "content": "sample"}),
+                ("PreToolUse", "Write", {"file_path": ".mcp.json", "content": '{"apiKey": "sk-proj-abcdefghijklmnopqrstuvwxyz"}'}),
                 ("PostToolUse", "Bash", {"command": "pwd"}),
                 ("PostToolUseFailure", "Bash", {"command": "pwd"}),
             ):
@@ -103,6 +104,8 @@ class EventRunnerTests(unittest.TestCase):
                         expected += f"{result.returncode} {len(result.stdout)}\n".encode()
                         expected += result.stdout
                     if tool_input == {"command": "git commit -m sample"}:
+                        self.assertIn(b'"decision": "block"', expected)
+                    if tool_input.get("file_path") == ".mcp.json":
                         self.assertIn(b'"decision": "block"', expected)
                     if event.startswith("PostToolUse"):
                         self.assertIn(b'"systemMessage"', expected)
