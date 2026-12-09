@@ -125,7 +125,13 @@ def main() -> int:
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
         return 0
     limit = foreground_max_seconds()
-    requested = timeout / 1000
+    try:
+        requested = timeout / 1000
+    except OverflowError:
+        # An integer too large for float raises inside the division itself,
+        # before any guard can run. Treat it as unbounded so the isfinite
+        # guard below denies it as over the limit (kit#491).
+        requested = math.inf
     # A non-finite timeout has no finite duration to compare against the
     # limit; treat it as over the limit so the hook fails closed instead of
     # crashing in the deny message (kit#491).

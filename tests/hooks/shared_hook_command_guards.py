@@ -4832,6 +4832,24 @@ class CommandGuardsTests(HookTestCase):
                     self.assertEqual(code, 0, stderr)
                     self.assert_blocked(decision, "Foreground limit is 3 min")
 
+    def test_foreground_bash_limit_denies_huge_integer_timeout(self) -> None:
+        # An integer timeout too large for float (10**312 is the smallest)
+        # raised OverflowError inside the milliseconds-to-seconds division,
+        # before the non-finite guard could run: the hook crashed with a
+        # traceback and the call was allowed (a fail-open the kit#491 fix set
+        # out to close). Such a timeout has no finite duration to compare
+        # against the limit, so treat it as over the limit and deny.
+        with tempfile.TemporaryDirectory() as tmp:
+            for timeout, label in ((10**312, "10**312"), (-(10**400), "-10**400")):
+                with self.subTest(timeout=label):
+                    code, decision, stderr = run_hook(
+                        "foreground-bash-limit.py",
+                        command_payload("pytest -q", timeout=timeout),
+                        env={"XDG_STATE_HOME": tmp},
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, "Foreground limit is 3 min")
+
     def test_foreground_bash_limit_escape_hatch_whitespace_reason_denied(self) -> None:
         # A quoted whitespace-only reason used to pass the non-empty check and
         # get audited. The reason is now stripped, so whitespace-only denies
