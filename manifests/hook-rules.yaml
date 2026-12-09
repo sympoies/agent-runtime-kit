@@ -988,6 +988,31 @@
       "legacy_handler": "semantic-commit-body-gate"
     },
     {
+      "id": "runtime.claude.pre-tool-use.bash.foreground-bash-limit",
+      "products": [
+        "claude"
+      ],
+      "events": [
+        "PreToolUse"
+      ],
+      "matcher": "Bash",
+      "capability": {
+        "id": "runtime-kit.handler.v1",
+        "handler_id": "foreground-bash-limit"
+      },
+      "mode": "enforce",
+      "priority": 160,
+      "failure_posture": "warn",
+      "timeout_posture": "warn",
+      "override_class": "downgrade-only",
+      "state_owner": "none",
+      "transformation": "block",
+      "recovery": "config-downgrade-or-exact-capability",
+      "docs": "core/hooks/README.md",
+      "test_owner": "tests/hooks/test_shared_hooks.py",
+      "disposition": "typed-capability"
+    },
+    {
       "id": "runtime.claude.pre-tool-use.bash.block-direct-pr-create",
       "products": [
         "claude"
