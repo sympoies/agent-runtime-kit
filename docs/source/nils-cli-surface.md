@@ -1,25 +1,29 @@
 # nils-cli Surface Snapshot
 
-- Snapshot date: 2026-11-29 (refreshed for `v1.46.0`)
-- Source repo: [`sympoies/nils-cli`](https://github.com/sympoies/nils-cli) (tag `v1.46.0`)
+- Snapshot date: 2026-12-09 (refreshed for `v1.46.14`)
+- Source repo: [`sympoies/nils-cli`](https://github.com/sympoies/nils-cli) (tag `v1.46.14`)
 - Source command: `ls crates/` and `bash scripts/workspace-bins.sh` in the
   `sympoies/nils-cli` release worktree
-- Active `git describe --tags` output: `v1.46.0`
+- Active `git describe --tags` output: `v1.46.14`
 - Machine-readable version policy for CI and packaging:
-  `docs/source/nils-cli-pin.yaml` (`minimum_supported_tag: v1.46.0`,
-  `validated_tag: v1.46.0`), consumed by `scripts/ci/all.sh` Position 1 via
+  `docs/source/nils-cli-pin.yaml` (`minimum_supported_tag: v1.46.14`,
+  `validated_tag: v1.46.14`), consumed by `scripts/ci/all.sh` Position 1 via
   `agent-runtime doctor --class version-alignment`. Keep both role cues in
   lock-step with that manifest; the active describe mirrors validated.
-- Head commit: `80051f0cff61c9923c578a5a2dcf02d2106fd1a7`
-  (`chore(release): bump cli versions to 1.46.0`)
+- Head commit: `72632cec4c1e734f07b25b2cf592a47f9eda3031`
+  (`chore(release): bump cli versions to 1.46.14`)
 - Release:
-  [`v1.46.0`](https://github.com/sympoies/nils-cli/releases/tag/v1.46.0),
+  [`v1.46.14`](https://github.com/sympoies/nils-cli/releases/tag/v1.46.14),
   Homebrew tap formula at `Formula/nils-cli.rb` on `sympoies/homebrew-tap`
   `main`
 
 ## Current validated release
 
-`v1.46.0` is both the validated package and the compatibility minimum. It carries the compiled `remote-ssh-advisory` runtime handler id that the kit's advisory hook registers; older `agent-hook` releases reject the whole policy bundle with `handler-id-unsupported`, so the minimum and the `agent-hook` floor move to `1.46.0` together. No other per-binary floor moves. CI runs one job that represents both roles.
+`v1.46.14` is both the validated package and the compatibility minimum. It carries the compiled `foreground-bash-limit` runtime handler id ([nils-cli #4513](https://github.com/sympoies/nils-cli/pull/4513)) that the kit's foreground Bash limit hook registers; older `agent-hook` releases reject the whole policy bundle with `handler-id-unsupported`, so the minimum and the `agent-hook` floor move to `1.46.14` together. Release churn is concentrated in `agent-session`, `forge-cli`, and `agent-hook`; upstream also added the read-only companion crate `agy-cli` ([nils-cli #4375](https://github.com/sympoies/nils-cli/pull/4375)), which the kit does not consume. No other per-binary floor moves. CI runs one job that represents both roles.
+
+## Previous validated release: v1.46.0
+
+`v1.46.0` was both the validated package and the compatibility minimum until `v1.46.14`. It carried the compiled `remote-ssh-advisory` runtime handler id that the kit's advisory hook registers; older `agent-hook` releases rejected the whole policy bundle with `handler-id-unsupported`, so the minimum and the `agent-hook` floor moved to `1.46.0` together. No other per-binary floor moved.
 
 ## Previous validated release: v1.42.9
 
@@ -1826,7 +1830,7 @@ Notes on derivation:
 ## Crate → binary table
 
 This inventory is frozen to the source tag in the header. Each upstream
-README link resolves to `v1.46.0`, not to the upstream default branch.
+README link resolves to `v1.46.14`, not to the upstream default branch.
 The consumption links below preserve this kit’s release-specific context.
 
 | Crate | Binary | Purpose and references |
@@ -2081,87 +2085,87 @@ As of `v1.0.12`, native plugin fetch/update/maybe-update/status helpers are avai
 
 
 
-[source-agent-hook]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/agent-hook/README.md
+[source-agent-hook]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/agent-hook/README.md
 
-[source-agent-memory]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/agent-memory/README.md
+[source-agent-memory]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/agent-memory/README.md
 
-[source-agent-out]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/agent-out/README.md
+[source-agent-out]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/agent-out/README.md
 
-[source-agent-runtime]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/agent-runtime/README.md
+[source-agent-runtime]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/agent-runtime/README.md
 
-[source-agent-scope-lock]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/agent-scope-lock/README.md
+[source-agent-scope-lock]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/agent-scope-lock/README.md
 
-[source-agent-session]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/agent-session/README.md
+[source-agent-session]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/agent-session/README.md
 
-[source-agent-workflow-primitives]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/agent-workflow-primitives/README.md
+[source-agent-workflow-primitives]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/agent-workflow-primitives/README.md
 
-[source-api-gql]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/api-gql/README.md
+[source-api-gql]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/api-gql/README.md
 
-[source-api-grpc]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/api-grpc/README.md
+[source-api-grpc]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/api-grpc/README.md
 
-[source-api-rest]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/api-rest/README.md
+[source-api-rest]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/api-rest/README.md
 
-[source-api-test]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/api-test/README.md
+[source-api-test]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/api-test/README.md
 
-[source-api-testing-core]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/api-testing-core/README.md
+[source-api-testing-core]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/api-testing-core/README.md
 
-[source-api-websocket]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/api-websocket/README.md
+[source-api-websocket]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/api-websocket/README.md
 
-[source-claude-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/claude-cli/README.md
+[source-claude-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/claude-cli/README.md
 
-[source-cli-template]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/cli-template/README.md
+[source-cli-template]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/cli-template/README.md
 
-[source-codex-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/codex-cli/README.md
+[source-codex-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/codex-cli/README.md
 
-[source-devlog]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/devlog/README.md
+[source-devlog]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/devlog/README.md
 
-[source-docker-tools]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/docker-tools/README.md
+[source-docker-tools]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/docker-tools/README.md
 
-[source-forge-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/forge-cli/README.md
+[source-forge-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/forge-cli/README.md
 
-[source-fzf-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/fzf-cli/README.md
+[source-fzf-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/fzf-cli/README.md
 
-[source-git-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/git-cli/README.md
+[source-git-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/git-cli/README.md
 
-[source-git-lock]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/git-lock/README.md
+[source-git-lock]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/git-lock/README.md
 
-[source-git-scope]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/git-scope/README.md
+[source-git-scope]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/git-scope/README.md
 
-[source-git-summary]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/git-summary/README.md
+[source-git-summary]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/git-summary/README.md
 
-[source-github-app-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/github-app-cli/README.md
+[source-github-app-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/github-app-cli/README.md
 
-[source-image-processing]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/image-processing/README.md
+[source-image-processing]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/image-processing/README.md
 
-[source-macos-agent]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/macos-agent/README.md
+[source-macos-agent]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/macos-agent/README.md
 
 
 
-[source-nils-build-info]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/nils-build-info/README.md
+[source-nils-build-info]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/nils-build-info/README.md
 
-[source-nils-common]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/nils-common/README.md
+[source-nils-common]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/nils-common/README.md
 
-[source-nils-evidence]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/nils-evidence/README.md
+[source-nils-evidence]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/nils-evidence/README.md
 
-[source-nils-markdown]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/nils-markdown/README.md
+[source-nils-markdown]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/nils-markdown/README.md
 
-[source-nils-provider-resume]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/nils-provider-resume/README.md
+[source-nils-provider-resume]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/nils-provider-resume/README.md
 
-[source-nils-scrub]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/nils-scrub/README.md
+[source-nils-scrub]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/nils-scrub/README.md
 
-[source-nils-term]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/nils-term/README.md
+[source-nils-term]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/nils-term/README.md
 
-[source-nils-test-support]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/nils-test-support/README.md
+[source-nils-test-support]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/nils-test-support/README.md
 
-[source-screen-record]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/screen-record/README.md
+[source-screen-record]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/screen-record/README.md
 
-[source-secrets]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/secrets/README.md
+[source-secrets]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/secrets/README.md
 
-[source-semantic-commit]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/semantic-commit/README.md
+[source-semantic-commit]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/semantic-commit/README.md
 
-[source-web-evidence]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/web-evidence/README.md
+[source-web-evidence]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/web-evidence/README.md
 
-[source-zsh-kit]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/zsh-kit/README.md
+[source-zsh-kit]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/zsh-kit/README.md
 
 ## Refresh procedure
 
@@ -2181,5 +2185,5 @@ When `sympoies/nils-cli` cuts a new release that consumers should pin against:
 7. Manifest authors then refresh `required_clis` pins in
    `manifests/skills.yaml` / `manifests/plugins.yaml` against the new surface.
 
-[source-research-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/research-cli/README.md
-[source-speech-test-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.0/crates/speech-test-cli/README.md
+[source-research-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/research-cli/README.md
+[source-speech-test-cli]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/speech-test-cli/README.md
