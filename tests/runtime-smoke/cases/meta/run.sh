@@ -1811,6 +1811,41 @@ PY
   test -L "$profiles_real_swap_external_link"
   grep -q "review-needed Hermes profile legacy runtime-kit surfaces" \
     "$profiles_real_swap_out"
+
+  # An operator-chosen runtime home may legitimately be reached through
+  # symlinked ancestor components (a TMPDIR that is itself a symlink to a
+  # state home, the macOS /var alias, a symlinked home directory). The
+  # anchor walk canonicalizes that caller-owned topology instead of
+  # rejecting it, while still pinning the resolved chain by inode so a
+  # mid-run swap stays fail-closed (issue #479).
+  local symlinked_anchor_link="$TMP_ROOT/sync-prune/hermes-symlinked-anchor-link"
+  local symlinked_anchor_target="$TMP_ROOT/sync-prune/hermes-symlinked-anchor-target"
+  local symlinked_anchor_retired="$symlinked_anchor_target/skills/browser/canary-check"
+  local symlinked_anchor_quarantined
+  symlinked_anchor_quarantined="$symlinked_anchor_target/.agent-runtime-kit-quarantine/hermes-retired-skills/browser/canary-check"
+  local symlinked_anchor_out="$out.symlinked-anchor"
+  mkdir -p "$(dirname "$symlinked_anchor_retired")"
+  cp -R "$REPO_ROOT/tests/fixtures/retired-hermes-skill-copies/browser/canary-check" \
+    "$symlinked_anchor_retired"
+  ln -s "$symlinked_anchor_target" "$symlinked_anchor_link"
+  set +e
+  (
+    # shellcheck disable=SC1091
+    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
+    SOURCE_ROOT="$REPO_ROOT"
+    APPLY=1
+    cleanup_hermes_legacy_runtime_kit_skill_root "$symlinked_anchor_link"
+  ) >"$symlinked_anchor_out" 2>&1
+  status=$?
+  set -e
+  [ "$status" -eq 0 ] || {
+    echo "Hermes cleanup rejected a symlinked anchor-home ancestor (status=$status)" >&2
+    return 1
+  }
+  grep -q "quarantined legacy Hermes runtime-kit skill copy skills/browser/canary-check" \
+    "$symlinked_anchor_out"
+  test ! -d "$symlinked_anchor_retired"
+  test -f "$symlinked_anchor_quarantined/SKILL.md"
 }
 
 run_sync_runtime_surfaces_retired_managed_links_probe() {

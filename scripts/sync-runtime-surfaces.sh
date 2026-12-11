@@ -3812,18 +3812,16 @@ import sys
 
 source_root = pathlib.Path(sys.argv[1]).resolve()
 anchor_home = pathlib.Path(sys.argv[2])
-# macOS exposes the fixed system alias /var -> /private/var. The descriptor
-# walk below intentionally rejects symlink ancestors, so translate only this
-# audited platform alias before opening components with O_NOFOLLOW. Arbitrary
-# symlinked homes remain rejected, and the canonical chain is still inode-pinned.
-if (
-    sys.platform == "darwin"
-    and anchor_home.is_absolute()
-    and anchor_home.parts[:2] == ("/", "var")
-):
-    canonical_var = pathlib.Path("/var").resolve(strict=True)
-    if canonical_var == pathlib.Path("/private/var"):
-        anchor_home = canonical_var.joinpath(*anchor_home.parts[2:])
+# The anchor is the operator-configured runtime home, so its path topology is
+# the caller's choice: canonicalize symlinked ancestors (a TMPDIR that is
+# itself a symlink, the macOS /var alias, a symlinked home directory) before
+# the descriptor walk, exactly as the shell's own path checks already do. The
+# walk still opens every resolved component with O_NOFOLLOW and pins the chain
+# by inode, so a mid-run swap remains fail-closed (issue #479). Relative
+# anchors are left untouched and fail closed in the walk's absolute-path
+# guard.
+if anchor_home.is_absolute():
+    anchor_home = anchor_home.resolve()
 profile_name = sys.argv[3]
 apply = sys.argv[4] == "1"
 classify_only = sys.argv[5] == "1"
