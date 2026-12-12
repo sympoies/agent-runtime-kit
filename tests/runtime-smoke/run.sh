@@ -127,6 +127,8 @@ case "$DOMAIN" in
 esac
 
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/agent-runtime-kit-runtime-smoke.XXXXXX")"
+# Canonicalize before derivation: the Hermes cleanup no-follow walk rejects symlinked ancestors (#477, #479).
+TMP_ROOT="$(cd "$TMP_ROOT" && pwd -P)"
 if [ -z "$ARTIFACTS_DIR" ]; then
   ARTIFACTS_DIR="$TMP_ROOT/artifacts"
 fi

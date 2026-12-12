@@ -478,6 +478,9 @@ python3 tests/ci/test_hook_dispatch_budget.py
 python3 tests/ci/test_installed_pair_recovery.py
 python3 tests/ci/test_selected_hook_sync.py
 python3 tests/ci/test_runtime_smoke_hook_selection.py
+# The smoke harness canonicalizes its temporary root, so a TMPDIR component
+# that is a symlink cannot fail the Hermes cleanup no-follow walk (#479).
+python3 tests/ci/test_runtime_smoke_tmp_root.py
 # A symlinked CLAUDE_CONFIG_DIR settings.json must not surface as a generic
 # provider-config-untrusted rollback after the migration begins (#387).
 python3 tests/ci/test_claude_config_dir_override.py
