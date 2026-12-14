@@ -760,6 +760,60 @@ class FinishLineTests(HookTestCase):
             self.assertTrue(unknown.is_file())
 
 
+    def test_unscoped_run_fallback_never_aliases_another_contracts_scoped_record(
+        self,
+    ) -> None:
+        """A product-scoped record of one contract is not another's unscoped one.
+
+        With contracts ``foo`` and ``foo.codex``, a codex run of ``foo`` writes
+        ``foo.codex.cmd0.ran``, which is also the product-less record name of
+        contract ``foo.codex``. A claude session that ran only ``foo`` must
+        still owe ``foo.codex``'s own command (#501 cross-product isolation).
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._init_contract_repo(tmp)
+            (repo / "VALIDATION.toml").write_text(
+                "[[validation]]\n"
+                'context = "project-dev"\n'
+                'commands = ["bash scripts/ci/primary.sh"]\n'
+                'marker = ".cache/agent-validation/foo.ok"\n\n'
+                "[[validation]]\n"
+                'context = "project-dev-secondary"\n'
+                'commands = ["bash scripts/ci/secondary.sh"]\n'
+                'marker = ".cache/agent-validation/foo.codex.ok"\n',
+                encoding="utf-8",
+            )
+            session_id = "unscoped-fallback-alias"
+            envs = {
+                product: {
+                    "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                    "AGENT_RUNTIME_PRODUCT": product,
+                }
+                for product in ("codex", "claude")
+            }
+            edit = write_payload("src/lib.rs", "fn main() {}\n")
+            edit["session_id"] = session_id
+            code, _, stderr = run_hook(
+                "finish-line-record.py", edit, cwd=repo, env=envs["codex"]
+            )
+            self.assertEqual(code, 0, stderr)
+            self._run_declared_validation(
+                repo, "bash scripts/ci/primary.sh", env=envs["codex"], session_id=session_id
+            )
+            self._run_declared_validation(
+                repo, "bash scripts/ci/primary.sh", env=envs["claude"], session_id=session_id
+            )
+
+            code, decision, stderr = run_hook(
+                "stop-finish-line-gate.py",
+                {"session_id": session_id},
+                cwd=repo,
+                env=envs["claude"],
+            )
+            self.assertEqual(code, 0, stderr)
+            self.assert_blocked(decision, "bash scripts/ci/secondary.sh")
+
+
     def test_finish_line_overlapping_contract_stems_preserve_foreign_owner(
         self,
     ) -> None:

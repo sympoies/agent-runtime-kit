@@ -48,6 +48,7 @@ from hook_common import (
     validation_command_target_key,
     invalid_declaration_reason,
     load_validation_contracts,
+    product_scoped_ran_markers,
     own_edits_reverted,
     validation_marker_set,
     validation_tombstone_dir,
@@ -601,7 +602,9 @@ def reason(
     )
 
 
-def command_ran_mtime(markers: dict[str, str], index: int) -> float | None:
+def command_ran_mtime(
+    markers: dict[str, str], index: int, reserved: frozenset[str]
+) -> float | None:
     """The newest recorded run of one declared command across product scopes.
 
     The provider-wired recorder writes the dispatched product's scoped record;
@@ -611,7 +614,7 @@ def command_ran_mtime(markers: dict[str, str], index: int) -> float | None:
     with (#501).
     """
     newest: float | None = None
-    for path in command_ran_marker_candidates(markers, index):
+    for path in command_ran_marker_candidates(markers, index, reserved):
         mtime = regular_file_mtime(path)
         if mtime is not None and (newest is None or mtime > newest):
             newest = mtime
@@ -827,6 +830,18 @@ def main() -> int:
     invalid_state_markers: list[tuple[str, str]] = []
     unmatched_targets: list[tuple[str, str, set[str]]] = []
     matched_contract_keys: set[str] = set()
+    reserved: set[str] = set()
+    for contract in contracts:
+        try:
+            reserved |= product_scoped_ran_markers(
+                validation_marker_set(
+                    repo_root, contract["marker"], session_key=active_session_key
+                ),
+                len(contract["commands"]),
+            )
+        except ValueError:
+            pass
+    reserved_ran_markers = frozenset(reserved)
     for contract in contracts:
         try:
             markers = validation_marker_set(
@@ -962,7 +977,7 @@ def main() -> int:
                 if index in covered_indices:
                     continue
                 ran = command_ran_marker(markers, index)
-                ran_mtime = command_ran_mtime(markers, index)
+                ran_mtime = command_ran_mtime(markers, index, reserved_ran_markers)
                 failed, exit_code, failed_mtime = failed_outcome(
                     command_failed_marker(markers, index),
                     dirty_mtime=validation_signal,
