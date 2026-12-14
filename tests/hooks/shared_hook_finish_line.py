@@ -4574,10 +4574,11 @@ exit 99
                     )
                     self.assertEqual(code, 0, stderr)
                     self.assert_blocked(decision, filename)
-                    # The declaration itself stays editable so it can be fixed.
+                    # The declaration itself stays editable so it can be fixed;
+                    # this edit leaves it invalid.
                     code, decision, stderr = run_hook(
                         "finish-line-record.py",
-                        write_payload(filename, "# fixed\n"),
+                        write_payload(filename, text),
                         cwd=repo,
                         env=extra,
                     )

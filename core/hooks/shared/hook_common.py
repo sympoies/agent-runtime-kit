@@ -1668,6 +1668,7 @@ def validation_marker_set(
         "lock_dir": abs_dir,
         "ok": resolved_target,
         "dirty": os.path.join(marker_dir, f"{stem}.dirty"),
+        "edits": os.path.join(marker_dir, f"{stem}.edits.json"),
         "legacy_dirty": os.path.join(abs_dir, f"{stem}.dirty"),
         "terminal": os.path.join(
             marker_dir, f".terminal-{product or 'shared'}"
@@ -1721,9 +1722,13 @@ VALIDATION_WAIVER_MAX_REASON_CHARS = 500
 
 
 def validation_waiver_marker(marker_set: Mapping[str, str]) -> str:
-    """Path of the structured waiver for one product-scoped contract."""
-    stem = marker_set.get("command_stem") or marker_set["stem"]
-    return os.path.join(marker_set["dir"], f"{stem}.waiver.json")
+    """Path of the structured waiver for one contract's edit generation.
+
+    Like the dirty marker it binds to, the waiver is not product-scoped: hook
+    handlers run with the product the dispatcher assigns, while the session's
+    own shell (where the recovery lane is usually invoked) carries none.
+    """
+    return os.path.join(marker_set["dir"], f"{marker_set['stem']}.waiver.json")
 
 
 def validation_edit_generation(marker_set: Mapping[str, str]) -> int:
@@ -1747,6 +1752,87 @@ def validation_edit_generation(marker_set: Mapping[str, str]) -> int:
     return metadata.st_mtime_ns
 
 
+VALIDATION_EDITS_SCHEMA = "agent-runtime-validation.edits.v1"
+VALIDATION_EDITS_MAX_BYTES = 1024 * 1024
+
+
+def edited_file_digest(repo_root: str, relative: str) -> str | None:
+    """Content identity of one edited path: ``absent``, a sha256, or unknown."""
+    path = os.path.join(repo_root, relative)
+    try:
+        metadata = os.stat(path)
+    except FileNotFoundError:
+        return "absent"
+    except OSError:
+        return None
+    if not stat.S_ISREG(metadata.st_mode):
+        return None
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
+def read_validation_edits(marker_set: Mapping[str, str]) -> dict[str, Any] | None:
+    """This session's edit record for its *current* edit generation, or None.
+
+    The record maps each repository-relative path the session's edit tools
+    touched in this generation to its content before the first such edit.
+    """
+    path = marker_set["edits"]
+    try:
+        metadata = os.stat(path, follow_symlinks=False)
+    except OSError:
+        return None
+    if (
+        not stat.S_ISREG(metadata.st_mode)
+        or metadata.st_size > VALIDATION_EDITS_MAX_BYTES
+    ):
+        return None
+    try:
+        with open(path, encoding="utf-8") as handle:
+            body = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(body, dict) or body.get("schema_version") != VALIDATION_EDITS_SCHEMA:
+        return None
+    generation = body.get("edit_generation_ns")
+    baselines = body.get("baselines")
+    if (
+        not isinstance(generation, int)
+        or isinstance(generation, bool)
+        or generation != validation_edit_generation(marker_set)
+        or not isinstance(baselines, dict)
+        or not baselines
+        or not all(
+            isinstance(key, str) and (value is None or isinstance(value, str))
+            for key, value in baselines.items()
+        )
+    ):
+        return None
+    return body
+
+
+def own_edits_reverted(marker_set: Mapping[str, str], repo_root: str) -> bool:
+    """True when every file this session edited is back at its pre-edit content.
+
+    Only the session's own edit record is consulted, so commits, merges, and
+    syncs by other writers never move it. Anything unproven (no record, a stale
+    or unreadable record, an unknown baseline, or one differing file) is False.
+    """
+    record = read_validation_edits(marker_set)
+    if record is None:
+        return False
+    return all(
+        baseline is not None and edited_file_digest(repo_root, relative) == baseline
+        for relative, baseline in record["baselines"].items()
+    )
+
+
 def read_validation_waiver(
     marker_set: Mapping[str, str], repo_root: str
 ) -> dict[str, Any] | None:
@@ -1754,7 +1840,7 @@ def read_validation_waiver(
 
     Fails closed on every mismatch. A waiver is only honored when it is a small
     private regular file, declares the exact schema, carries a non-empty bounded
-    reason, and binds to this repository, contract, product, session, and the
+    reason, and binds to this repository, contract, session, and the
     contract's *current* edit generation.
     """
     path = validation_waiver_marker(marker_set)
@@ -1782,7 +1868,7 @@ def read_validation_waiver(
         return None
     if body.get("repository") != os.path.realpath(repo_root):
         return None
-    for field in ("contract_key", "target_stem", "product", "session_key"):
+    for field in ("contract_key", "session_key"):
         if body.get(field) != marker_set.get(field, ""):
             return None
     generation = body.get("edit_generation_ns")

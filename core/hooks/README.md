@@ -198,6 +198,15 @@ the legacy shared marker contract. A newer attempt reduces only its exact
 session and command targets, plus matching legacy targets during that
 transition; it cannot clear another identified session's state.
 
+The dirty generation counts only the session's own edit-tool calls. With it the
+recorder keeps the pre-edit content hash of every path those calls touched, from
+the first touch in the generation. When every recorded path is back at that
+content, the generation carries no outstanding validation and Stop retires it,
+so commits, merges, and syncs by other writers in a shared checkout never gate
+the session. A missing, stale, or unreadable record, or any path that still
+differs, keeps the generation outstanding. That includes an unvalidated edit
+another writer has committed.
+
 Successful Stop retires the completed session's repo-local marker namespace.
 When products share a session, terminal product markers let the last successful
 product retire the whole namespace. Any later shared edit invalidates every
