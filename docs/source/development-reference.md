@@ -730,7 +730,11 @@ That currently performs:
     plus `python3 scripts/ci/write-location-audit.py`, which flag new
     hard-coded agent state directories unless they name a class declared in
     `core/policies/write-locations.md` or carry a reasoned entry in
-    `scripts/ci/write-location-allow.toml`.
+    `scripts/ci/write-location-allow.toml`. The position also runs
+    `python3 tests/ci/test_native_escape_bash32.py`, the dynamic bash 3.2
+    counterpart of the portability audit: it executes the review contract's
+    escape and final-outcome hooks under a real bash 3.x when the host has one
+    (#509) and skips with a notice otherwise.
 16. `bash tests/memory-runtime/run.sh` — memory policy, retired-reference, and
     product-routing acceptance.
 17. `python3 tests/ci/test_ci_gate_coverage.py`,

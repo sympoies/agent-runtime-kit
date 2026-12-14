@@ -18,6 +18,13 @@ release source on Linux, honoring the same override pattern as `AGENT_HOOK_BIN`
 in `test_hook_dispatch_budget.py`. Where no bash 3.x exists (Linux CI runners)
 the test skips with a notice, the same trade-off the audit's bash32-parse
 oracle makes; the macOS acceptance run is the authoritative lane.
+
+The gate is wired into `scripts/ci/all.sh` position 15 next to the
+portability audit, so the macOS acceptance lane executes it and Linux runners
+skip it visibly. Both reachable empty-array sites are covered: the
+publication block's THREAD_FILE_ARGS (a clean review carries no
+`--thread-file`) and the final direct-outcome block's FINAL_REVIEW_IDENTITY
+(portable mode carries no identity prefix).
 """
 import os
 from pathlib import Path
@@ -30,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = (ROOT / 'core/skills/code-review/code-review-specialists/references/'
             'REVIEW_OUTCOME_POSTING_CONTRACT.md')
 ANCHOR = 'In `personal-escape` mode, publish the merged report'
+FINAL_ANCHOR = 'For the final direct outcome note'
 
 PROVENANCE_LINES = [
     'publisher refused the author session; independent review identity: unavailable',
@@ -54,6 +62,21 @@ REVIEW_PERSONAL_ESCAPE_REASON="publisher refused the author session"
 REVIEW_ESCAPE_AUTHORIZATION_SOURCE=policy-grant
 REVIEW_ESCAPE_GRANT_ID=grant-0123456789
 REVIEW_ESCAPE_GRANT_POLICY="principal-a revision 3"
+. "$1"
+'''
+
+# Portable-mode harness for the final direct-outcome block: the escape
+# pre-check is skipped and FINAL_REVIEW_IDENTITY stays empty — the contract's
+# other reachable empty-array site (#509 failure class). bash 3.2-compatible
+# shell only: no mapfile, no associative arrays, no `${var,,}`.
+FINAL_HARNESS = '''set -euo pipefail
+REVIEW_PUBLICATION_MODE=portable
+PROVIDER=github
+OWNER_REPO=acme/widget
+PR_NUMBER=107
+REVIEW_DECISION=comments-only
+REVIEW_COMMENT_FILE="$2"
+REVIEW_LENS_ARGS=(--lens testing)
 . "$1"
 '''
 
@@ -83,19 +106,26 @@ def bash32_binary():
 
 
 class NativeEscapeBash32Tests(unittest.TestCase):
+    def extract_block(self, anchor):
+        """The first bash fence after `anchor` in the contract."""
+        text = CONTRACT.read_text(encoding='utf-8')
+        match = re.search(r'```bash\n(.*?)\n```', text[text.index(anchor):], re.S)
+        self.assertIsNotNone(match, f'hook block not found after {anchor!r}')
+        return match.group(1) + '\n'
+
     def setUp(self):
         self.bash32 = bash32_binary()
         if self.bash32 is None:
             self.skipTest(
                 'no bash 3.x on this host; set BASH32_BIN to a locally built '
                 'bash 3.2 (the #506 approach) to run this gate anyway')
-        text = CONTRACT.read_text(encoding='utf-8')
-        match = re.search(r'```bash\n(.*?)\n```', text[text.index(ANCHOR):], re.S)
-        self.assertIsNotNone(match,
-                             'personal-escape hook block not found in the contract')
-        block = match.group(1) + '\n'
+        block = self.extract_block(ANCHOR)
         self.assertIn('THREAD_FILE_ARGS', block)
         self.assertIn('--submit-review', block)
+        final_block = self.extract_block(FINAL_ANCHOR)
+        self.assertIn('FINAL_REVIEW_IDENTITY=()', final_block)
+        self.assertIn('"${FINAL_REVIEW_IDENTITY[@]+"${FINAL_REVIEW_IDENTITY[@]}"}"',
+                      final_block)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         root = Path(self.tmp.name)
@@ -105,8 +135,11 @@ class NativeEscapeBash32Tests(unittest.TestCase):
         # One argv word per line so the test can pin word granularity: the
         # guarded form must yield zero words when empty and every element as
         # its own word when non-empty.
+        # The env marker records FORGE_AS as seen by the provider command, so
+        # a test can pin whether an identity prefix rode along.
         forge.write_text('#!/usr/bin/env bash\n'
-                         'printf \'%s\\n\' "$@" >>"$FAKE_PROVIDER_CALLS"\n')
+                         'printf \'%s\\n\' "$@" >>"$FAKE_PROVIDER_CALLS"\n'
+                         'printf \'%s\' "${FORGE_AS-__unset__}" >"$FAKE_PROVIDER_ENV"\n')
         forge.chmod(0o755)
         self.calls = root / 'provider-calls'
         self.report = root / 'report.md'
@@ -116,15 +149,24 @@ class NativeEscapeBash32Tests(unittest.TestCase):
         self.block.write_text(block, encoding='utf-8')
         self.harness = root / 'harness.sh'
         self.harness.write_text(HARNESS, encoding='utf-8')
+        self.final_block = root / 'final-outcome-block.sh'
+        self.final_block.write_text(final_block, encoding='utf-8')
+        self.final_harness = root / 'final-harness.sh'
+        self.final_harness.write_text(FINAL_HARNESS, encoding='utf-8')
+        self.env_marker = root / 'provider-env'
 
-    def run_hook(self, thread_file):
+    def run_block(self, harness, block, *extra):
         env = os.environ.copy()
         env['PATH'] = f'{self.bin_dir}{os.pathsep}{env["PATH"]}'
         env['FAKE_PROVIDER_CALLS'] = str(self.calls)
+        env['FAKE_PROVIDER_ENV'] = str(self.env_marker)
         return subprocess.run(
-            [self.bash32, str(self.harness), str(self.block), str(self.report),
-             str(thread_file) if thread_file is not None else 'NONE'],
+            [self.bash32, str(harness), str(block), str(self.report), *extra],
             env=env, text=True, capture_output=True, timeout=60)
+
+    def run_hook(self, thread_file):
+        return self.run_block(self.harness, self.block,
+                              str(thread_file) if thread_file is not None else 'NONE')
 
     def provider_args(self):
         self.assertTrue(self.calls.exists(),
@@ -169,6 +211,28 @@ class NativeEscapeBash32Tests(unittest.TestCase):
         self.assertLess(index + 1, len(args))
         self.assertEqual(args[index + 1], str(thread_file),
                          '--thread-file must carry its own argv word')
+
+    def test_final_outcome_hook_runs_under_bash32_with_empty_identity_in_portable_mode(self):
+        # Portable mode leaves FINAL_REVIEW_IDENTITY empty: the contract's
+        # other reachable empty-array site, the same #509 failure class. Under
+        # bash 3.2 + set -u an unguarded expansion aborts the block before it
+        # reaches forge-cli.
+        result = self.run_block(self.final_harness, self.final_block)
+        self.assertEqual(
+            result.returncode, 0,
+            f'hook aborted under {self.bash32}: {result.stderr}')
+        args = self.provider_args()
+        self.assertEqual(args, [
+            '--provider', 'github', 'pr', 'review', '107',
+            '--repo', 'acme/widget',
+            '--decision', 'comments-only',
+            '--comment-file', str(self.report),
+            '--lens', 'testing',
+            '--format', 'json',
+        ])
+        # The guard must yield zero words: portable mode carries no identity
+        # prefix, so forge-cli must not see FORGE_AS.
+        self.assertEqual(self.env_marker.read_text(encoding='utf-8'), '__unset__')
 
 
 if __name__ == '__main__':

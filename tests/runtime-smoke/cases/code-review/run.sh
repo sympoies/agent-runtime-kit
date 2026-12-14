@@ -675,9 +675,10 @@ run_unassigned_delivery_command_regression() {
   # invocation byte-identical on the unassigned path, including provider argv,
   # ledger ordering/CAS and publication modes; prose cannot satisfy this check.
   # #283 accepted exactly one command-block change: the policy-grant provenance
-  # check below. #509 accepted bash 3.2 empty-array guards (12 expansions across
-  # contract and tera files); everything else must still hash to the #219 value
-  # without it.
+  # check below. #509 accepted bash 3.2 empty-array guards (3 guarded
+  # expansions in the hashed deliver-pr bodies; the 9 other guarded sites live
+  # in the contract and comment references this hash does not cover);
+  # everything else must still hash to the #219 value without it.
   python3 - "$REPO_ROOT" <<'PYCODE'
 import hashlib
 from pathlib import Path
