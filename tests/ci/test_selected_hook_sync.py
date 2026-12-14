@@ -49,9 +49,11 @@ class SelectedHookSyncTests(unittest.TestCase):
             selected.mkdir()
             poison.mkdir()
             log = root / 'calls'
+            # Portable POSIX sh only: the macOS system /bin/sh (bash 3.2)
+            # rejects a `case` nested inside a command substitution (#439).
             for name in ('agent-session', 'agent-hook'):
                 path = selected / name
-                path.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\ncase "$1" in\n --version) echo "agent-hook 1.46.0";;\n setup) printf "{\\"schema_version\\":\\"cli.agent-hook.setup.v1\\",\\"ok\\":true,\\"data\\":{\\"schema_version\\":\\"agent-hook.setup-result.v1\\",\\"plan_digest\\":\\"digest\\",\\"configured\\":%s}}\\n" "$(case " $* " in *" --remove "*) echo false;; *) echo true;; esac)";;\n doctor) printf "{\\"schema_version\\":\\"cli.agent-hook.doctor.v1\\",\\"ok\\":true,\\"data\\":[{\\"status\\":\\"converged\\"}]}\\n";;\nesac\n')
+                path.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\ncase "$1" in\n --version) echo "agent-hook 1.46.0";;\n setup) configured=true; case " $* " in *" --remove "*) configured=false;; esac; printf "{\\"schema_version\\":\\"cli.agent-hook.setup.v1\\",\\"ok\\":true,\\"data\\":{\\"schema_version\\":\\"agent-hook.setup-result.v1\\",\\"plan_digest\\":\\"digest\\",\\"configured\\":%s}}\\n" "$configured";;\n doctor) printf "{\\"schema_version\\":\\"cli.agent-hook.doctor.v1\\",\\"ok\\":true,\\"data\\":[{\\"status\\":\\"converged\\"}]}\\n";;\nesac\n')
                 path.chmod(0o755)
             bad = poison / 'agent-hook'
             bad.write_text('#!/bin/sh\necho poison >> "$CALL_LOG"\nexit 99\n')
