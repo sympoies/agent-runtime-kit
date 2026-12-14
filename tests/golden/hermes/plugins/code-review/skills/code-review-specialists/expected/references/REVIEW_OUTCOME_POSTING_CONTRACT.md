@@ -126,7 +126,7 @@ forge-cli --provider github --repo "$OWNER_REPO" --format json \
   --check-diff \
   --specialist-report \
   --comment-file "$REVIEW_COMMENT_FILE" \
-  "${THREAD_FILE_ARGS[@]}"
+  "${THREAD_FILE_ARGS[@]+"${THREAD_FILE_ARGS[@]}"}"
 ```
 
 ## Actionable Finding Threads
@@ -373,9 +373,9 @@ forge-review-publish --provider github --repo "$OWNER_REPO" \
   --submit-review \
   --expected-head "$EXPECTED_REVIEW_HEAD" \
   --comment-file "$REVIEW_COMMENT_FILE" \
-  "${THREAD_FILE_ARGS[@]}" \
+  "${THREAD_FILE_ARGS[@]+"${THREAD_FILE_ARGS[@]}"}" \
   "${REVIEW_LENS_ARGS[@]}" \
-  "${ISSUE_MIRROR_ARGS[@]}" \
+  "${ISSUE_MIRROR_ARGS[@]+"${ISSUE_MIRROR_ARGS[@]}"}" \
   --format json
 ```
 
@@ -540,8 +540,8 @@ reviewer identity:
 forge-cli --provider "$PROVIDER" pr review "$PR_NUMBER" \
   --repo "$OWNER_REPO" \
   --decision comments-only \
-  "${SUBMIT_REVIEW[@]}" \
-  "${THREAD_FILE_ARGS[@]}" \
+  "${SUBMIT_REVIEW[@]+"${SUBMIT_REVIEW[@]}"}" \
+  "${THREAD_FILE_ARGS[@]+"${THREAD_FILE_ARGS[@]}"}" \
   --comment-file "$REVIEW_COMMENT_FILE" \
   --lens "$REVIEW_LENS" \
   --format json
@@ -588,7 +588,7 @@ if [ "$REVIEW_PUBLICATION_MODE" = personal-escape ]; then
     --decision comments-only \
     --submit-review \
     --expected-head "$EXPECTED_REVIEW_HEAD" \
-    "${THREAD_FILE_ARGS[@]}" \
+    "${THREAD_FILE_ARGS[@]+"${THREAD_FILE_ARGS[@]}"}" \
     --comment-file "$REVIEW_COMMENT_FILE" \
     "${REVIEW_LENS_ARGS[@]}" \
     --format json
@@ -623,7 +623,7 @@ FINAL_REVIEW_IDENTITY=()
   }
 [ "$REVIEW_PUBLICATION_MODE" = personal-escape ] &&
   FINAL_REVIEW_IDENTITY=(env FORGE_AS=user)
-"${FINAL_REVIEW_IDENTITY[@]}" forge-cli --provider "$PROVIDER" pr review "$PR_NUMBER" \
+"${FINAL_REVIEW_IDENTITY[@]+"${FINAL_REVIEW_IDENTITY[@]}"}" forge-cli --provider "$PROVIDER" pr review "$PR_NUMBER" \
   --repo "$OWNER_REPO" \
   --decision "$REVIEW_DECISION" \
   --comment-file "$REVIEW_COMMENT_FILE" \
@@ -694,7 +694,7 @@ if [ "$REVIEW_PUBLICATION_MODE" = personal-escape ]; then
   NATIVE_REVIEW_IDENTITY=(env FORGE_AS=user)
 fi
 NATIVE_REVIEW_CMD=(
-  "${NATIVE_REVIEW_IDENTITY[@]}"
+  "${NATIVE_REVIEW_IDENTITY[@]+"${NATIVE_REVIEW_IDENTITY[@]}"}"
   forge-cli --provider "$PROVIDER" --repo "$OWNER_REPO" --format json
   pr review "$PR_NUMBER"
   --decision "$REVIEW_DECISION"

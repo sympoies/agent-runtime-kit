@@ -546,11 +546,11 @@ if [ "$REVIEW_PUBLICATION_MODE" = personal-escape ]; then
   NATIVE_REVIEW_IDENTITY=(env FORGE_AS=user)
 fi
 NATIVE_REVIEW_CMD=(
-  "${NATIVE_REVIEW_IDENTITY[@]}"
+  "${NATIVE_REVIEW_IDENTITY[@]+"${NATIVE_REVIEW_IDENTITY[@]}"}"
   forge-cli --provider "$PROVIDER" --repo "$OWNER_REPO" --format json
   pr review "$PR_NUMBER"
   --decision "$NATIVE_REVIEW_DECISION"
-  "${PERSONAL_ESCAPE_SUBMIT_REVIEW[@]}"
+  "${PERSONAL_ESCAPE_SUBMIT_REVIEW[@]+"${PERSONAL_ESCAPE_SUBMIT_REVIEW[@]}"}"
   --comment="$EXPECTED_REVIEW_BODY"
   "${REVIEW_LENS_ARGS[@]}"
 )
@@ -587,7 +587,7 @@ fi
 # Keep merge on the same provider head that was inspected and reviewed.
 forge-cli --provider "$PROVIDER" pr merge "$PR_NUMBER" --method squash \
   --expected-head "$EXPECTED_REVIEW_HEAD" \
-  "${REVIEW_CONVERGENCE_ARGS[@]}"
+  "${REVIEW_CONVERGENCE_ARGS[@]+"${REVIEW_CONVERGENCE_ARGS[@]}"}"
 ```
 
 The command binds the native review to the inspected head with `--expected-head`
