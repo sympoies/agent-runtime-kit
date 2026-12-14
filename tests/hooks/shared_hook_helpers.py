@@ -417,7 +417,47 @@ def run_hook(
     finally:
         if trusted is not None:
             trusted.cleanup()
-    return completed.returncode, parse_stdout(completed.stdout), completed.stderr
+    decision = parse_stdout(completed.stdout)
+    if (
+        script_name == "finish-line-record.py"
+        and completed.returncode == 0
+        and decision is None
+    ):
+        apply_recorded_edit(payload, cwd)
+    return completed.returncode, decision, completed.stderr
+
+
+RECORDED_EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
+
+
+def apply_recorded_edit(payload: dict[str, Any], cwd: Path | None) -> None:
+    """Run the edit tool a recorder call just admitted, as the provider would.
+
+    The recorder sees an edit before it happens and keeps the pre-edit content,
+    and the Stop gate releases a session whose edited files are back at that
+    content. A fixture that only sends the payload would model an edit that
+    changed nothing, so the fixture repository file is changed here. Payload
+    content is never written: fixtures carry synthetic secrets, and only the
+    fact that the file changed matters to the gate.
+    """
+    if cwd is None or payload.get("tool_name") not in RECORDED_EDIT_TOOLS:
+        return
+    tool_input = payload.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return
+    raw = tool_input.get("file_path")
+    if not isinstance(raw, str) or not raw:
+        return
+    root = Path(cwd).resolve()
+    target = (root / raw).resolve() if not os.path.isabs(raw) else Path(raw).resolve()
+    if target == root or root not in target.parents:
+        return
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("a", encoding="utf-8") as handle:
+            handle.write("// edited\n")
+    except OSError:
+        return
 
 
 def run_enforced_hook(

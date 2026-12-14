@@ -20,7 +20,7 @@ deliberately exposes exactly four verbs and no general shell escape:
 ``run`` cannot be pointed at an arbitrary command: ``--command`` selects among
 the strings the repository itself declared in ``VALIDATION.toml`` and anything
 else is refused. The waiver requires a reason and binds to the repository,
-contract, product, session, and current edit generation, so it expires the moment
+contract, session, and current edit generation, so it expires the moment
 another edit lands instead of leaking across turns the way the ambient
 environment variable does.
 """
@@ -48,6 +48,7 @@ from hook_common import (  # noqa: E402
     command_failed_marker,
     command_ran_marker,
     git_toplevel,
+    own_edits_reverted,
     read_validation_waiver,
     touch_marker,
     load_validation_contracts,
@@ -185,6 +186,8 @@ def marker_state(
         repo_root, contract["marker"], session_key=session_key(session)
     )
     generation = validation_edit_generation(markers)
+    if generation and own_edits_reverted(markers, repo_root):
+        generation = 0
     outstanding: list[tuple[int, str]] = []
     for index, declared in enumerate(contract["commands"]):
         if generation == 0:
@@ -338,8 +341,6 @@ def command_waive(args: argparse.Namespace) -> int:
             "repository": repo_root,
             "context": contract["context"],
             "contract_key": markers["contract_key"],
-            "target_stem": markers.get("target_stem", markers["stem"]),
-            "product": markers.get("product", "shared"),
             "session_key": markers.get("session_key", ""),
             "edit_generation_ns": validation_edit_generation(markers),
         }

@@ -290,6 +290,188 @@ class ValidationCoordinationTests(HookTestCase):
             self.assert_blocked(decision, "validation")
 
 
+    # A shared checkout that other sessions and sync flows keep advancing. Hook
+    # handlers run with the provider product the dispatcher assigns, while the
+    # session's own shell carries only the managed session identity.
+    @staticmethod
+    def _shared_checkout(tmp: str) -> Path:
+        repo = HookTestCase._init_contract_repo(tmp)
+        (repo / ".gitignore").write_text(".cache/\n", encoding="utf-8")
+        (repo / "src").mkdir()
+        (repo / "src" / "lib.rs").write_text("fn base() {}\n", encoding="utf-8")
+        ValidationCoordinationTests._commit_all(repo, "base")
+        return repo
+
+    @staticmethod
+    def _commit_all(repo: Path, message: str) -> None:
+        subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=writer", "-c", "user.email=writer@example.invalid",
+             "commit", "-q", "--no-verify", "-m", message],
+            cwd=repo,
+            check=True,
+        )
+
+    @staticmethod
+    def _session_hook_env(repo: Path, session: str) -> dict[str, str]:
+        return {
+            "AGENT_RUNTIME_DOCS_HOME": str(repo),
+            "AGENT_SESSION_ID": session,
+            "AGENT_RUNTIME_PRODUCT": "claude",
+        }
+
+    def _session_edit(
+        self, repo: Path, session: str, relative: str, content: str
+    ) -> None:
+        """Record an edit-tool call the way provider wiring does, then apply it."""
+        code, decision, stderr = run_hook(
+            "finish-line-record.py",
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Edit",
+                "tool_input": {"file_path": relative},
+            },
+            cwd=repo,
+            env=self._session_hook_env(repo, session),
+        )
+        self.assertEqual(code, 0, stderr)
+        self.assert_allowed(decision)
+        (repo / relative).write_text(content, encoding="utf-8")
+
+    def _other_writer_advances_head(self, repo: Path, name: str) -> None:
+        """Another session edits and commits; the checkout's HEAD moves."""
+        self._session_edit(repo, "session-b", f"src/{name}.rs", f"fn {name}() {{}}\n")
+        self._commit_all(repo, f"advance {name}")
+
+    def test_reverted_own_edit_is_not_gated_after_another_writer_commits(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            session_a = self._session_hook_env(repo, "session-a")
+            self._session_edit(repo, "session-a", "src/lib.rs", "fn changed() {}\n")
+            self._session_edit(repo, "session-a", "src/lib.rs", "fn base() {}\n")
+            self._other_writer_advances_head(repo, "other")
+
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_allowed(decision)
+
+    def test_unreverted_own_edit_stays_gated_while_others_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            session_a = self._session_hook_env(repo, "session-a")
+            self._session_edit(repo, "session-a", "src/lib.rs", "fn changed() {}\n")
+            # The other writer's commit sweeps A's unvalidated edit into HEAD,
+            # so the tree is clean, but the edit is still A's and unvalidated.
+            self._other_writer_advances_head(repo, "other")
+            self.assertEqual(
+                subprocess.run(
+                    ["git", "status", "--porcelain"],
+                    cwd=repo, capture_output=True, text=True, check=True,
+                ).stdout,
+                "",
+            )
+
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_blocked(decision, "Outstanding for this edit generation")
+
+            self._run_declared_validation(repo, "bash scripts/ci/all.sh", env=session_a)
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_allowed(decision)
+
+    def test_waiver_from_the_session_shell_survives_other_writers_commits(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            session_a = self._session_hook_env(repo, "session-a")
+            self._session_edit(repo, "session-a", "src/lib.rs", "fn changed() {}\n")
+
+            # The session's own shell has no product assignment.
+            waived = run_controller(
+                ["waive", "--repo", str(repo), "--reason", "reviewed"],
+                env={**session_a, "AGENT_RUNTIME_PRODUCT": ""},
+            )
+            self.assertEqual(waived.returncode, 0, waived.stderr)
+            self._other_writer_advances_head(repo, "first")
+
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_blocked(decision, "routing review required")
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_allowed(decision)
+
+            self._other_writer_advances_head(repo, "second")
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_allowed(decision)
+
+    def test_created_then_shell_renamed_file_stays_gated(self) -> None:
+        """A created path being absent again does not prove the edit is gone."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            session_a = self._session_hook_env(repo, "session-a")
+            self._session_edit(repo, "session-a", "src/new.rs", "fn new() {}\n")
+            (repo / "src" / "new.rs").rename(repo / "src" / "moved.rs")
+
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_blocked(decision, "Outstanding for this edit generation")
+
+    def test_multi_path_patch_stays_gated_until_every_path_is_reverted(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            (repo / "src" / "other.rs").write_text("fn other() {}\n", encoding="utf-8")
+            self._commit_all(repo, "second file")
+            session_a = self._session_hook_env(repo, "session-a")
+            patch = (
+                "*** Begin Patch\n"
+                "*** Update File: src/lib.rs\n"
+                "*** Update File: src/other.rs\n"
+                "*** End Patch\n"
+            )
+            code, decision, stderr = run_hook(
+                "finish-line-record.py",
+                {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "apply_patch",
+                    "tool_input": {"input": patch},
+                },
+                cwd=repo,
+                env=session_a,
+            )
+            self.assertEqual(code, 0, stderr)
+            self.assert_allowed(decision)
+            (repo / "src" / "lib.rs").write_text("fn changed() {}\n", encoding="utf-8")
+            (repo / "src" / "other.rs").write_text("fn changed() {}\n", encoding="utf-8")
+            # Reverting only the first path leaves the second edit outstanding.
+            (repo / "src" / "lib.rs").write_text("fn base() {}\n", encoding="utf-8")
+
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_blocked(decision, "Outstanding for this edit generation")
+
+            (repo / "src" / "other.rs").write_text("fn other() {}\n", encoding="utf-8")
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_allowed(decision)
+
+
     def test_structured_validation_waiver_requires_a_recorded_reason(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)

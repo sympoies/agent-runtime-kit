@@ -47,6 +47,7 @@ from hook_common import (
     validation_command_target_key,
     invalid_declaration_reason,
     load_validation_contracts,
+    own_edits_reverted,
     validation_marker_set,
     validation_tombstone_dir,
 )
@@ -271,7 +272,11 @@ def cleanup_completed_session_state(
             return False
 
         entries = list(os.scandir(directory))
-        dirty_names = {os.path.basename(item[0]["dirty"]) for item in states}
+        dirty_names = {
+            os.path.basename(item[0][name])
+            for item in states
+            for name in ("dirty", "edits")
+        }
         contract_stems = {item[0]["stem"] for item in states}
         products = {item[0]["product"] for item in states}
 
@@ -898,6 +903,11 @@ def main() -> int:
                 (context, dirty)
             )
             continue
+        # Only this session's own edits form its generation. When every file
+        # its edit tools touched is back at its pre-edit content, nothing of
+        # its own is left to validate, whatever other writers did meanwhile.
+        if dirty_mtime is not None and own_edits_reverted(markers, repo_root):
+            dirty_mtime = None
 
         legacy_dirty_mtime = 0.0
         cleanup_legacy_dirty = False

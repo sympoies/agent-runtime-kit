@@ -57,16 +57,19 @@ from hook_common import (
     command_from,
     command_matches_validation,
     command_ran_marker,
+    edited_file_digest,
     emit_block,
     file_paths_from_payload,
     git_toplevel,
     normalize_command_separators,
     read_payload,
+    read_validation_edits,
     session_marker_key,
     strip_heredoc_bodies,
     tool_input_dict,
     invalid_declaration_reason,
     load_validation_contracts,
+    VALIDATION_EDITS_SCHEMA,
     VALIDATION_FILE,
     validation_command_target_key,
     validation_marker_set,
@@ -1523,100 +1526,141 @@ def main() -> int:
         if pending:
             emit_rewrite(payload, wrapped_command(command, token, pending))
     elif tool in EDIT_TOOLS:
+        edited: list[str] = []
         for path in file_paths_from_payload(payload):
-            if path.endswith(".md"):
+            if path.endswith(".md") or not under_repo(path, repo_root):
                 continue
-            if under_repo(path, repo_root):
+            absolute = os.path.abspath(
+                path if os.path.isabs(path) else os.path.join(repo_root, path)
+            )
+            relative = os.path.relpath(absolute, os.path.abspath(repo_root))
+            if relative not in edited:
+                edited.append(relative)
+        if edited:
+            try:
+                state_lock = acquire_validation_state_lock(repo_root)
+            except OSError:
+                emit_block(edit_registration_block_reason())
+                return ALLOW
+            dirty_paths: list[str] = []
+            edit_records: dict[str, dict[str, str]] = {}
+            for contract in contracts:
                 try:
-                    state_lock = acquire_validation_state_lock(repo_root)
-                except OSError:
-                    emit_block(edit_registration_block_reason())
-                    return ALLOW
-                dirty_paths: list[str] = []
-                for contract in contracts:
-                    try:
-                        markers = validation_marker_set(
-                            repo_root,
-                            contract["marker"],
-                            session_key=active_session_key,
-                        )
-                    except ValueError:
-                        emit_block(edit_registration_block_reason())
-                        return ALLOW
-                    if markers["dirty"] not in dirty_paths:
-                        dirty_paths.append(markers["dirty"])
-                lock_handles = acquire_edit_locks(dirty_paths)
-                if lock_handles is None:
-                    emit_block(edit_registration_block_reason())
-                    return ALLOW
-                registration_failed = False
-                rollback_failed = False
-                try:
-                    terminal_paths = terminal_markers_for_edit(dirty_paths)
-                    if terminal_paths is None:
-                        registration_failed = True
-                        terminal_paths = []
-                    snapshots: dict[str, dict[str, Any]] = {}
-                    if not registration_failed:
-                        for dirty in dirty_paths:
-                            snapshot = dirty_marker_snapshot(dirty)
-                            if snapshot is None:
-                                registration_failed = True
-                                break
-                            snapshots[dirty] = snapshot
-                    terminal_snapshots: dict[str, dict[str, Any]] = {}
-                    if not registration_failed:
-                        for terminal in terminal_paths:
-                            snapshot = dirty_marker_snapshot(terminal)
-                            if snapshot is None:
-                                registration_failed = True
-                                break
-                            terminal_snapshots[terminal] = snapshot
-                    edit_generation_ns = time.time_ns()
-                    touched: list[str] = []
-                    removed_terminals: list[str] = []
-                    if not registration_failed:
-                        for dirty in dirty_paths:
-                            if write_empty_marker(
-                                dirty, mtime_ns=edit_generation_ns
-                            ):
-                                touched.append(dirty)
-                                continue
-                            registration_failed = True
-                            break
-                    if not registration_failed:
-                        for terminal in terminal_paths:
-                            if remove_marker(terminal):
-                                if terminal_snapshots[terminal]["kind"] != "missing":
-                                    removed_terminals.append(terminal)
-                                continue
-                            registration_failed = True
-                            break
-                    if registration_failed:
-                        for terminal in reversed(removed_terminals):
-                            if not restore_dirty_marker(
-                                terminal,
-                                terminal_snapshots[terminal],
-                                expected_generation_ns=edit_generation_ns,
-                            ):
-                                rollback_failed = True
-                        for dirty in reversed(touched):
-                            if not restore_dirty_marker(
-                                dirty,
-                                snapshots[dirty],
-                                expected_generation_ns=edit_generation_ns,
-                            ):
-                                rollback_failed = True
-                finally:
-                    for handle in reversed(lock_handles):
-                        handle.close()
-                if registration_failed:
-                    emit_block(
-                        edit_registration_block_reason(
-                            rollback_failed=rollback_failed
-                        )
+                    markers = validation_marker_set(
+                        repo_root,
+                        contract["marker"],
+                        session_key=active_session_key,
                     )
-                break
+                except ValueError:
+                    emit_block(edit_registration_block_reason())
+                    return ALLOW
+                if markers["dirty"] not in dirty_paths:
+                    dirty_paths.append(markers["dirty"])
+                    edit_records[markers["dirty"]] = markers
+            lock_handles = acquire_edit_locks(dirty_paths)
+            if lock_handles is None:
+                emit_block(edit_registration_block_reason())
+                return ALLOW
+            registration_failed = False
+            rollback_failed = False
+            try:
+                terminal_paths = terminal_markers_for_edit(dirty_paths)
+                if terminal_paths is None:
+                    registration_failed = True
+                    terminal_paths = []
+                snapshots: dict[str, dict[str, Any]] = {}
+                if not registration_failed:
+                    for dirty in dirty_paths:
+                        snapshot = dirty_marker_snapshot(dirty)
+                        if snapshot is None:
+                            registration_failed = True
+                            break
+                        snapshots[dirty] = snapshot
+                terminal_snapshots: dict[str, dict[str, Any]] = {}
+                if not registration_failed:
+                    for terminal in terminal_paths:
+                        snapshot = dirty_marker_snapshot(terminal)
+                        if snapshot is None:
+                            registration_failed = True
+                            break
+                        terminal_snapshots[terminal] = snapshot
+                # Pre-edit content of every path this session's edit tools touch
+                # in the generation, kept from its first touch. A generation that
+                # predates its record stays unprovable, so no record is written.
+                baselines: dict[str, dict[str, str | None] | None] = {}
+                if not registration_failed:
+                    for dirty in dirty_paths:
+                        if snapshots[dirty]["kind"] == "missing":
+                            recorded: dict[str, str | None] | None = {}
+                        else:
+                            record = read_validation_edits(edit_records[dirty])
+                            recorded = (
+                                None if record is None else dict(record["baselines"])
+                            )
+                        if recorded is not None:
+                            for relative in edited:
+                                if relative not in recorded:
+                                    recorded[relative] = edited_file_digest(
+                                        repo_root, relative
+                                    )
+                        baselines[dirty] = recorded
+                edit_generation_ns = time.time_ns()
+                touched: list[str] = []
+                removed_terminals: list[str] = []
+                if not registration_failed:
+                    for dirty in dirty_paths:
+                        if write_empty_marker(
+                            dirty, mtime_ns=edit_generation_ns
+                        ):
+                            touched.append(dirty)
+                            continue
+                        registration_failed = True
+                        break
+                if not registration_failed:
+                    for terminal in terminal_paths:
+                        if remove_marker(terminal):
+                            if terminal_snapshots[terminal]["kind"] != "missing":
+                                removed_terminals.append(terminal)
+                            continue
+                        registration_failed = True
+                        break
+                if not registration_failed:
+                    for dirty, recorded in baselines.items():
+                        if recorded is None or write_json_marker(
+                            edit_records[dirty]["edits"],
+                            {
+                                "schema_version": VALIDATION_EDITS_SCHEMA,
+                                "edit_generation_ns": edit_generation_ns,
+                                "baselines": recorded,
+                            },
+                        ):
+                            continue
+                        registration_failed = True
+                        break
+                if registration_failed:
+                    for terminal in reversed(removed_terminals):
+                        if not restore_dirty_marker(
+                            terminal,
+                            terminal_snapshots[terminal],
+                            expected_generation_ns=edit_generation_ns,
+                        ):
+                            rollback_failed = True
+                    for dirty in reversed(touched):
+                        if not restore_dirty_marker(
+                            dirty,
+                            snapshots[dirty],
+                            expected_generation_ns=edit_generation_ns,
+                        ):
+                            rollback_failed = True
+            finally:
+                for handle in reversed(lock_handles):
+                    handle.close()
+            if registration_failed:
+                emit_block(
+                    edit_registration_block_reason(
+                        rollback_failed=rollback_failed
+                    )
+                )
 
     return ALLOW
 

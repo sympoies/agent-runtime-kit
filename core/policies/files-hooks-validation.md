@@ -149,8 +149,10 @@ provider hook, and exposes no general shell escape:
   delivery reads. `status` reports which namespace it addressed.
 - `waive --repo <path> --reason <text>` — records an
   `agent-runtime-validation.waiver.v1` record. The reason is required, and the
-  record binds to the repository, contract, product, session, and the current
-  edit generation, so it expires the moment another edit lands. Prefer it over
+  record binds to the repository, contract, session, and the current edit
+  generation, not to the product, so a waiver recorded from the session's own
+  shell reaches its gate. It expires the moment another edit by that session
+  lands, and other writers' commits never expire it. Prefer it over
   `AGENT_RUNTIME_VALIDATION_WAIVER`, which stays true for every later Stop in the
   process and has leaked across turns.
 - `revoke --repo <path>` — withdraws a waiver.
