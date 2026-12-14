@@ -245,6 +245,104 @@ class ValidationCoordinationTests(HookTestCase):
             self.assert_allowed(decision)
 
 
+    def test_recovery_lane_run_without_product_satisfies_a_product_gate(
+        self,
+    ) -> None:
+        """The recovery lane carries no product; its ran record reaches any gate.
+
+        The Stop gate is dispatched with the product the provider wiring
+        assigned, while the recovery lane is usually invoked from a product-less
+        shell. A ran record it writes must satisfy the gate for the same
+        session whatever product that gate was dispatched with (#501).
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._init_contract_repo(
+                tmp, commands=("bash scripts/declared.sh",)
+            )
+            script = repo / "scripts" / "declared.sh"
+            script.parent.mkdir(parents=True, exist_ok=True)
+            script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            script.chmod(0o755)
+            session_env = {
+                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_PRODUCT": "claude",
+                "AGENT_SESSION_ID": "managed-session",
+            }
+            run_hook(
+                "finish-line-record.py",
+                {"tool_name": "Edit", "tool_input": {"file_path": "src/lib.rs"}},
+                cwd=repo,
+                env=session_env,
+            )
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_env
+            )
+            self.assert_blocked(decision, "Outstanding for this edit generation")
+
+            # The lane runs the declared command from a product-less shell and
+            # records the outcome in the session's own namespace.
+            lane_env = {
+                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_PRODUCT": "",
+                "AGENT_SESSION_ID": "managed-session",
+            }
+            result = run_controller(["run", "--repo", str(repo)], env=lane_env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_env
+            )
+            self.assert_allowed(decision)
+
+    def test_recovery_lane_waiver_without_product_reaches_a_product_gate(
+        self,
+    ) -> None:
+        """A product-less waiver record satisfies a product-dispatched gate.
+
+        The waiver binds to repository, contract, session, and edit generation,
+        not to a product, because the recovery lane's usual shell carries no
+        product assignment (#501 acceptance).
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._init_contract_repo(tmp)
+            session_env = {
+                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_PRODUCT": "claude",
+                "AGENT_SESSION_ID": "managed-session",
+            }
+            run_hook(
+                "finish-line-record.py",
+                {"tool_name": "Edit", "tool_input": {"file_path": "src/lib.rs"}},
+                cwd=repo,
+                env=session_env,
+            )
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_env
+            )
+            self.assert_blocked(decision, "Outstanding for this edit generation")
+
+            lane_env = {
+                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_PRODUCT": "",
+                "AGENT_SESSION_ID": "managed-session",
+            }
+            waived = run_controller(
+                ["waive", "--repo", str(repo), "--reason", "bounded infra failure"],
+                env=lane_env,
+            )
+            self.assertEqual(waived.returncode, 0, waived.stderr)
+
+            # The waiver takes the one-shot routing review, then releases.
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_env
+            )
+            self.assert_blocked(decision, "routing review required")
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_env
+            )
+            self.assert_allowed(decision)
+
+
     def test_structured_validation_waiver_expires_on_the_next_edit(self) -> None:
         """The waiver is bound to the edit generation it was authorized against.
 

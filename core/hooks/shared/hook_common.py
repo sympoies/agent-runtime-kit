@@ -1687,6 +1687,23 @@ def command_ran_marker(marker_set: Mapping[str, str], index: int) -> str:
     return os.path.join(marker_set["dir"], f"{stem}.cmd{index}.ran")
 
 
+def command_ran_marker_candidates(
+    marker_set: Mapping[str, str], index: int
+) -> list[str]:
+    """Paths where a recorded run of one declared command may live.
+
+    The product-scoped path carries the dispatch product of the recorder that
+    wrote it. The unscoped path is what a product-less writer records: the
+    recovery lane and an operator shell run without a product assignment
+    (#501). Readers that honor either record take the newest.
+    """
+    scoped = command_ran_marker(marker_set, index)
+    unscoped = os.path.join(
+        marker_set["dir"], f"{marker_set['stem']}.cmd{index}.ran"
+    )
+    return [scoped] if unscoped == scoped else [scoped, unscoped]
+
+
 def validation_command_target_key(
     marker_set: Mapping[str, str], index: int, declared: str
 ) -> str:

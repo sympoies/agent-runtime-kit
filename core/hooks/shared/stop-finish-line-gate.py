@@ -37,6 +37,7 @@ from hook_common import (
     acquire_validation_state_lock,
     command_failed_marker,
     command_ran_marker,
+    command_ran_marker_candidates,
     emit_block,
     git_toplevel,
     read_payload,
@@ -600,6 +601,23 @@ def reason(
     )
 
 
+def command_ran_mtime(markers: dict[str, str], index: int) -> float | None:
+    """The newest recorded run of one declared command across product scopes.
+
+    The provider-wired recorder writes the dispatched product's scoped record;
+    a product-less writer (the recovery lane, an operator shell) writes the
+    unscoped one. The newest is the command's latest recorded run, so a
+    recovery-lane record releases the gate whatever product it was dispatched
+    with (#501).
+    """
+    newest: float | None = None
+    for path in command_ran_marker_candidates(markers, index):
+        mtime = regular_file_mtime(path)
+        if mtime is not None and (newest is None or mtime > newest):
+            newest = mtime
+    return newest
+
+
 def failed_outcome(
     path: str, *, dirty_mtime: float, ran_mtime: float | None
 ) -> tuple[bool, int | None, float]:
@@ -944,7 +962,7 @@ def main() -> int:
                 if index in covered_indices:
                     continue
                 ran = command_ran_marker(markers, index)
-                ran_mtime = regular_file_mtime(ran)
+                ran_mtime = command_ran_mtime(markers, index)
                 failed, exit_code, failed_mtime = failed_outcome(
                     command_failed_marker(markers, index),
                     dirty_mtime=validation_signal,
