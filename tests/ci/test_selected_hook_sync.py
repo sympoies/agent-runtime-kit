@@ -68,7 +68,10 @@ SOURCE_ROOT="$2"; APPLY=1; sync_agent_hook_policy; sync_agent_hook_setup codex; 
 '''
             result = subprocess.run(['bash', '-c', script, 'bash', str(SYNC), str(ROOT)], env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn(str(selected / 'agent-hook'), result.stdout)
+            # The sync output carries the resolved hook path; temporary
+            # roots may be symlinked (macOS /var, or a TMPDIR that resolves
+            # through symlinks), so compare canonical forms.
+            self.assertIn(str((selected / 'agent-hook').resolve()), result.stdout)
             calls = log.read_text().splitlines()
             self.assertEqual(len(calls), 7)
             self.assertTrue(any(call.startswith("validate ") for call in calls))
