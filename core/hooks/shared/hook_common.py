@@ -1281,9 +1281,12 @@ def is_git_recovery_argv(argv: list[str]) -> bool:
     return any(argument in GIT_RECOVERY_FLAGS for argument in argv[index + 1 :])
 
 
+RUNTIME_PRODUCTS = ("codex", "claude")
+
+
 def _runtime_product() -> str | None:
     product = os.environ.get("AGENT_RUNTIME_PRODUCT", "").strip()
-    return product if product in {"codex", "claude"} else None
+    return product if product in RUNTIME_PRODUCTS else None
 
 
 def validation_tombstone_dir(repo_root: str, session_key: str = "") -> str:
@@ -1685,6 +1688,45 @@ def validation_marker_set(
 def command_ran_marker(marker_set: Mapping[str, str], index: int) -> str:
     stem = marker_set.get("command_stem") or marker_set["stem"]
     return os.path.join(marker_set["dir"], f"{stem}.cmd{index}.ran")
+
+
+def command_ran_marker_candidates(
+    marker_set: Mapping[str, str],
+    index: int,
+    reserved: frozenset[str],
+) -> list[str]:
+    """Paths where a recorded run of one declared command may live.
+
+    The product-scoped path carries the dispatch product of the recorder that
+    wrote it. The unscoped path is what a product-less writer records: the
+    recovery lane and an operator shell run without a product assignment
+    (#501). Readers that honor either record take the newest.
+
+    ``reserved`` holds the product-scoped record paths of every declared
+    contract. An unscoped path that is also one of them belongs to another
+    contract's product-scoped record (stem ``foo.codex`` unscoped versus stem
+    ``foo`` under product ``codex``), so it is never read as this command's own.
+    """
+    scoped = command_ran_marker(marker_set, index)
+    unscoped = os.path.join(
+        marker_set["dir"], f"{marker_set['stem']}.cmd{index}.ran"
+    )
+    if unscoped == scoped or unscoped in reserved:
+        return [scoped]
+    return [scoped, unscoped]
+
+
+def product_scoped_ran_markers(
+    marker_set: Mapping[str, str], command_count: int
+) -> set[str]:
+    """Every product's scoped run-record path for one contract's commands."""
+    return {
+        os.path.join(
+            marker_set["dir"], f"{marker_set['stem']}.{product}.cmd{index}.ran"
+        )
+        for product in RUNTIME_PRODUCTS
+        for index in range(command_count)
+    }
 
 
 def validation_command_target_key(
