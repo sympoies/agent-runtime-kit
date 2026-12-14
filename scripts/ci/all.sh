@@ -511,6 +511,11 @@ bash scripts/ci/product-leak-audit.sh
 # the audit is static: it fails on the spelling rather than on the behaviour.
 bash scripts/ci/macos-portability-audit.sh --self-test
 bash scripts/ci/macos-portability-audit.sh
+# The dynamic counterpart of the static audit above: it executes the review
+# contract's personal-escape and final-outcome hooks under a real bash 3.x when
+# the host has one (the macOS acceptance lane's system /bin/bash), and skips
+# with a notice on hosts without one (Linux CI runners) (#509).
+python3 tests/ci/test_native_escape_bash32.py
 # Tracked active docs and their canonical sources (`*.md.tera`, policies) must
 # not commit machine-local home paths; the edit hook only sees new writes.
 python3 core/hooks/shared/portable-paths-scan.py --tracked

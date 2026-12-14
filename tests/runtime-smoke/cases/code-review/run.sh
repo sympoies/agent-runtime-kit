@@ -674,6 +674,11 @@ run_unassigned_delivery_command_regression() {
   # #219 changes review ownership only. Keep every existing copyable Bash
   # invocation byte-identical on the unassigned path, including provider argv,
   # ledger ordering/CAS and publication modes; prose cannot satisfy this check.
+  # #283 accepted exactly one command-block change: the policy-grant provenance
+  # check below. #509 accepted bash 3.2 empty-array guards (3 guarded
+  # expansions in the hashed deliver-pr bodies; the 9 other guarded sites live
+  # in the contract and comment references this hash does not cover);
+  # everything else must still hash to the #219 value without it.
   python3 - "$REPO_ROOT" <<'PYCODE'
 import hashlib
 from pathlib import Path
@@ -684,10 +689,8 @@ root = Path(sys.argv[1])
 paths = [root / "core/skills/pr/deliver-pr/SKILL.md.tera"]
 paths += [root / "build" / product / "plugins/pr/skills/deliver-pr/SKILL.md"
           for product in ("codex", "claude", "hermes")]
-# #283 accepted exactly one command-block change: the policy-grant provenance
-# check below. Everything else must still hash to the #219 value without it.
-expected = "76532a8bec585a0d27f984d72f2a6291a03cadfe738dd9450f102ca387618047"
-expected_without_accepted = "5861ef5323822144091aa188f3059621d3421dfcf08e28d3a11ec0734736bd4b"
+expected = "be91919734446673cc8ced3c770fc5cb83e0ef6d471f471ad3cd0fdda9b41bca"
+expected_without_accepted = "b651a1c8101dabb0d7218f4d9451034563aebb82153528b43528657b4dea8e26"
 accepted = """  if [ "${REVIEW_ESCAPE_AUTHORIZATION_SOURCE:-}" = policy-grant ]; then
     printf '%s\\n' "$EXPECTED_REVIEW_BODY" |
       grep -Fq -- "escape authorization: policy grant $REVIEW_ESCAPE_GRANT_ID ($REVIEW_ESCAPE_GRANT_POLICY)" || {

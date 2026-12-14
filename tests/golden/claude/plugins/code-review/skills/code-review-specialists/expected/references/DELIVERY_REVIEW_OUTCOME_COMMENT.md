@@ -71,7 +71,7 @@ for selected_lens in "${SELECTED_REVIEW_LENSES[@]}"; do
   REVIEW_LENS_ARGS+=(--lens "$selected_lens")
 done
 
-"${FINAL_REVIEW_IDENTITY[@]}" forge-cli --provider "$PROVIDER" pr review "$PR_NUMBER" \
+"${FINAL_REVIEW_IDENTITY[@]+"${FINAL_REVIEW_IDENTITY[@]}"}" forge-cli --provider "$PROVIDER" pr review "$PR_NUMBER" \
   --decision "$REVIEW_DECISION" \
   --comment-file comment.md \
   "${REVIEW_LENS_ARGS[@]}"
