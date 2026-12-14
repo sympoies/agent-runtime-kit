@@ -436,7 +436,9 @@ def apply_recorded_edit(payload: dict[str, Any], cwd: Path | None) -> None:
     The recorder sees an edit before it happens and keeps the pre-edit content,
     and the Stop gate releases a session whose edited files are back at that
     content. A fixture that only sends the payload would model an edit that
-    changed nothing, so the effect is applied inside the fixture repository.
+    changed nothing, so the fixture repository file is changed here. Payload
+    content is never written: fixtures carry synthetic secrets, and only the
+    fact that the file changed matters to the gate.
     """
     if cwd is None or payload.get("tool_name") not in RECORDED_EDIT_TOOLS:
         return
@@ -450,13 +452,10 @@ def apply_recorded_edit(payload: dict[str, Any], cwd: Path | None) -> None:
     target = (root / raw).resolve() if not os.path.isabs(raw) else Path(raw).resolve()
     if target == root or root not in target.parents:
         return
-    content = tool_input.get("content")
-    if not isinstance(content, str):
-        previous = target.read_text(encoding="utf-8") if target.is_file() else ""
-        content = f"{previous}// edited\n"
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        with target.open("a", encoding="utf-8") as handle:
+            handle.write("// edited\n")
     except OSError:
         return
 
