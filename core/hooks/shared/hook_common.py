@@ -1823,12 +1823,15 @@ def own_edits_reverted(marker_set: Mapping[str, str], repo_root: str) -> bool:
     Only the session's own edit record is consulted, so commits, merges, and
     syncs by other writers never move it. Anything unproven (no record, a stale
     or unreadable record, an unknown baseline, or one differing file) is False.
+    A path the session created is never credited: its absence again does not
+    prove the content is gone, since a shell move or copy can keep it elsewhere.
     """
     record = read_validation_edits(marker_set)
     if record is None:
         return False
     return all(
-        baseline is not None and edited_file_digest(repo_root, relative) == baseline
+        baseline not in (None, "absent")
+        and edited_file_digest(repo_root, relative) == baseline
         for relative, baseline in record["baselines"].items()
     )
 

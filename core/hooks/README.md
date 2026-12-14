@@ -205,7 +205,12 @@ content, the generation carries no outstanding validation and Stop retires it,
 so commits, merges, and syncs by other writers in a shared checkout never gate
 the session. A missing, stale, or unreadable record, or any path that still
 differs, keeps the generation outstanding. That includes an unvalidated edit
-another writer has committed.
+another writer has committed. A path the session created is never credited, so
+create-then-move or create-then-delete stays outstanding until validation or a
+waiver. The check compares only the edited paths' content, so shell-only writes
+are not covered: copying an edit elsewhere and then restoring the path, or
+retargeting a symlink to a copy, still releases. Shell-only writes were never
+gated before this record existed either.
 
 Successful Stop retires the completed session's repo-local marker namespace.
 When products share a session, terminal product markers let the last successful

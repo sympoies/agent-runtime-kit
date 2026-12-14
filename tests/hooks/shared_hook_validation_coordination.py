@@ -416,6 +416,61 @@ class ValidationCoordinationTests(HookTestCase):
             )
             self.assert_allowed(decision)
 
+    def test_created_then_shell_renamed_file_stays_gated(self) -> None:
+        """A created path being absent again does not prove the edit is gone."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            session_a = self._session_hook_env(repo, "session-a")
+            self._session_edit(repo, "session-a", "src/new.rs", "fn new() {}\n")
+            (repo / "src" / "new.rs").rename(repo / "src" / "moved.rs")
+
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_blocked(decision, "Outstanding for this edit generation")
+
+    def test_multi_path_patch_stays_gated_until_every_path_is_reverted(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            (repo / "src" / "other.rs").write_text("fn other() {}\n", encoding="utf-8")
+            self._commit_all(repo, "second file")
+            session_a = self._session_hook_env(repo, "session-a")
+            patch = (
+                "*** Begin Patch\n"
+                "*** Update File: src/lib.rs\n"
+                "*** Update File: src/other.rs\n"
+                "*** End Patch\n"
+            )
+            code, decision, stderr = run_hook(
+                "finish-line-record.py",
+                {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "apply_patch",
+                    "tool_input": {"input": patch},
+                },
+                cwd=repo,
+                env=session_a,
+            )
+            self.assertEqual(code, 0, stderr)
+            self.assert_allowed(decision)
+            (repo / "src" / "lib.rs").write_text("fn changed() {}\n", encoding="utf-8")
+            (repo / "src" / "other.rs").write_text("fn changed() {}\n", encoding="utf-8")
+            # Reverting only the first path leaves the second edit outstanding.
+            (repo / "src" / "lib.rs").write_text("fn base() {}\n", encoding="utf-8")
+
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_blocked(decision, "Outstanding for this edit generation")
+
+            (repo / "src" / "other.rs").write_text("fn other() {}\n", encoding="utf-8")
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_allowed(decision)
+
 
     def test_structured_validation_waiver_requires_a_recorded_reason(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
