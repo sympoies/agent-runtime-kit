@@ -574,31 +574,6 @@
       "disposition": "added-project-readback"
     },
     {
-      "id": "runtime.codex.session-start.startup-resume-clear.user-prompt-agent-memory",
-      "products": [
-        "codex"
-      ],
-      "events": [
-        "SessionStart"
-      ],
-      "matcher": "startup|resume|clear",
-      "capability": {
-        "id": "runtime-kit.handler.v1",
-        "handler_id": "user-prompt-agent-memory"
-      },
-      "mode": "enforce",
-      "priority": 110,
-      "failure_posture": "open",
-      "timeout_posture": "warn",
-      "override_class": "free",
-      "state_owner": "none",
-      "transformation": "additional-context",
-      "recovery": "config-or-exact-capability",
-      "docs": "core/policies/memory.md",
-      "test_owner": "tests/hooks/test_shared_hooks.py",
-      "disposition": "relocated-startup-capability"
-    },
-    {
       "id": "runtime.codex.session-start.startup-resume-clear.session-start-healthcheck",
       "products": [
         "codex"
@@ -727,31 +702,6 @@
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
       "legacy_handler": "checkout-lease-guard"
-    },
-    {
-      "id": "runtime.claude.session-start.startup-resume-clear.user-prompt-agent-memory",
-      "products": [
-        "claude"
-      ],
-      "events": [
-        "SessionStart"
-      ],
-      "matcher": "startup|resume|clear",
-      "capability": {
-        "id": "runtime-kit.handler.v1",
-        "handler_id": "user-prompt-agent-memory"
-      },
-      "mode": "enforce",
-      "priority": 110,
-      "failure_posture": "open",
-      "timeout_posture": "warn",
-      "override_class": "free",
-      "state_owner": "none",
-      "transformation": "additional-context",
-      "recovery": "config-or-exact-capability",
-      "docs": "core/policies/memory.md",
-      "test_owner": "tests/hooks/test_shared_hooks.py",
-      "disposition": "relocated-startup-capability"
     },
     {
       "id": "runtime.claude.stop.all.agent-scope-lock-guard",

@@ -16,7 +16,6 @@ from shared_hook_helpers import (
     inventory_tools,
     json,
     load_claude_hook_fragment,
-    load_hook_inventory,
     mock,
     os,
     run_controller,
@@ -2967,10 +2966,7 @@ exit 64
             "session-start-healthcheck.sh",
             "stop-finish-line-gate.py",
         }
-        codex_claude_scripts = {
-            "user-prompt-agent-memory.sh",
-        }
-        for script in shared_registered_scripts | codex_claude_scripts:
+        for script in shared_registered_scripts:
             self.assertTrue((HOOK_DIR / script).is_file(), script)
             self.assertTrue(os.access(HOOK_DIR / script, os.X_OK), script)
 
@@ -2990,18 +2986,6 @@ exit 64
             self.assertTrue(
                 rules,
                 f"missing policy inventory for {script}",
-            )
-        for script in codex_claude_scripts:
-            handler = script.rsplit(".", 1)[0]
-            rules = [
-                rule
-                for rule in load_hook_inventory()
-                if rule["capability"].get("handler_id") == handler
-            ]
-            self.assertTrue(rules, script)
-            self.assertEqual(
-                {tuple(rule["products"]) for rule in rules},
-                {("codex",), ("claude",)},
             )
         self.assertNotIn("/hooks/", codex_block)
         self.assertNotIn("/hooks/", claude_fragment)

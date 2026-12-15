@@ -771,8 +771,7 @@ updates the policy digest together with the policy.
 Codex SessionStart routes `compact` to `user-prompt-agent-docs.sh`, using an
 existing dispatcher handler slot. A separate rule uses the existing
 `startup|resume|clear` group, so native ingress groups do not overlap and run
-the same policy twice. Startup memory and health retain their original
-matchers; Claude is unchanged.
+the same policy twice. The health check keeps its original matcher.
 
 The consuming project launcher supplies `AGENT_RUNTIME_PROJECT_READBACK_PATHS`
 in the Codex process environment: a JSON array of **complete absolute file
@@ -793,7 +792,7 @@ The project owns path selection and any role-specific instructions inside
 those files. The adapter does not discover roles, search parent directories,
 execute project scripts, or read file contents. It emits a SessionStart
 `hookSpecificOutput.additionalContext` reminder listing existing absolute
-files, preserving complete paths without a startup-memory truncation budget.
+files, preserving complete paths.
 Missing files, directories, relative paths, and non-string entries are omitted.
 An absent, malformed, non-array, or empty setting produces no reminder. It is
 stateless, so a later compact boundary checks file existence again.

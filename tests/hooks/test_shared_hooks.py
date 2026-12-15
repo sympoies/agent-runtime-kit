@@ -16,7 +16,6 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from shared_hook_agent_memory import AgentMemoryTests
 from shared_hook_artifact_routing import ArtifactRoutingTests
 from shared_hook_block_hooks import BlockHooksTests
 from shared_hook_checkout_lease import CheckoutLeaseTests
@@ -30,7 +29,6 @@ from shared_hook_validation_coordination import ValidationCoordinationTests
 
 
 class SharedHookTests(
-    AgentMemoryTests,
     ArtifactRoutingTests,
     BlockHooksTests,
     CheckoutLeaseTests,

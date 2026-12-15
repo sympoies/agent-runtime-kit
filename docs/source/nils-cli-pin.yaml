@@ -54,8 +54,6 @@ required_clis:
     min: "1.21.19"
   - bin: agent-session    # authenticated managed-session work-context claims/checks, atomic mutation admission/completion/reconcile leases, private mailbox, body-free fixed notifications, direct-terminal-safe session coordination, and named-only new work contexts without plan references
     min: "1.31.1"
-  - bin: agent-memory     # 768-byte startup recall + exact optional agent scope + trusted agent roots + frontmatter-aware producer candidates + dry-run-first promotion/archive and strict audits
-    min: "1.26.4"
   - bin: evidence         # durable usage evidence archive surface: migrate (--host + blocked-record handling), mixed skill-usage v1/v2 owner provenance, unclassified-host block, working_repo_roots identity rescue, cwd/origin + slug identity hardening, purge retention, home-relativized skill paths, and prune-source --archived-only
     min: "1.21.17"
   - bin: git-cli          # managed worktree add/list/remove/prune surface + governed dirty-checkout snapshot/adopt/revoke transactions + guarded same-name-upstream sync for persistent non-default integration branches

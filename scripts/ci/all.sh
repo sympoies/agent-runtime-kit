@@ -527,16 +527,16 @@ python3 tests/ci/test_own_compat_audit.py
 bash scripts/ci/own-compat-audit.sh
 
 # -----------------------------------------------------------------------------
-# Position 16 — memory policy, retired-reference audit, and product routing
+# Position 16 — memory policy and product defaults
 # -----------------------------------------------------------------------------
-banner 16 "memory runtime policy + retired-reference audit"
+banner 16 "memory policy and product defaults"
 bash tests/memory-runtime/run.sh
 
 # -----------------------------------------------------------------------------
 # Position 17 — context budget audit (#601 P1 visible context budgets)
 #
 # Measures the always-on and routed context surfaces (rendered AGENT_HOME, the
-# edit and delivery runbooks, and startup memory) against the issue's byte
+# edit and delivery runbooks) against the issue's byte
 # budgets. Fails closed when
 # a surface exceeds its target without an explicit, tracked override, so context
 # growth is a reviewable decision rather than invisible drift. The rendered
