@@ -5,6 +5,11 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
 export PYTHONDONTWRITEBYTECODE=1
+
+# A symlinked TMPDIR component (macOS /var -> /private/var) makes literal temp
+# paths differ from resolved ones; hand the tests the canonical root (#508).
+TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+export TMPDIR
 python3 tests/agent-hook/test_event_runner.py
 python3 tests/agent-hook/test_policy_contract.py
 python3 tests/agent-hook/test_cutover_contract.py

@@ -473,6 +473,7 @@ bash tests/hooks/run.sh
 # and then fails every tool call at runtime. Probe the real binary so the cliff
 # is a build failure instead of a broken developer machine (#90).
 python3 tests/ci/test_hook_dispatch_budget.py
+python3 tests/ci/test_runner_tmpdir_canonical.py
 # The installed-pair entrypoint is opt-in; its unsafe-observation controls are
 # portable and run even when CI has no matching runtime hook installation.
 python3 tests/ci/test_installed_pair_recovery.py

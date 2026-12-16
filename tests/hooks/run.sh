@@ -12,6 +12,11 @@ cd "$REPO_ROOT"
 
 export PYTHONDONTWRITEBYTECODE=1
 
+# A symlinked TMPDIR component (macOS /var -> /private/var) makes literal temp
+# paths differ from resolved ones; hand the tests the canonical root (#508).
+TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+export TMPDIR
+
 SOURCE_HOOK_PYCACHE="$REPO_ROOT/core/hooks/shared/__pycache__"
 
 assert_source_hook_cache_absent() {
