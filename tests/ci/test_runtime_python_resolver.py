@@ -59,7 +59,17 @@ class RuntimePythonResolverTests(unittest.TestCase):
                 if entry.startswith("python") or (self.bin / entry).exists():
                     continue
                 source = Path(directory) / entry
-                if not (source.is_file() and os.access(source, os.X_OK)):
+                try:
+                    is_candidate = source.is_file() and os.access(
+                        source, os.X_OK
+                    )
+                except OSError:
+                    # An entry that cannot be stat'd — e.g. a symlink whose
+                    # target directory denies search permission on a shared
+                    # host — is not a candidate. Path.is_file() propagates
+                    # PermissionError on Python <= 3.13.
+                    is_candidate = False
+                if not is_candidate:
                     continue
                 if entry == "brew":
                     # brew locates its library from its own path; a symlink
@@ -212,6 +222,45 @@ class RuntimePythonResolverTests(unittest.TestCase):
         result = self.resolve(AGENT_RUNTIME_PYTHON=str(self.bin / "python3"))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("AGENT_RUNTIME_PYTHON", result.stderr)
+
+    def test_unreadable_path_entry_is_skipped_not_fatal(self) -> None:
+        # A PATH entry that cannot be stat'd — e.g. a symlink whose target
+        # directory denies search permission on a shared macOS host — must
+        # not break the host PATH mirror: the scan skips it as "not a
+        # candidate" and resolution keeps working.
+        blocked = self.root / "blocked"
+        blocked.mkdir()
+        (blocked / "secret-tool").write_text("#!/bin/sh\nexit 0\n")
+        hostile = self.root / "hostile-bin"
+        hostile.mkdir()
+        (hostile / "unreadable-tool").symlink_to(blocked / "secret-tool")
+        markers = self.root / "markers"
+        markers.mkdir()
+        write_executable(markers / "marker-tool", "#!/bin/sh\nexit 0\n")
+        blocked.chmod(0o000)
+
+        original_path = os.environ.get("PATH", "")
+        try:
+            os.environ["PATH"] = os.pathsep.join(
+                [str(hostile), str(markers), original_path]
+            )
+            try:
+                self.link_host_tools_without_python()
+            except OSError as error:
+                self.fail(
+                    "host PATH mirror failed on an unreadable entry: "
+                    f"{error!r}"
+                )
+        finally:
+            os.environ["PATH"] = original_path
+            blocked.chmod(0o755)
+        # The scan continued past the unreadable entry and mirrored the
+        # directory that followed it on PATH.
+        self.assertTrue((self.bin / "marker-tool").is_symlink())
+        modern = self.modern_python("python3.12")
+        result = self.resolve()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(modern))
 
     def test_host_scripts_never_call_bare_python3(self) -> None:
         bare = re.compile(r"(?<![\w./-])python3(?![\w.-])")
