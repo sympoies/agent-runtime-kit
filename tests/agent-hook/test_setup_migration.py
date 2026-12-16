@@ -249,13 +249,20 @@ class AgentHookSetupMigrationTests(unittest.TestCase):
             )
             self.assertEqual(handlers.returncode, 0, "isolated handler sync failed")
         # Settings and handler roots deliberately differ: CLAUDE_CONFIG_DIR
-        # never changes agent-hook's $HOME/.claude/hooks lookup.
+        # never changes agent-hook's $HOME/.claude/hooks lookup. The setup
+        # step writes settings.json there, but a session record without its
+        # own provider config directory never receives the ambient value in
+        # its pane, so the synthetic provider locates the file through the
+        # fixture root instead.
         for action in ("--dry-run", "--apply"):
             setup = subprocess.run([
                 str(producer), "activity", "setup", "--agent", "claude", action,
                 "--format", "json",
             ], env=self.env, capture_output=True, text=True, timeout=30)
-            self.assertEqual(setup.returncode, 0, "isolated activity setup failed")
+            self.assertEqual(
+                setup.returncode, 0,
+                f"isolated activity setup failed (action={action}): "
+                f"stdout={setup.stdout!r} stderr={setup.stderr!r}")
         settings = json.loads((provider_config / "settings.json").read_text())
         prompt_commands = [h["command"] for g in settings["hooks"]["UserPromptSubmit"]
                            for h in g["hooks"] if h["type"] == "command"]
@@ -287,7 +294,7 @@ try:
     report["mode"] = os.environ.get("AGENT_SESSION_COORDINATION_MODE")
     payload = {"hook_event_name": "UserPromptSubmit", "cwd": os.getcwd(),
                "session_id": sys.argv[sys.argv.index("--session-id") + 1], "prompt": "synthetic"}
-    settings = json.loads((pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"]) / "settings.json").read_text())
+    settings = json.loads((root / "provider-config" / "settings.json").read_text())
     command = settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
     report["native_prompt_exit"] = call(["/bin/sh", "-c", command], payload).returncode
     activity = call(["agent-session", "activity", "status", os.environ["AGENT_SESSION_ID"], "--format", "json"])
@@ -321,9 +328,11 @@ try:
     locked.chmod(0o600)
     result = call(["agent-hook", "--config", str(locked), "validate", "--format", "json"])
     report["locked_override"] = {"exit": result.returncode, "code": json.loads(result.stdout).get("error", {}).get("code")}
-except Exception:
-    # Never retain raw stderr, provider output, capability or checkpoint bytes.
-    report = {"fixture_error": True}
+except Exception as exc:
+    # Never retain raw stderr, provider output, capability or checkpoint bytes;
+    # the exception class name alone keeps the probe diagnosable.
+    report["fixture_error"] = True
+    report["error_type"] = type(exc).__name__
 (root / "receipt.tmp").write_text(json.dumps(report))
 (root / "receipt.tmp").replace(root / "receipt.json")
 while not (root / "finish").exists():
@@ -336,7 +345,10 @@ while not (root / "finish").exists():
                 "--agent-bin", str(provider), "--tmux-bin", str(tmux),
                 "--cwd", str(cwd), "--coordination-mode", "enforce", "--format", "json",
             ], env=self.env, cwd=cwd, capture_output=True, text=True, timeout=45)
-            self.assertEqual(launch.returncode, 0, "isolated synthetic runtime failed to start")
+            self.assertEqual(
+                launch.returncode, 0,
+                "isolated synthetic runtime failed to start: "
+                f"stdout={launch.stdout!r} stderr={launch.stderr!r}")
             (self.root / "launch-ready").touch()
             receipt = self.root / "receipt.json"
             deadline = time.monotonic() + 30
@@ -344,7 +356,9 @@ while not (root / "finish").exists():
                 time.sleep(.05)
             self.assertTrue(receipt.exists(), "synthetic provider did not finish its probe")
             report = json.loads(receipt.read_text())
-            self.assertNotIn("fixture_error", report, "synthetic provider probe failed")
+            self.assertNotIn(
+                "fixture_error", report,
+                f"synthetic provider probe failed: {report}")
             self.assertEqual(report["readiness"], 0)
             self.assertTrue(report["runtime_inputs"])
             self.assertEqual(report["mode"], "enforce")
