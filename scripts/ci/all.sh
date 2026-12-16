@@ -13,7 +13,8 @@
 #
 # Required on PATH (installed via `brew install sympoies/tap/nils-cli`):
 #   - agent-runtime  (subcommands: render, audit-drift, doctor)
-#   - python3        (for offline runtime-smoke loopback/sample probes,
+#   - python3 3.11+  (resolved by scripts/lib/runtime-python.sh, not bare PATH
+#                    order; for offline runtime-smoke loopback/sample probes
 #                    and for parsing the skill-surface doctor JSON output)
 
 set -euo pipefail
@@ -47,6 +48,16 @@ if git_local_env="$(git rev-parse --local-env-vars 2>/dev/null)"; then
     [[ -n "$env_name" ]] && unset "$env_name"
   done <<<"$git_local_env"
 fi
+
+# The test entrypoints call bare `python3`, and several need 3.11+ (tomllib).
+# The macOS system python3 is 3.9, so run the gate on the resolved interpreter.
+# shellcheck source=scripts/lib/runtime-python.sh
+. "$REPO_ROOT/scripts/lib/runtime-python.sh"
+CI_ALL_PYTHON_SHIM="$(mktemp -d)"
+trap 'rm -rf "$CI_ALL_PYTHON_SHIM"' EXIT
+runtime_python_shim "$CI_ALL_PYTHON_SHIM" || exit 1
+PATH="$CI_ALL_PYTHON_SHIM:$PATH"
+export PATH
 
 if ! source_status="$(git status --porcelain --untracked-files=normal)"; then
   echo "ci/all.sh: could not determine whether the source is clean" >&2
@@ -237,6 +248,7 @@ bash scripts/ci/skill-governance-audit.sh --fixture remove
 bash tests/skill-exposure-contract/run.sh
 python3 tests/ci/test_devlog_capability.py
 python3 tests/ci/test_devlog_fragments.py
+python3 tests/ci/test_devlog_fragments_without_pyyaml.py
 python3 tests/ci/test_devlog_fold.py
 bash scripts/ci/devlog-check.sh
 npm ci --ignore-scripts --prefix tools/docs-readability

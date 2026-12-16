@@ -414,6 +414,12 @@ class BoundaryAcceptance(unittest.TestCase):
         wrapper = self.f.bin / 'codex-cli'
         wrapper.write_text(f'#!{sys.executable}\nprint("codex-cli 99.0.0")\n')
         wrapper.chmod(0o700)
+        # A Homebrew versioned keg (python@3.13) has no unversioned python3
+        # beside its interpreter, so the product probe would fall through to
+        # the system python3 on defpath (#508).
+        python3 = self.f.bin / 'python3'
+        if not python3.exists():
+            python3.symlink_to(sys.executable)
         return dict(self.f.env, PATH=os.pathsep.join([str(self.f.bin),
                     str(Path(sys.executable).parent), os.defpath]),
                     RUNTIME_SMOKE_CODEX_CLI=str(wrapper))

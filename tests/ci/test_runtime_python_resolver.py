@@ -115,6 +115,28 @@ class RuntimePythonResolverTests(unittest.TestCase):
         planned = [line for line in result.stdout.splitlines() if line.startswith("+ ")]
         self.assertEqual(planned, [], "no command may be planned before the check")
 
+    def test_shim_puts_resolved_python_ahead_of_an_old_python3(self) -> None:
+        # ci/all.sh runs many bare `python3` test entrypoints; on macOS the
+        # system 3.9 would fail them on tomllib (#508).
+        self.modern_python("python3.12")
+        shim = self.root / "shim"
+        script = (
+            f'. "{LIB}" && runtime_python_shim "{shim}" && '
+            'PATH="'
+            + str(shim)
+            + ':$PATH" python3 -c "import sys; print(sys.version_info >= (3, 11))"'
+        )
+        result = self.run_bash(["-c", script])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.strip(), "True")
+
+    def test_shim_stops_with_the_missing_message_when_no_python_is_new_enough(self) -> None:
+        result = self.run_bash(
+            ["-c", f'. "{LIB}" && runtime_python_shim "{self.root}/shim"']
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(MISSING_MESSAGE, result.stderr)
+
     def test_setup_stops_before_mutation_with_only_old_python3(self) -> None:
         result = self.run_bash(
             [
