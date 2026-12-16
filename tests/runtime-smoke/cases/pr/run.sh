@@ -137,7 +137,8 @@ assert_delivery_skills_own_terminal_worktree_cleanup() {
 # typed retry contract.
 assert_delivery_skills_use_native_review_convergence() {
   local rc=0 skill gitlab_reviews_output gitlab_reviews_status
-  local hyphen_comment_output hyphen_delete_output
+  local hyphen_comment_output hyphen_comment_status
+  local hyphen_delete_output hyphen_delete_status
   local capture_failure_output capture_failure_status
   local head_capture_failure_output head_capture_failure_status
 
@@ -152,15 +153,24 @@ assert_delivery_skills_use_native_review_convergence() {
     rc=1
   fi
 
-  if ! hyphen_comment_output="$(
+  # These probes guard the attached `--option=value` contract the delivery
+  # skills rely on: a hyphen-leading review body frozen once and passed as a
+  # single argv value. Keep the failure message cause-neutral and carry the
+  # captured forge-cli output plus its exit status, so a host-side binary
+  # anomaly is never misread as a hyphen parsing rejection (#510).
+  hyphen_comment_status=0
+  hyphen_comment_output="$(
     forge-cli pr review validate --provider local --format json \
-      --comment=--submit-review
-  )" || ! grep -q 'cli.forge-cli.pr.review.validate.v1' \
+      --comment=--submit-review 2>&1
+  )" || hyphen_comment_status=$?
+  if [ "$hyphen_comment_status" -ne 0 ] ||
+    ! grep -q 'cli.forge-cli.pr.review.validate.v1' \
     <<<"$hyphen_comment_output"; then
-    echo "runtime-smoke pr: forge-cli rejected a hyphen-leading inline review body" >&2
+    echo "runtime-smoke pr: hyphen-leading inline review body check failed (forge-cli exit $hyphen_comment_status): $hyphen_comment_output" >&2
     rc=1
   fi
-  if ! hyphen_delete_output="$(
+  hyphen_delete_status=0
+  hyphen_delete_output="$(
     forge-cli --provider github --repo fixture/project --format json \
       pr pending-review delete 1 \
       --review PRR_fixture \
@@ -168,10 +178,12 @@ assert_delivery_skills_use_native_review_convergence() {
       --expected-commit 0000000000000000000000000000000000000000 \
       --expected-body=--help \
       --confirm-abandoned \
-      --dry-run
-  )" || ! grep -q 'cli.forge-cli.pr.pending-review.delete.v1' \
+      --dry-run 2>&1
+  )" || hyphen_delete_status=$?
+  if [ "$hyphen_delete_status" -ne 0 ] ||
+    ! grep -q 'cli.forge-cli.pr.pending-review.delete.v1' \
     <<<"$hyphen_delete_output"; then
-    echo "runtime-smoke pr: forge-cli rejected a hyphen-leading expected review body" >&2
+    echo "runtime-smoke pr: hyphen-leading expected review body check failed (forge-cli exit $hyphen_delete_status): $hyphen_delete_output" >&2
     rc=1
   fi
 
