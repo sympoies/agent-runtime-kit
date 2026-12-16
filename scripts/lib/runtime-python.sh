@@ -86,3 +86,10 @@ runtime_python() {
   require_runtime_python || return $?
   "$RUNTIME_PYTHON" "$@"
 }
+
+# Create DIR/python3 pointing at the resolved interpreter. A caller that
+# prepends DIR to PATH makes every bare `python3` test entrypoint run on 3.11+.
+runtime_python_shim() {
+  require_runtime_python || return 1
+  mkdir -p "$1" && ln -sf "$RUNTIME_PYTHON" "$1/python3"
+}

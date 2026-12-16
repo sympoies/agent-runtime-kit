@@ -5,11 +5,18 @@ import base64
 import io
 import json
 from unittest.mock import patch
-import yaml
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+
+try:
+    import yaml
+except ImportError:  # the macOS system python3 ships no PyYAML (#508)
+    yaml = None
+
+NEEDS_PYYAML = unittest.skipIf(
+    yaml is None, 'PyYAML is not installed; skipping the workflow-parsing tests')
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -57,6 +64,7 @@ class RuntimeEnvironmentTests(unittest.TestCase):
         self.assertEqual(self.render('typo').returncode, 64)
 
 
+@NEEDS_PYYAML
 class WorkflowSourceTests(unittest.TestCase):
     def test_called_workflow_revision_is_provider_bound(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/devlog-fold.yml').read_text())
@@ -91,6 +99,7 @@ class WorkflowSourceTests(unittest.TestCase):
         self.assertNotIn('with-nils-version', steps[-1]['run'])
 
 
+@NEEDS_PYYAML
 class WorkflowAuthenticationTests(unittest.TestCase):
     def setUp(self):
         self.workflow = yaml.safe_load((ROOT / '.github/workflows/devlog-fold.yml').read_text())
