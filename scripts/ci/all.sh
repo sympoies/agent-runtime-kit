@@ -497,6 +497,10 @@ python3 tests/ci/test_runtime_smoke_tmp_root.py
 # A symlinked CLAUDE_CONFIG_DIR settings.json must not surface as a generic
 # provider-config-untrusted rollback after the migration begins (#387).
 python3 tests/ci/test_claude_config_dir_override.py
+# The deterministic registry-preflight smoke case isolates CLAUDE_CONFIG_DIR
+# like it isolates HOME, so sessions that export a per-account override do not
+# fail the case before the registry preflight runs (#515).
+python3 tests/ci/test_runtime_smoke_claude_config_dir_leak.py
 # setup.sh and sync-runtime-surfaces.sh must resolve Python 3.11+ themselves:
 # a macOS PATH can put the system 3.9 python3 ahead of Homebrew's (#211).
 python3 tests/ci/test_runtime_python_resolver.py

@@ -2269,6 +2269,10 @@ SH
   set +e
   (
     export HOME="$root/home"
+    # Fleet sessions export CLAUDE_CONFIG_DIR at a per-account directory whose
+    # settings.json is a symlink; inheriting it would trip the
+    # provider-config-untrusted guard before the registry preflight runs (#515).
+    unset CLAUDE_CONFIG_DIR
     export PATH="$stub_bin:$PATH"
     export CLAUDE_STUB_LOG="$provider_log"
     export CLAUDE_KIT_STATE_HOME="$root/state"
