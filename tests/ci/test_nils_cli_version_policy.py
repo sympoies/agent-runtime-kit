@@ -209,7 +209,6 @@ class NilsCliVersionPolicyTest(unittest.TestCase):
         self.assertEqual(required_clis["review-specialists"], "1.27.27")
         self.assertEqual(required_clis["git-cli"], "1.27.16")
         self.assertEqual(required_clis["agent-hook"], "1.46.14")
-        self.assertEqual(required_clis["agent-memory"], "1.26.4")
         self.assertNotIn("agent-docs", required_clis)
         minimum = tuple(
             int(part)

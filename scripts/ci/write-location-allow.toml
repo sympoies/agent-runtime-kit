@@ -48,11 +48,6 @@ literal = "$AGENT_HOME/out/product-leak-audit"
 reason = "Pre-contract CI gate artifact domain; move to evidence or scratch once agent-out ships the scratch kind."
 
 [[allow]]
-path = "scripts/ci/retired-memory-audit.sh"
-literal = "$AGENT_HOME/out/retired-memory-audit"
-reason = "Pre-contract CI gate artifact domain; move to evidence or scratch once agent-out ships the scratch kind."
-
-[[allow]]
 path = "docs/source/macos-agent-bootstrap-prompt.md"
 literal = "$AGENT_HOME/bootstrap-backups"
 reason = "Pre-contract bootstrap backup of replaced runtime-home files, kept for manual restore."

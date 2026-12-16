@@ -336,11 +336,9 @@ entrypoints. The current binary inventory is in the table below.
 - `v1.26.4` was the previous validated release and compatibility minimum until
   the breaking macos-agent v3 adoption above.
   Runtime-kit consumes its provider-native aggregate-context
-  preservation in `agent-hook`, plus the 768-byte startup default, exact
-  optional agent recall scope, trusted agent-root checks, and frontmatter-aware
-  candidate previews in `agent-memory`
-  ([#1460](https://github.com/sympoies/nils-cli/pull/1460)). The `agent-hook` and
-  `agent-memory` consumer floors therefore move to `>=1.26.4`. Because the
+  preservation in `agent-hook`
+  ([#1460](https://github.com/sympoies/nils-cli/pull/1460)). The `agent-hook`
+  consumer floor therefore moved to `>=1.26.4`. Because the
   exact-minimum lane admits every `required_clis[]` floor before running the
   behavior stack, retaining `v1.25.13` would make the declared contract
   impossible to execute; this explicitly retires that compatibility floor and
@@ -614,8 +612,8 @@ entrypoints. The current binary inventory is in the table below.
     portable convergence flow consumes this flag for relocated-checkout stale
     helper cleanup, so the `agent-runtime` floor moves to `>= 1.22.6`
     ([#1245](https://github.com/sympoies/nils-cli/pull/1245)).
-  - `agent-session` deletion and exact provider-attention handling,
-    `agent-memory` promotion-frontmatter repair, and atomic encrypted `secrets`
+  - `agent-session` deletion and exact provider-attention handling
+    and atomic encrypted `secrets`
     staging are additive or unconsumed by this repo's governed public surfaces;
     no other `required_clis[]` floor moves.
 - `v1.22.3` advances the pin from `v1.21.39`, folding in
@@ -695,12 +693,6 @@ entrypoints. The current binary inventory is in the table below.
     preserves no-window fallback state. Runtime-kit does not consume a new
     command from either surface, so no `required_clis[]` row is added.
 - `v1.21.22` advances the pin from `v1.21.21`:
-  - `agent-memory archive` adds a dry-run-first inactive-memory archive with
-    atomic writes, source/provenance validation, stale-recovery refusal, and
-    active-recall separation
-    ([#1155](https://github.com/sympoies/nils-cli/pull/1155)). Runtime-kit does
-    not consume this new command yet, so the `agent-memory` floor remains
-    `>= 1.21.21`.
   - `forge-cli` now validates strict delivery labels before any preview or live
     provider operation; `plan-issue tracking run init --dry-run` is fully
     non-mutating and rejects unsafe run/repository identifiers; and
@@ -709,17 +701,6 @@ entrypoints. The current binary inventory is in the table below.
     renaming any runtime-kit-consumed flag or JSON envelope, so no
     `required_clis[]` floor moves.
 - `v1.21.21` advances the pin from `v1.21.19`, folding in `v1.21.20`:
-  - `agent-memory` adds bounded `recall startup`, curated
-    `recall on-demand`, explicitly untrusted candidate recall, producer-isolated
-    candidate add/list, and dry-run-first rollback-safe promotion. Strict
-    checks add index-byte budgets and caller-owned forbidden-term files
-    ([#1143](https://github.com/sympoies/nils-cli/pull/1143)). Runtime-kit now
-    consumes startup recall in the Codex hook and the generic retired-memory
-    audit, so the `agent-memory` floor moves to `>= 1.21.21`.
-  - The release preserves the human CLI and adds versioned JSON runtime-error
-    envelopes, required promotion provenance, supported global symlink
-    compatibility, metadata-injection guards, and native candidate-index
-    cleanup. No consumed surface was retired.
   - Folded `v1.21.20` changes agent-session and forge/test-first subject
     binding; runtime-kit does not consume a new flag or envelope from those
     changes, so no other `required_clis[]` floor moves.
@@ -888,7 +869,7 @@ entrypoints. The current binary inventory is in the table below.
   not consume the new `agent-session` surface and no existing consumed flag or
   JSON envelope moved, so no `required_clis[]` floor changes.
 - `v1.20.6` advances the pin from `v1.20.5` (same-day release burst). The change
-  is `agent-memory` / `secrets` dynamic completion (sympoies/nils-cli#1004) plus
+  includes `secrets` dynamic completion (sympoies/nils-cli#1004) plus
   the routine version bump; no runtime-kit-consumed surface moved — byte-identical
   render, zero golden churn, no `required_clis[]` floor change.
 - `v1.20.5` advances the runtime-kit host pin from `v1.20.1`, folding in the
@@ -1013,13 +994,7 @@ entrypoints. The current binary inventory is in the table below.
   runtime-kit change, so this pin bump moves no `required_clis[]` floor — the
   `forge-cli` floor still records the minimum currently-consumed surface and
   the exact `pinned_tag` gate (now `v1.16.0`) covers the host.
-- `v1.15.0` is a lock-step minor over `v1.14.0`. It adds the `agent-memory`
-  `check`, `add`, `list --json`/`--type`, and `search` subcommands
-  ([#941](https://github.com/sympoies/nils-cli/pull/941),
-  [#942](https://github.com/sympoies/nils-cli/pull/942)). Runtime-kit does not
-  consume these yet (the memory cue hook still only runs `agent-memory index
-  global`), so no `required_clis[]` floor moves — the exact `pinned_tag` gate
-  (now `v1.15.0`) covers the host.
+- `v1.15.0` is a lock-step minor over `v1.14.0` with no changes to required CLI floors.
 - `v1.14.0` is a lock-step minor over `v1.13.0`. Runtime-kit does not consume
   a new CLI flag or JSON envelope from this release, so no `required_clis[]`
   floor moves — the exact `pinned_tag` gate (now `v1.14.0`) covers the host.
@@ -1752,12 +1727,7 @@ entrypoints. The current binary inventory is in the table below.
   `record open` open-fold default for the first Execution State
   ([#640](https://github.com/sympoies/nils-cli/pull/640)), `profile=dispatch`
   markers on dispatch `tracking checkpoint` lifecycle comments
-  ([#639](https://github.com/sympoies/nils-cli/pull/639)), and the new
-  `agent-memory` CLI ([#638](https://github.com/sympoies/nils-cli/pull/638)).
-  At that snapshot runtime-kit consumed `agent-memory index global`
-  opportunistically in the Codex UserPromptSubmit hook. `v1.21.21` supersedes
-  that startup path with bounded `recall startup` and producer candidates;
-  the earlier release history remains below.
+  ([#639](https://github.com/sympoies/nils-cli/pull/639)).
   `v0.25.8` at `4d0d621`
   (`chore(release): bump cli versions to 0.25.8 (#608)`). `v0.28.0` spans the
   v0.25.9–v0.28.0 releases and adds: the
@@ -1836,7 +1806,6 @@ The consumption links below preserve this kit’s release-specific context.
 | Crate | Binary | Purpose and references |
 | --- | --- | --- |
 | `agent-hook` | `agent-hook` | Shared hook policy, provider ingress and coordination. [README][source-agent-hook]; [kit consumption](#agent-hook-consumption) |
-| `agent-memory` | `agent-memory` | Manage and query the local memory store. [README][source-agent-memory]; [kit consumption](#agent-memory-consumption) |
 | `agent-out` | `agent-out` | Allocate and audit workflow artifact paths. [README][source-agent-out]; [kit consumption](#agent-out-consumption) |
 | `agent-runtime` | `agent-runtime` | Render, install, diagnose and maintain runtime-kit surfaces. [README][source-agent-runtime]; [kit consumption](#agent-runtime-consumption) |
 | `agent-scope-lock` | `agent-scope-lock` | Workspace scope-lock helper. [README][source-agent-scope-lock] |
@@ -1894,12 +1863,6 @@ catalog audits are no longer part of the runtime (sympoies/nils-cli#2471).
 ### agent-hook consumption
 
 Shared policy/config control plane, provider ingress setup, tool admission/completion, and bounded session coordination. Runtime-kit consumes its setup-owned ingress and shared policy handlers.
-
-### agent-memory consumption
-
-Agent memory helper. Runtime-kit consumes bounded `recall startup` in the Codex and Claude `startup|resume|clear` SessionStart policy groups and `check --max-index-bytes --forbid-terms-file` in the retired-memory audit. The shared hook is stateless, fails open, and never falls back to the full global index or candidate roots, so a blocked aggregate cannot consume a later startup-memory delivery.
-
-As of `v1.26.4`, runtime-kit also consumes the 768-byte startup default and exact optional `recall on-demand --agent <id>` scope; that release adds trusted agent-root checks and frontmatter-aware candidate previews ([#1460](https://github.com/sympoies/nils-cli/pull/1460)), so the floor is `>=1.26.4`. The CLI also owns producer-isolated untrusted candidates, dry-run-first promotion, and dry-run-first inactive archive retirement. Policy requires live verification and explicit user approval before curated promotion.
 
 ### agent-out consumption
 
@@ -2086,8 +2049,6 @@ As of `v1.0.12`, native plugin fetch/update/maybe-update/status helpers are avai
 
 
 [source-agent-hook]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/agent-hook/README.md
-
-[source-agent-memory]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/agent-memory/README.md
 
 [source-agent-out]: https://github.com/sympoies/nils-cli/blob/v1.46.14/crates/agent-out/README.md
 

@@ -287,19 +287,6 @@ override_class = "free"
 capability = { id = "runtime-kit.handler.v1", handler_id = "user-prompt-agent-docs" }
 
 [[rules]]
-id = "runtime.codex.session-start.startup-resume-clear.user-prompt-agent-memory"
-# inventory: {"state_owner":"none","transformation":"additional-context","recovery":"config-or-exact-capability","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"relocated-startup-capability"}
-products = ["codex"]
-events = ["SessionStart"]
-matcher = "startup|resume|clear"
-priority = 110
-mode = "enforce"
-failure_posture = "open"
-timeout_posture = "warn"
-override_class = "free"
-capability = { id = "runtime-kit.handler.v1", handler_id = "user-prompt-agent-memory" }
-
-[[rules]]
 id = "runtime.codex.session-start.startup-resume-clear.session-start-healthcheck"
 # inventory: {"state_owner":"agent-runtime-kit.health-cache","transformation":"additional-context","recovery":"config-downgrade-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"session-start-healthcheck"}
 products = ["codex"]
@@ -359,19 +346,6 @@ failure_posture = "closed"
 timeout_posture = "closed"
 override_class = "locked"
 capability = { id = "runtime-kit.handler.v1", handler_id = "checkout-lease-guard" }
-
-[[rules]]
-id = "runtime.claude.session-start.startup-resume-clear.user-prompt-agent-memory"
-# inventory: {"state_owner":"none","transformation":"additional-context","recovery":"config-or-exact-capability","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"relocated-startup-capability"}
-products = ["claude"]
-events = ["SessionStart"]
-matcher = "startup|resume|clear"
-priority = 110
-mode = "enforce"
-failure_posture = "open"
-timeout_posture = "warn"
-override_class = "free"
-capability = { id = "runtime-kit.handler.v1", handler_id = "user-prompt-agent-memory" }
 
 [[rules]]
 id = "runtime.claude.stop.all.agent-scope-lock-guard"

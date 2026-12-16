@@ -101,11 +101,6 @@ COORDINATION_CAPABILITY_COUNTS = Counter(
     }
 )
 
-MEMORY_RULE_IDS = {
-    "runtime.codex.session-start.startup-resume-clear.user-prompt-agent-memory",
-    "runtime.claude.session-start.startup-resume-clear.user-prompt-agent-memory",
-}
-
 TERMINAL_COORDINATION_GROUPS = {
     (
         "codex",
@@ -733,28 +728,6 @@ class AgentHookPolicyContractTests(unittest.TestCase):
             self.assertEqual(len(values), len(set(values)), key)
 
         added_rules = [rule for rule in rules if "legacy_handler" not in rule]
-        memory_rules = [rule for rule in added_rules if rule["id"] in MEMORY_RULE_IDS]
-        self.assertEqual(len(memory_rules), 2)
-        self.assertEqual(
-            {tuple(rule["products"]) for rule in memory_rules},
-            {("codex",), ("claude",)},
-        )
-        for rule in memory_rules:
-            self.assertEqual(rule["events"], ["SessionStart"])
-            self.assertEqual(rule["matcher"], "startup|resume|clear")
-            self.assertEqual(rule["priority"], 110)
-            self.assertEqual(rule["mode"], "enforce")
-            self.assertEqual(rule["failure_posture"], "open")
-            self.assertEqual(rule["timeout_posture"], "warn")
-            self.assertEqual(rule["override_class"], "free")
-            self.assertEqual(rule["state_owner"], "none")
-            self.assertEqual(rule["transformation"], "additional-context")
-            self.assertEqual(rule["recovery"], "config-or-exact-capability")
-            self.assertEqual(
-                rule["capability"]["handler_id"], "user-prompt-agent-memory"
-            )
-            self.assertEqual(rule["disposition"], "relocated-startup-capability")
-
         coordination_rules = [
             rule
             for rule in added_rules

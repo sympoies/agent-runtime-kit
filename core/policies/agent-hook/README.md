@@ -21,18 +21,9 @@ unchanged. Dispatcher fixtures select product/event/matcher; expected IDs and
 counts come from the parsed policy. Explicit ingress and capability contracts
 remain independently asserted.
 
-The bundle adds typed coordination/liveness and locked transaction rules
-and product-scoped SessionStart memory rules.
-Each retained migrated handler remains a distinct ordered rule so the
-cutover proves provider parity without changing grouped matchers or handler
-order. The former Codex UserPromptSubmit memory registration is intentionally
-removed from the frozen migration set and, together with Claude, relocated to
-the `startup|resume|clear` SessionStart boundary. That boundary has no
-handler-owned delivery stamp to consume when aggregate delivery is blocked;
-both relocation rules are audited separately from the frozen baseline.
-The source basename remains `user-prompt-agent-memory.sh` because the released
-`agent-hook` v1 handler allowlist treats handler IDs as stable compatibility
-keys; its header, policy event, matcher, and emitted envelope are SessionStart.
+The bundle adds typed coordination, liveness and locked transaction rules.
+Each migrated handler remains a distinct ordered rule to preserve provider
+matchers and handler order.
 
 ## Evaluation boundary
 

@@ -13,7 +13,6 @@ Surfaces and targets come from the issue's quantitative acceptance budgets
   * rendered always-on home policy  (build/<product>/AGENT_HOME.md)  <= 4 KiB + 256 B
   * resolved project-dev edit-phase required reading                 <= 20 KiB
   * resolved project-dev delivery required reading per product      <= 48 KiB
-  * startup memory context (header + profile)                        <= 1.25 KiB
   * new context on an unchanged repeat prompt                        == 0 bytes
   * each rendered skill body (build/*/plugins/*/skills/*/SKILL.md)    <= 16 KiB
 
@@ -134,18 +133,6 @@ BUDGETS = [
         "description": "Edit contract the home policy routes edits to.",
         "measure": ("doc-set", ["core/policies/files-hooks-validation.md"]),
         "target": 20 * KIB,
-        "override": None,
-    },
-    {
-        "id": "startup-memory.codex",
-        "description": (
-            "Codex startup memory context (micro-header + bounded recall "
-            "profile) injected by core/hooks/shared/user-prompt-agent-memory.sh."
-        ),
-        "measure": ("behavioral",
-                    "tests/hooks/test_shared_hooks.py "
-                    "(startup header + profile byte budget)"),
-        "target": 1280,  # 1.25 KiB
         "override": None,
     },
 ]

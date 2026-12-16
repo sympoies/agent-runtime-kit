@@ -3059,7 +3059,7 @@ class DefaultDeliveryTests(HookTestCase):
                     ("rule=opaque-executable", "<<'EOF'"),
                 ),
                 (
-                    'for c in "agent-memory doctor"; do eval "$c"; done',
+                    'for c in "agent-runtime doctor"; do eval "$c"; done',
                     ("rule=opaque-executable", "word=`$c`"),
                 ),
                 (

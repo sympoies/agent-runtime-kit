@@ -23,8 +23,7 @@ covering policy/skill governance, nils-cli pin alignment, Codex/Claude/Hermes
 render and golden diff, drift audit, surface-registry acceptance, the
 skill-surface shape diagnostic, sandbox install rehearsal, runtime-smoke,
 project-local overlay smoke, the shared hook contract, version-baseline
-mirrors, product leakage audit, and deterministic memory
-policy/retired-reference routing.
+mirrors, product leakage audit, and memory policy checks.
 `scripts/setup.sh` contains the brew-first host bootstrap path for installing
 the released `agent-runtime` binary, rendering home prompt docs (sync wires them),
 activating Claude/Codex runtime homes and their `agent-hook`-owned provider
@@ -735,8 +734,7 @@ That currently performs:
     counterpart of the portability audit: it executes the review contract's
     escape and final-outcome hooks under a real bash 3.x when the host has one
     (#509) and skips with a notice otherwise.
-16. `bash tests/memory-runtime/run.sh` — memory policy, retired-reference, and
-    product-routing acceptance.
+16. `bash tests/memory-runtime/run.sh` — memory policy and product defaults.
 17. `python3 tests/ci/test_ci_gate_coverage.py`,
     `python3 tests/ci/test_policy_simplification.py`, and
     `python3 tests/ci/test_context_budget_skill_bodies.py` plus the

@@ -20,10 +20,10 @@
       "owner_test": "tests/hooks/test_shared_hooks.py::test_direct_git_commit_hook"
     },
     {
-      "case": "session-start-memory-cue",
+      "case": "session-start-project-readback",
       "expected_action": "context",
-      "rule_id": "runtime.codex.session-start.startup-resume-clear.user-prompt-agent-memory",
-      "owner_test": "tests/hooks/test_shared_hooks.py::test_agent_memory_cue_injects_at_codex_session_start"
+      "rule_id": "runtime.codex.session-start.startup-resume-clear.project-readback",
+      "owner_test": "tests/agent-hook/test_executable_contract.py::test_project_readback_provider_context_preserves_complete_existing_paths"
     },
     {
       "case": "validation-outcome-wrapper",
