@@ -238,7 +238,7 @@ def parse_skills(path: Path) -> list[dict[str, object]]:
             required = current["required_clis"]
             assert isinstance(required, dict)
             required[key] = strip_quotes(value)
-        elif line.startswith("      codex:") or line.startswith("      claude:") or line.startswith("      hermes:"):
+        elif line.startswith("      codex:") or line.startswith("      claude:"):
             product = line.strip().removesuffix(":")
             products = current["products"]
             assert isinstance(products, dict)

@@ -21,7 +21,7 @@ always outrank memory.
 
 ## Product defaults
 
-The shared hooks do not load personal memory into Codex, Claude or Hermes.
+The shared hooks do not load personal memory into Codex or Claude.
 Project-memory write guards remain in place.
 
 Claude native auto-memory remains project-local. The sync script sets

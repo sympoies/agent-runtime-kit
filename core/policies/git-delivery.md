@@ -46,8 +46,7 @@ Never enable `extensions.worktreeConfig`, set per-worktree author or signing
 configuration, disable signing, or continue when signing fails. Advisory/off
 project-dev preparation does not relax independent delivery or ownership guards.
 Default-delivery hooks use cached local metadata and fail closed on unresolved
-identity; live remote truth belongs to the governed CLI. Hermes has no hook
-runner; policy and CLI contracts still apply.
+identity; live remote truth belongs to the governed CLI.
 
 A one-shot inline delivery waiver admits only an unresolvable `semantic-commit`
 target, with a normalized reason of at least 12 characters recorded in the
@@ -180,8 +179,7 @@ using this narrow admission path.
   `reference-transaction` hook. Live foreign ownership, stale/unowned lease
   state, Git operations, and an off-default primary checkout still block. Any
   file/index write—also with untracked-only dirt—or compound ref-plus-file command
-  remains blocked. Codex and Claude enforce this hook contract; Hermes does not
-  ship the runtime-kit hook runner.
+  remains blocked. Codex and Claude enforce this hook contract.
 
 ### Terminal local cleanup
 

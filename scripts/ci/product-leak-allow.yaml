@@ -12,9 +12,6 @@ allow:
     path: build/claude/plugins/code-review/skills/code-review-*.md
     sentinel: Codex
     reason: Code-review skills intentionally explain reviewer behavior across host capability classes.
-  - product: hermes
-    path: build/hermes/plugins/meta/skills/setup-project/SKILL.md
-    reason: Project setup explicitly refuses global runtime-home mutation for any product.
   - product: codex
     path: build/codex/plugins/meta/skills/setup-project/references/*.md
     sentinel: Claude
@@ -26,10 +23,4 @@ allow:
   - product: claude
     path: build/claude/plugins/meta/skills/setup-project/references/*.md
     sentinel: Codex
-    reason: Project-local procedures and helpers describe the canonical source layout and Claude discovery bridge.
-  - product: hermes
-    path: build/hermes/plugins/meta/skills/setup-project/references/*.md
-    reason: Project-local procedures and helpers describe the canonical source layout and Claude discovery bridge.
-  - product: hermes
-    path: build/hermes/plugins/meta/skills/setup-project/scripts/create-project-skill.sh
     reason: Project-local procedures and helpers describe the canonical source layout and Claude discovery bridge.

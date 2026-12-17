@@ -2,10 +2,9 @@
 
 - Status: maintained current-state description; this file is the per-product
   narrative input to the root-level `SUPPORT_MATRIX.md`. For the
-  unified Codex × Claude × Hermes long-format table, see
+  unified Codex × Claude long-format table, see
   [`SUPPORT_MATRIX.md`](../../SUPPORT_MATRIX.md).
-- Companion docs: `docs/source/harness-shape-claude.md` and
-  `docs/source/harness-shape-hermes.md`.
+- Companion: `docs/source/harness-shape-claude.md`.
 - Update (2026-06, issue #435): Codex shipped a real plugin loader + plugin
   marketplace (`codex plugin marketplace add`;
   <https://developers.openai.com/codex/plugins/build>), and runtime-kit has now
@@ -433,8 +432,7 @@ Positions are the `scripts/ci/all.sh` positions listed in
   `manifests/plugins.yaml` and `manifests/skills.yaml`.
 - Position 3 — **`agent-runtime render --product codex`** — render gate
   (after the home-prompt render).
-- Position 4 — `agent-runtime render --product claude` and `--product
-  hermes` — not Codex-side, but run in the shared gate stack.
+- Position 4 — `agent-runtime render --product claude` — shared render gate.
 - Position 6 — **render-golden refresh + `git diff --exit-code`** — render
   consistency gate.
 - Position 7 — **`agent-runtime audit-drift` + fixtures** — drift audit gate

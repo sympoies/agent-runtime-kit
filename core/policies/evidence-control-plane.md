@@ -133,6 +133,3 @@ Closeout is event-driven:
 - Hook timeout/effect posture remains owned by the hook rule. Evidence never
   converts an external, destructive, sensitive, transaction, or unknown effect
   into an allowed one.
-- Hermes can run the same released record CLIs but has no runtime-kit
-  hook runner. Its record proves explicit CLI verification, not a
-  product-native hook event.

@@ -26,7 +26,7 @@ Setup recipes, render commands, hook details, targeted test matrices, coupled
   CLI behavior, parsers, exit codes, and machine-readable contracts.
 - Edit canonical source under `core/`, `targets/`, and `manifests/`; treat
   `build/` and `tests/golden/` as derived output that must agree with it.
-- Keep Codex, Claude, and Hermes as adapters of one shared source. Update every
+- Keep Codex and Claude as adapters of one shared source. Update every
   declared product surface when a portable contract changes.
 - Keep install, link, render, overlay, and drift-audit operations dry-run first.
   Never read or commit auth, sessions, logs, caches, runtime state, or secrets.

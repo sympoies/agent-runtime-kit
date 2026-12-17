@@ -19,7 +19,7 @@ publishes is the standalone Linux container image at
 that image is versioned and cut.
 
 The local gate stack is mature. `scripts/ci/all.sh` runs an ordered gate stack
-covering policy/skill governance, nils-cli pin alignment, Codex/Claude/Hermes
+covering policy/skill governance, nils-cli pin alignment, Codex/Claude
 render and golden diff, drift audit, surface-registry acceptance, the
 skill-surface shape diagnostic, sandbox install rehearsal, runtime-smoke,
 project-local overlay smoke, the shared hook contract, version-baseline
@@ -210,29 +210,9 @@ or restoration encounters drift, the private `.codex-config-snapshot.*` file is
 retained for operator inspection and the command stops. Keep that recovery
 state private and resolve the refusal before retrying.
 
-Retired managed-surface cleanup has two separate sources of truth:
-`manifests/retired-skill-ids.json` owns the product-neutral ID boundary used by
-Codex, Claude, and Hermes cleanup, while
-`manifests/retired-hermes-skill-copies.json` owns Hermes exact-copy digests.
-The digest manifest names the immutable pre-retirement revision used to
-recompute every digest from historical Hermes goldens. CI checks out full Git
-history for that replay, so retired skill content does not need to remain in an
-active source or fixture tree.
-
-Exact historical Hermes copies are removed from the discoverable `skills/`
-tree by an atomic no-replace move into
-`$HERMES_HOME/.agent-runtime-kit-quarantine/hermes-retired-skills/`. The
-quarantine is ownership-marked and retained: refresh never recursively deletes
-its contents. Rollback/re-upgrade cycles retain additional deterministic
-`.generation-NNNNNN` siblings after validating every existing generation as an
-exact match. Top-level cleanup opens the Hermes home and skills components with
-no-follow descriptors and performs symlink removal and copy moves relative to
-those descriptors; empty legacy directories are harmless and deliberately
-left in place. Profile roots are classified read-only: any legacy runtime-kit
-surface there returns `review-needed` for manual migration and is never mutated
-automatically. A pre-existing unowned quarantine, non-matching destination,
-changed copy, or changed/symlinked traversal also returns `review-needed` and
-leaves operator data untouched.
+`manifests/retired-skill-ids.json` defines the retired skill IDs for both products.
+CI uses full Git history to replay the upgrade and rollback from the 66-skill
+revision pinned in `tests/runtime-smoke/convergence/run.sh`.
 
 For non-technical operators setting up another Mac through an agent, use the
 copyable clean-reinstall prompt in
@@ -267,15 +247,11 @@ per-user skill namespaces the local agent products discover:
 
 - Codex: `$CODEX_HOME/skills/<name>` (default `$HOME/.codex/skills/<name>`)
 - Claude: `$HOME/.claude/skills/<name>`
-- Hermes: `$HOME/.hermes/external-skills/private/<name>` (presence-gated:
-  included in the default product set only when `$HOME/.hermes` exists)
 
 Unlike `sync-runtime-surfaces.sh`, this overlay does not render, install through
 nils-cli, or touch any manifest — project-local `SKILL.md` is already the
 native format these products consume. The target namespaces do not collide with
-the runtime-kit managed surface (Codex domain dirs, Claude
-`plugins/<domain>/skills/`, and Hermes
-`$HOME/.hermes/external-skills/agent-runtime-kit/<domain>/`). The overlay
+the managed plugins under `plugins/<domain>/skills/`. The overlay
 refuses to clobber any path it does not own, so a private skill named after a
 runtime-kit domain dir is skipped rather than overwriting it. The script is
 dry-run by default; pass `--apply` to write, and `--prune` to drop overlay
@@ -285,7 +261,7 @@ a private tree are unaffected.
 
 By default a private skill is exposed to every available product. To target a
 subset, add `<skill>/agents/products.txt` with one exact product per line:
-`codex`, `claude`, or `hermes`. A missing file preserves the all-product
+`codex` or `claude`. A missing file preserves the all-product
 behavior. An existing file must be non-empty and must not contain blank,
 duplicate, or unknown entries. The sync validates every declaration before it
 creates a runtime directory, updates a link, or prunes an owned link, so invalid
@@ -299,17 +275,10 @@ home. Symlinked resources or canonically escaped source boundaries fail closed
 before apply or prune can mutate a runtime home. Each selected product's skills
 target components must also be real, canonical children of its configured
 runtime home. The sync preflights every selected target before starting the
-first product, so one redirected Codex, Claude, or Hermes root cannot receive
+first product, so one redirected Codex or Claude root cannot receive
 links, lose pruned entries, or leave a partial multi-product update.
 
-The Hermes target deliberately mounts through Hermes's read-only
-`skills.external_dirs` mechanism instead of the local `$HERMES_HOME/skills/`
-tree: local Hermes skills are autonomously curated by the Hermes agent, and a
-symlinked local skill would let that maintenance write through into the private
-source repo. Each Hermes profile config must register the root once
-(`skills.external_dirs: ["~/.hermes/external-skills"]`); the overlay checks the
-profile configs it can see and prints that snippet when the registration is
-missing. Offline coverage lives in `tests/smoke/sync-private-skills.sh`.
+Offline coverage lives in `tests/smoke/sync-private-skills.sh`.
 
 ## Repository Layout
 
@@ -416,7 +385,6 @@ bash scripts/ci/skill-governance-audit.sh --update-counts
 bash scripts/ci/skill-governance-audit.sh
 agent-runtime render --product codex --update-golden
 agent-runtime render --product claude --update-golden
-agent-runtime render --product hermes --update-golden
 bash scripts/ci/sandbox-install-rehearsal.sh
 bash tests/runtime-smoke/run.sh --mode deterministic --domain "$domain"
 ```
@@ -530,7 +498,6 @@ bash scripts/ci/skill-governance-audit.sh --update-counts
 bash scripts/ci/skill-governance-audit.sh
 agent-runtime render --product codex --update-golden
 agent-runtime render --product claude --update-golden
-agent-runtime render --product hermes --update-golden
 bash scripts/ci/sandbox-install-rehearsal.sh
 bash tests/runtime-smoke/run.sh --mode deterministic --domain "$domain"
 bash scripts/ci/all.sh
@@ -632,7 +599,6 @@ Regenerate product outputs from repository root:
 ```bash
 agent-runtime render --product codex
 agent-runtime render --product claude
-agent-runtime render --product hermes
 agent-runtime render --target support-matrix
 ```
 
@@ -641,7 +607,6 @@ Refresh render-golden snapshots when the intended output changes:
 ```bash
 agent-runtime render --product codex --update-golden
 agent-runtime render --product claude --update-golden
-agent-runtime render --product hermes --update-golden
 agent-runtime render --target support-matrix --update-golden
 git diff -- tests/golden/
 ```
@@ -694,10 +659,9 @@ That currently performs:
    `npm run lint --prefix tools/docs-readability`, and
    `node tools/docs-readability/test-consumer.cjs`. The shared writing policy
    is in [`human-docs.md`](../../core/policies/human-docs.md).
-3. `agent-runtime render --target home-prompt` for neutral / Codex / Claude /
-   Hermes,
+3. `agent-runtime render --target home-prompt` for neutral, Codex and Claude,
    then `agent-runtime render --product codex`
-4. `agent-runtime render --product claude` and `--product hermes`
+4. `agent-runtime render --product claude`
 5. `agent-runtime render --target support-matrix`
 6. render-golden refresh plus `git diff --exit-code -- tests/golden/`
 7. `agent-runtime audit-drift` plus all fixtures under `tests/drift/`

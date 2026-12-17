@@ -2,10 +2,9 @@
 
 - Status: maintained current-state description; this file is the per-product
   narrative input to the root-level `SUPPORT_MATRIX.md`. For the
-  unified Codex × Claude × Hermes long-format table, see
+  unified Codex × Claude long-format table, see
   [`SUPPORT_MATRIX.md`](../../SUPPORT_MATRIX.md).
-- Companion docs: `docs/source/harness-shape-codex.md` and
-  `docs/source/harness-shape-hermes.md`.
+- Companion: `docs/source/harness-shape-codex.md`.
 
 ## Purpose
 
@@ -379,8 +378,7 @@ Positions are the `scripts/ci/all.sh` positions listed in
 
 - Position 2 — `scripts/ci/skill-governance-audit.sh` covers skill manifests.
 - Position 3 — `agent-runtime render --product codex` — not Claude-side.
-- Position 4 — **`agent-runtime render --product claude`** (with `--product
-  hermes`) — render gate.
+- Position 4 — **`agent-runtime render --product claude`** — render gate.
 - Position 6 — **render-golden refresh + `git diff --exit-code`** — render
   consistency gate.
 - Position 7 — **`agent-runtime audit-drift` + fixtures** — drift audit gate

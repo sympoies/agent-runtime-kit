@@ -101,7 +101,3 @@ viewport; identify a shared fixture/state once when it applies to every row.
 
 Codex and Claude run the shared runtime-kit hooks; browser operation still
 depends on the tools available to the active host.
-
-Hermes reads this policy from the runtime kit and runs the same
-browser/evidence CLIs manually, but it has no runtime-kit hook path. Report the
-available browser/desktop transport; do not claim hook parity.

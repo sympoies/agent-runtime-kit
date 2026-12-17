@@ -8,9 +8,7 @@
   (both symlinks point at an owner-managed copy of this repo's rendered
   `AGENT_HOME.md` under the product state home, so `build/` cleanup cannot
   orphan them; `sync-runtime-surfaces.sh --check-home-policy` probes them).
-  Hermes loads
-  the rendered development-policy skill referenced by its `SOUL.md`.
-- Codex and Hermes read this `AGENTS.md` natively. Claude Code reads it only
+- Codex reads this `AGENTS.md` natively. Claude Code reads it only
   because `scripts/sync-runtime-surfaces.sh` owns the user setting
   `pluginConfigs["agents-md@builtin"].options.instructionFiles =
   "claude-md-and-agents-md"`. Without it, Claude skips `AGENTS.md` whenever any
@@ -24,21 +22,18 @@
 ## Project Purpose
 
 - This repo is the single canonical source for the local agent runtime layer
-  shared by Codex, Claude, and Hermes: skills, workflows, hooks, docs, plugin
+  shared by Codex and Claude: skills, workflows, hooks, docs, plugin
   metadata, install/link management, and drift auditing.
-- Codex, Claude, and Hermes are product targets/adapters rendered from this
+- Codex and Claude are product targets/adapters rendered from this
   shared source, not separate source repos that require manual porting.
 
 ## Local Source Repositories
 
 - Single source of truth: this repo (`agent-runtime-kit`). Codex and Claude
   read its rendered home policy through symlinks
-  (`$HOME/.codex/AGENTS.md`, `$HOME/.claude/CLAUDE.md`); Hermes reads the
-  rendered development-policy skill. All three use rendered targets in
-  `targets/`.
+  (`$HOME/.codex/AGENTS.md`, `$HOME/.claude/CLAUDE.md`). Both use rendered targets in `targets/`.
 - Live Codex home: `$HOME/.codex`
 - Live Claude home: `$HOME/.claude`
-- Live Hermes home: `$HERMES_HOME` (default `$HOME/.hermes`)
 
 ## Important Boundaries
 
@@ -70,11 +65,10 @@
   detail: `docs/source/development-reference.md`.
 - Where docs belong and how long they live:
   `docs/source/docs-placement-retention-policy-v1.md`.
-- Per-product surface coverage (what ships into Codex / Claude / Hermes today):
+- Per-product surface coverage (what ships into Codex / Claude today):
   `SUPPORT_MATRIX.md`, with the per-product narrative in
   `docs/source/harness-shape-codex.md` and
-  `docs/source/harness-shape-claude.md`, and
-  `docs/source/harness-shape-hermes.md`.
+  `docs/source/harness-shape-claude.md`.
 
 ## Development Log
 

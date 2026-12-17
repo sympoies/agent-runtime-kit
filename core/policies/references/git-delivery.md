@@ -162,8 +162,7 @@ effect and fail closed; `git-cli sync-default` is the remote-bound fast-forward
 owner (read `git-cli sync-default --help`). The PreToolUse hook uses cached local
 default-branch metadata only and performs no `ls-remote` or other network
 probe. Missing or ambiguous cache state fails closed; live truth belongs to
-`forge-cli`. Hermes has no hook runner; policy and the governed CLI
-contract remain authoritative there.
+`forge-cli`.
 
 ### Naming the delivery target
 

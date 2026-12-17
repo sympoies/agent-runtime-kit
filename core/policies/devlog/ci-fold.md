@@ -16,7 +16,7 @@ bash "$AGENT_KIT_SRC/scripts/render-runtime-env.sh" > "$AGENT_KIT_ENV_FILE"
 bash "$AGENT_KIT_SRC/scripts/with-runtime-env.sh" agent-session start --agent codex
 ```
 
-Use the same wrapper for Claude, Hermes, and direct harness launches. Environment
+Use the same wrapper for Claude and direct harness launches. Environment
 inheritance covers child tools and managed sessions. Regenerate the shared
 snippet and restart launch services/sessions when the setting changes; an
 existing process cannot receive a new parent environment. Do not set a layout

@@ -252,7 +252,7 @@ themselves. Any other installation requires an explicit launch-time
 `AGENT_RUNTIME_TRUSTED_CLI_ROOT`, which narrows trust to exactly the roots it
 names; repository-local candidates are always rejected. These hooks are mechanical guardrails, not a security sandbox: the
 product launch environment, managed runtime home, and an explicit trusted-root
-override remain host trust boundaries. Hermes has no runtime-kit hook runner.
+override remain host trust boundaries.
 
 ## Command context
 
@@ -524,8 +524,7 @@ In advisory mode, older/missing coordination surfaces remain usable with bounded
 degraded guidance; in enforce mode they retain accurate no-enforcement guidance.
 Hook output never includes raw session/capability/incarnation/checkout values,
 peer summaries, mailbox bodies, or private registry paths. The physical checkout
-lease above shares the same explicit enforce-mode boundary, and Hermes still has
-no runtime-kit hook runner.
+lease above shares the same explicit enforce-mode boundary.
 
 The guard accepts `--capabilities --format json` as a side-effect-free
 self-probe. Its capability map contains no retired orchestration admission
@@ -587,8 +586,7 @@ an executable `reference-transaction` hook, or an off-default primary checkout.
 Redirects, dynamic arguments, command-local Git/executable retargeting, compound
 mutations, and every co-resident working-tree/index write are rejected. File and
 index protection remains unconditional for staged, unstaged, and untracked-only
-dirt. Codex and Claude register the shared guard on `UserPromptSubmit`; Hermes
-has no runtime-kit hook runner and does not support this enforcement.
+dirt. Codex and Claude register the shared guard on `UserPromptSubmit`.
 
 ## Default-branch delivery guard
 
@@ -743,7 +741,7 @@ unknown relations. The hook is a guardrail rather than a shell sandbox; provider
 rules and the forge-cli expected-base, one-signed-commit, verified-fast-forward,
 exact-old-object compare-and-swap, and post-push read-back contract are
 authoritative. The internal exact lease does not make raw or caller-controlled
-`--force-with-lease` an allowed route. Hermes has no runtime-kit hook runner.
+`--force-with-lease` an allowed route.
 
 Install surfaces:
 
