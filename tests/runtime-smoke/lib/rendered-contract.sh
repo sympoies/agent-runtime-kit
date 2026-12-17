@@ -36,7 +36,7 @@ rendered_contract_assert_skill() {
   local skill="$2"
   local product
 
-  for product in codex claude hermes; do
+  for product in codex claude; do
     rendered_contract_set_paths "$domain" "$skill" "$product"
     test -s "$RENDERED_CONTRACT_BUILD"
     test -s "$RENDERED_CONTRACT_GOLDEN"
@@ -74,7 +74,7 @@ rendered_contract_assert_all_contain() {
   local needle="$3"
   local product
 
-  for product in codex claude hermes; do
+  for product in codex claude; do
     rendered_contract_assert_product_contains "$domain" "$skill" "$product" "$needle"
   done
 }
@@ -85,7 +85,7 @@ rendered_contract_assert_all_omit() {
   local needle="$3"
   local product
 
-  for product in codex claude hermes; do
+  for product in codex claude; do
     rendered_contract_assert_product_omits "$domain" "$skill" "$product" "$needle"
   done
 }
@@ -98,7 +98,7 @@ rendered_contract_assert_reference() {
   local product rendered golden
 
   test -s "$source"
-  for product in codex claude hermes; do
+  for product in codex claude; do
     rendered="$REPO_ROOT/build/$product/plugins/$domain/skills/$skill/$relative_path"
     golden="$REPO_ROOT/tests/golden/$product/plugins/$domain/skills/$skill/expected/$relative_path"
     test -s "$rendered"

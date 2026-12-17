@@ -22,14 +22,6 @@ Prereqs:
   running scope detection.
 - Keep this workflow read-only: it does not auto-fix code, merge, close PRs/MRs,
   open/close issues, or post live provider comments.
-{% if product == "hermes" -%}
-- When the active host exposes generic `delegate_task`, delegate one read-only
-  task per selected lens with the lens prompt, base ref, and scope. Do not assume
-  named reviewer definitions or an indexed reviewer inventory. Inline lens
-  execution is the fallback when dispatch is unavailable or blocked, and the
-  fallback must be stated. The parent agent owns lens selection, delegation,
-  validation, and merge.
-{%- else -%}
 - Dispatch the managed read-only `reviewer-<lens>` subagents for the selected
   lenses whenever the active host exposes subagent dispatch. In Codex sessions,
   Codex must dispatch the selected reviewers only when the tool schema exposes
@@ -40,7 +32,6 @@ Prereqs:
   requested identity, do not spawn a generic child: report the host capability
   limitation and use the matching inline fallback. The parent agent owns lens
   selection, dispatch, validation, and merge.
-{%- endif %}
 - Leave provider review decisions to the owning PR or dispatch parent. Create a
   `review-evidence` CLI record only when findings need retained evidence.
 
@@ -147,19 +138,12 @@ The caller requests the review outcome; the workflow selects context and depth.
   the delivery owner.
 - **Focused** — the user explicitly asks for one or more lenses. Force only
   those lenses unless scope reveals a mandatory safety lens.
-{% if product == "hermes" -%}
-- **Quick** — the diff is small or ordinary, with no migration, security,
-  public API, or other specialist trigger. Inspect the complete diff directly
-  and report concrete findings or a clean result. Include residual risk only
-  when it is concrete and decision-relevant.
-{%- else -%}
 - **Quick** — the diff is small or ordinary, with no migration, security,
   public API, or other specialist trigger. Dispatch `reviewer-quick` when the
   active host exposes the custom-agent selector; otherwise inspect the complete
   diff through the explicit inline fallback. Report concrete findings or a
   clean result. Include residual risk only when it is concrete and
   decision-relevant.
-{%- endif %}
 - **Specialist** — the diff is broad, risky, cross-cutting, or exceeds normal
   reviewer confidence. Use scope detection and the specialist workflow below.
 - **Quick pre-merge** — quick depth may terminate the delivery review when scope
@@ -181,14 +165,6 @@ parent owns base selection, synthesis, and any authorized provider action.
 2. Select the context and review depth using the precedence above. A caller may
    prefer quick review, but scope, risk, outer lifecycle, or reviewer confidence
    can force the full pre-merge profile.
-{% if product == "hermes" -%}
-3. For **quick** mode, inspect the complete diff, changed tests, and validation
-   evidence directly. Report findings first with file anchors; if clean, state
-   that explicitly. Include residual test or validation risk only when it is
-   concrete and decision-relevant. In quick
-   pre-merge context, return `pass`, `findings`, or `escalate` to the delivery
-   owner; stop without manufacturing specialist work.
-{%- else -%}
 3. For **quick** mode, dispatch the canonical `reviewer-quick` custom agent
    when selector-capable dispatch is available. Otherwise state that the
    selector is unavailable and inspect the complete diff, changed tests, and
@@ -197,7 +173,6 @@ parent owns base selection, synthesis, and any authorized provider action.
    validation risk only when it is concrete and decision-relevant. In quick
    pre-merge context, return `pass`, `findings`, or
    `escalate` to the delivery owner; stop without manufacturing specialist work.
-{%- endif %}
 4. For **follow-up** mode, re-check every supplied finding, its repair hunks,
    and their direct regression surface. Classify each as `resolved`,
    `unresolved`, `accepted`, or `residual-risk`. Admit a new finding only when
@@ -226,26 +201,12 @@ parent owns base selection, synthesis, and any authorized provider action.
    - Consider `data-migration` for migration, schema, or data transform changes.
    - Consider `api-contract` for route, controller, API schema, OpenAPI,
      GraphQL, or protocol changes.
-{% if product == "hermes" -%}
-7. Build one generic read-only task for each selected lens from the matching
-   prompt under `references/specialists/`, including the base ref, scope, and
-   required JSONL output contract.
-{%- else -%}
 7. Resolve the matching managed reviewer through the manifest inventory:
    `reviewer-quick`, `reviewer-testing`, `reviewer-maintainability`,
    `reviewer-security`, `reviewer-performance`, `reviewer-data-migration`,
    `reviewer-api-contract`, and `reviewer-red-team`. These are installed at
    `~/.codex/agents/reviewer-<lens>.toml` and
    `~/.claude/agents/reviewer-<lens>.md`.
-{%- endif %}
-{% if product == "hermes" -%}
-8. Use `delegate_task` when it is exposed to run each generic lens task; each
-   task inspects read-only and returns JSONL findings for its lens. If delegation
-   is unavailable or blocked, state the fallback reason and run the same lens
-   prompts inline. You stay the parent: you own base-ref selection, lens
-   selection, delegation, fallback justification, and the validation/merge
-   steps below.
-{%- else -%}
 8. Dispatch the selected read-only reviewer subagents one per lens, handing each
    the base ref and scope; each inspects read-only and returns JSONL findings for
    its lens. In Codex, set `agent_type` to the canonical custom-agent identity
@@ -256,7 +217,6 @@ parent owns base selection, synthesis, and any authorized provider action.
    the inline fallback by reading `references/specialists/`. You stay the
    parent: you own base-ref selection, lens selection, dispatch, fallback
    justification, and the validation/merge steps below.
-{%- endif %}
 9. Collect each subagent's JSONL findings (or the inline equivalent) following
    `references/SPECIALIST_REVIEW_CONTRACT.md`. Treat malformed JSONL, missing
    required fields, unsupported severities, or absent evidence anchors as a
@@ -273,14 +233,11 @@ parent owns base selection, synthesis, and any authorized provider action.
    produced a `critical` finding, the reviewer forced it, or `diff_lines > 200`
    and the change crosses a material security, data, migration, public-contract,
    concurrency, or other safety boundary. Raw diff size alone is insufficient.
-{% if product == "hermes" %}   Build the red-team prompt from `references/specialists/red-team.md` and use
-   generic `delegate_task` when it is exposed. If delegation is unavailable or
-   blocked, state the fallback reason and run the same red-team lens inline.
-{% else %}   Dispatch `reviewer-red-team` with `agent_type = "reviewer-red-team"`
+   Dispatch `reviewer-red-team` with `agent_type = "reviewer-red-team"`
    when selector-capable subagent dispatch is available. If the selector is
    unavailable or blocked, state the fallback reason and run the same red-team
    lens through the inline fallback from `references/specialists/red-team.md`.
-{% endif %}   Hand it the
+   Hand it the
    merged first-wave findings so it can probe cross-cutting failure modes. Pass
    the red-team JSONL through `review-specialists validate`, then append it to
    the first-wave JSONL and run `review-specialists merge` again over the
@@ -305,24 +262,15 @@ parent owns base selection, synthesis, and any authorized provider action.
 detection, specialist selection, reviewer-subagent dispatch, follow-up
 classification, validation and merge of returned findings, and the final
 report.
-{% if product == "hermes" -%}
-Each delegated generic task owns only its read-only lens.
-{%- else -%}
 Each `reviewer-<lens>` subagent owns only its read-only lens.
-{%- endif %}
 This workflow does not fix code, post PR or MR review comments, mark a draft
 reviewable ready, merge, close issues, or execute the recommended next step —
 those belong to the owning PR / MR or dispatch parent and the evidence control plane.
 
 ## References
 
-{% if product == "hermes" -%}
-- Specialist lens prompts:
-  `references/specialists/<lens>.md`
-{%- else -%}
 - Reviewer subagent sources:
   `core/agents/code-review/reviewer-<lens>/AGENT.md.tera`
-{%- endif %}
 - Specialist review contract:
   `references/SPECIALIST_REVIEW_CONTRACT.md`
 - Report template:

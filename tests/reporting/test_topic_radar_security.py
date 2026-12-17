@@ -71,7 +71,7 @@ class TopicRadarSecurityTest(unittest.TestCase):
                 self.assertIn("unknown profile", error.getvalue())
 
     def test_rendered_profile_help_matches_generic_default(self) -> None:
-        for product in ("codex", "claude", "hermes"):
+        for product in ("codex", "claude"):
             root = REPO_ROOT / "tests/golden" / product / "plugins/reporting/skills/topic-radar/expected"
             with self.subTest(product=product):
                 help_text = subprocess.run(

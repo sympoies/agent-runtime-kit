@@ -249,10 +249,9 @@ done
         self.assertIn("codex-cli config set notice.hide_rate_limit_model_nudge true --persist",
                       result.stdout)
         self.assertFalse(selected.exists())
-        for product in ("claude", "hermes"):
-            result = self.activate(selected, product=product)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertNotIn("notice.hide_rate_limit_model_nudge", result.stdout)
+        result = self.activate(selected, product="claude")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("notice.hide_rate_limit_model_nudge", result.stdout)
         self.assertFalse(self.calls.exists())
 
     def test_apply_propagates_setter_failure_and_preserves_malformed_config(self):

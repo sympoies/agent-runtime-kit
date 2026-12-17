@@ -143,7 +143,6 @@ class SkillBodyMeasurement(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             write_body(root, "codex", "demo", "skew", 100)
             write_body(root, "claude", "demo", "skew", 4096)
-            write_body(root, "hermes", "demo", "skew", 2048)
             spec, = audit.discover_skill_body_budgets(root)
             actual, detail = audit.measure_bytes(spec["measure"])
             self.assertEqual(actual, 4096)
@@ -152,7 +151,7 @@ class SkillBodyMeasurement(unittest.TestCase):
 
     def test_identical_renders_are_reported_as_identical(self) -> None:
         with tempfile.TemporaryDirectory() as root:
-            for product in ("codex", "claude", "hermes"):
+            for product in ("codex", "claude"):
                 write_body(root, product, "demo", "same", 321)
             spec, = audit.discover_skill_body_budgets(root)
             actual, detail = audit.measure_bytes(spec["measure"])

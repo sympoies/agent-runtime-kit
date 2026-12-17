@@ -76,7 +76,7 @@
         "profile": {
           "type": "string",
           "const": "default",
-          "description": "The only product-real exposure profile currently supported across Codex, Claude, and Hermes."
+          "description": "The only product-real exposure profile currently supported across Codex and Claude."
         }
       }
     },
@@ -98,8 +98,7 @@
           "additionalProperties": false,
           "properties": {
             "codex": { "$ref": "#/$defs/productRender" },
-            "claude": { "$ref": "#/$defs/productRender" },
-            "hermes": { "$ref": "#/$defs/productRender" }
+            "claude": { "$ref": "#/$defs/productRender" }
           }
         },
         "required_clis": {

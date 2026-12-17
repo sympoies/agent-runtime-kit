@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class RuntimeSmokeTmpRoot(unittest.TestCase):
-    def test_symlinked_tmpdir_component_does_not_fail_hermes_cleanup(self):
+    def test_meta_smoke_with_symlinked_tmpdir(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()
             real = base / "real"
@@ -23,8 +23,7 @@ class RuntimeSmokeTmpRoot(unittest.TestCase):
                 text=True, capture_output=True, check=False,
             )
         combined = result.stdout + result.stderr
-        self.assertNotIn("Hermes cleanup root changed: [Errno 20]", combined)
-        self.assertIn("meta.runtime-sync.hermes-legacy product=shared-cli status=pass", combined)
+        self.assertEqual(result.returncode, 0, combined)
 
 
 if __name__ == "__main__":

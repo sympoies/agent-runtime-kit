@@ -60,7 +60,6 @@ run_home_prompt_render_probe() {
   local out="$META_ARTIFACTS_DIR/home-prompt-render.txt"
   local codex_home="$REPO_ROOT/build/codex/AGENT_HOME.md"
   local claude_home="$REPO_ROOT/build/claude/AGENT_HOME.md"
-  local hermes_home="$REPO_ROOT/build/hermes/AGENT_HOME.md"
   local neutral_home="$REPO_ROOT/build/neutral/AGENT_HOME.md"
   local home_policy
   require_meta_bin agent-runtime || return 1
@@ -69,19 +68,16 @@ run_home_prompt_render_probe() {
     agent-runtime render --source-root "$REPO_ROOT" --target home-prompt
     agent-runtime render --source-root "$REPO_ROOT" --target home-prompt --product codex
     agent-runtime render --source-root "$REPO_ROOT" --target home-prompt --product claude
-    agent-runtime render --source-root "$REPO_ROOT" --target home-prompt --product hermes
   ) >"$out" 2>&1
 
   test -f "$neutral_home"
   test -f "$codex_home"
   test -f "$claude_home"
-  test -f "$hermes_home"
   for home_policy in \
     "$REPO_ROOT/AGENT_HOME.md" \
     "$neutral_home" \
     "$codex_home" \
-    "$claude_home" \
-    "$hermes_home"; do
+    "$claude_home"; do
     grep -Fq 'Do not infer authorization' "$home_policy"
     grep -Fq 'Start every task with observable acceptance criteria' "$home_policy"
     grep -Fq 'each before implementation.' "$home_policy"
@@ -107,7 +103,6 @@ run_home_prompt_render_probe() {
   grep -Fq '`request_user_input`' "$codex_home"
   grep -Fq '`AskUserQuestion`' "$claude_home"
   grep -Fq 'harness question tool' "$neutral_home"
-  grep -Fq 'harness question tool' "$hermes_home"
   if grep -Fq '`AskUserQuestion`' "$codex_home"; then
     echo "runtime-smoke meta: Codex home prompt includes Claude question primitive" >&2
     return 1
@@ -122,10 +117,6 @@ run_home_prompt_render_probe() {
   fi
   if grep -Fq 'reviewer subagents' "$claude_home"; then
     echo "runtime-smoke meta: Claude home prompt includes Codex-only delegation section" >&2
-    return 1
-  fi
-  if grep -Eq "resolved by \`agent-docs\`|\\(injected for|blocked by hook|finish-line gate|delegate_task" "$hermes_home"; then
-    echo "runtime-smoke meta: Hermes home prompt includes unavailable hook, agent-docs, or delegation claims" >&2
     return 1
   fi
   if grep -Eq '\bClaude\b|CLAUDE_' "$codex_home"; then
@@ -314,7 +305,7 @@ run_project_lifecycle_skill_probe() {
   local product
   local body
 
-  for product in codex claude hermes; do
+  for product in codex claude; do
     body="$REPO_ROOT/build/$product/plugins/meta/skills/setup-project/references/${procedure}.md"
     test -f "$body"
     grep -q '.agents/skills' "$body"
@@ -454,7 +445,6 @@ run_sync_runtime_surfaces_probe() {
     cd "$REPO_ROOT"
     bash scripts/sync-runtime-surfaces.sh \
       --source-root "$REPO_ROOT" \
-      --product codex \
       --no-pull
   ) >"$out" 2>&1
 
@@ -464,12 +454,13 @@ run_sync_runtime_surfaces_probe() {
   grep -q "agent-runtime render" "$out"
   grep -q -- "--target home-prompt" "$out"
   grep -q -- "--target home-prompt --product codex" "$out"
+  grep -q -- "--target home-prompt --product claude" "$out"
   grep -q "agent-runtime install" "$out"
   grep -q "agent-runtime prune-stale" "$out"
   grep -q -- "--dry-run" "$out"
   grep -q "agent-runtime doctor" "$out"
   grep -Eq "(\\+ codex debug prompt-input|codex prompt-input skipped)" "$out"
-  grep -q "summary: synced surfaces for codex; mode=dry-run; prune=planned; doctor=planned" "$out"
+  grep -q "summary: synced surfaces for codex+claude; mode=dry-run; prune=planned; doctor=planned" "$out"
   grep -q "codex plugin marketplace materialize dry-run" "$out"
   grep -q "codex plugin registry planned: marketplace=codex-kit" "$out"
   grep -q "codex plugins=planned" "$out"
@@ -483,9 +474,9 @@ run_sync_runtime_surfaces_cli_contract_probe() {
   local status
 
   bash "$REPO_ROOT/scripts/sync-runtime-surfaces.sh" --help >"$help_out" 2>&1
-  grep -q "local Codex," "$help_out"
-  grep -q "Claude, and Hermes runtime homes" "$help_out"
-  grep -q "Default: both (Codex + Claude + Hermes)." "$help_out"
+  grep -q "local Codex and" "$help_out"
+  grep -q "Claude runtime homes" "$help_out"
+  grep -q "Default: both (Codex + Claude)." "$help_out"
 
   set +e
   bash "$REPO_ROOT/scripts/sync-runtime-surfaces.sh" \
@@ -494,7 +485,7 @@ run_sync_runtime_surfaces_cli_contract_probe() {
   set -e
 
   [ "$status" -eq 2 ]
-  grep -q "expected codex|claude|hermes|both" "$invalid_out"
+  grep -q "expected codex|claude|both" "$invalid_out"
 }
 
 run_sync_runtime_surfaces_home_prompt_apply_probe() {
@@ -1283,542 +1274,11 @@ if not any(args[index:index + 2] == expected for index in range(len(args) - 1)):
 PY
 }
 
-run_sync_runtime_surfaces_hermes_legacy_cleanup_probe() {
-  local out="$META_ARTIFACTS_DIR/sync-runtime-surfaces.hermes-legacy-cleanup.txt"
-  local hermes_home="$TMP_ROOT/sync-prune/hermes-home"
-  local stale_skill="$hermes_home/skills/meta/agent-docs/SKILL.md"
-  local stale_ref="$hermes_home/skills/conversation/actionable-advice/references/prompts/actionable-advice.md"
-  local copied_skill="$hermes_home/skills/conversation/guided-feature-build"
-  local retired_copy="$hermes_home/skills/browser/canary-check"
-  local quarantine_root="$hermes_home/.agent-runtime-kit-quarantine/hermes-retired-skills"
-  local quarantined_copy="$quarantine_root/conversation/guided-feature-build"
-  local quarantined_retired="$quarantine_root/browser/canary-check"
-  local foreign="$hermes_home/skills/meta/foreign-skill/SKILL.md"
-  local regular="$hermes_home/skills/meta/user-note/SKILL.md"
-  local development_policy="$hermes_home/skills/development-policy/SKILL.md"
-  local mutation modified_home modified_retired modified_out
-  local status preview_status
-
-  require_meta_bin agent-runtime || return 1
-  rm -rf "$hermes_home"
-  mkdir -p "$(dirname "$stale_skill")" "$(dirname "$stale_ref")" \
-    "$(dirname "$foreign")" "$(dirname "$regular")" "$(dirname "$development_policy")"
-  ln -s "$REPO_ROOT/build/hermes/plugins/meta/skills/bootstrap/SKILL.md" "$stale_skill"
-  ln -s "$REPO_ROOT/build/hermes/plugins/conversation/skills/guided-feature-build/SKILL.md" "$stale_ref"
-  # Preserve source modes when staging the fake legacy copy: the inventory
-  # assertion below compares exact S_IMODE bits against the canonical source,
-  # and plain `cp -R` remodes files through the ambient umask (e.g. a 664
-  # source file becomes 600 under umask 077), which would diverge host to host.
-  cp -Rp "$REPO_ROOT/build/hermes/plugins/conversation/skills/guided-feature-build" \
-    "$copied_skill"
-  mkdir -p "$(dirname "$retired_copy")"
-  cp -R "$REPO_ROOT/tests/fixtures/retired-hermes-skill-copies/browser/canary-check" "$retired_copy"
-  ln -s /var/empty/foreign-skill "$foreign"
-  printf 'user note\n' >"$regular"
-  ln -s "$REPO_ROOT/build/hermes/AGENT_HOME.md" "$development_policy"
-
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=0
-    cleanup_hermes_legacy_runtime_kit_skill_root "$hermes_home"
-  ) >"$out.preview" 2>&1
-  grep -q "legacy Hermes runtime-kit skill cleanup planned: symlinks=2 copies=2 review_needed=0" "$out.preview"
-
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    cleanup_hermes_legacy_runtime_kit_skill_root "$hermes_home"
-  ) >"$out" 2>&1
-
-  grep -q "removed legacy Hermes runtime-kit skill symlink skills/meta/agent-docs/SKILL.md" "$out"
-  grep -q "removed legacy Hermes runtime-kit skill symlink skills/conversation/actionable-advice/references/prompts/actionable-advice.md" "$out"
-  grep -q "quarantined legacy Hermes runtime-kit skill copy skills/conversation/guided-feature-build" "$out"
-  grep -q "quarantined legacy Hermes runtime-kit skill copy skills/browser/canary-check" "$out"
-  grep -q "legacy Hermes runtime-kit skill cleanup removed: symlinks=2 copies=2 review_needed=0" "$out"
-  test ! -e "$stale_skill"
-  test -d "$hermes_home/skills/conversation/actionable-advice"
-  test -z "$(find "$hermes_home/skills/conversation/actionable-advice" -type l -print -quit)"
-  test ! -d "$copied_skill"
-  test ! -d "$retired_copy"
-  test -f "$quarantined_copy/SKILL.md"
-  test -f "$quarantined_retired/SKILL.md"
-  diff -r "$REPO_ROOT/build/hermes/plugins/conversation/skills/guided-feature-build" \
-    "$quarantined_copy"
-  python3 - \
-    "$REPO_ROOT/build/hermes/plugins/conversation/skills/guided-feature-build" \
-    "$quarantined_copy" <<'PY'
-import hashlib
-import pathlib
-import stat
-import sys
-
-def inventory(root):
-    rows = []
-    for path in sorted(pathlib.Path(root).rglob("*")):
-        metadata = path.lstat()
-        if path.is_dir():
-            kind = "d"
-            payload = b""
-        elif path.is_file():
-            kind = "f"
-            payload = path.read_bytes()
-        else:
-            raise AssertionError(f"unexpected entry: {path}")
-        rows.append((
-            path.relative_to(root).as_posix(),
-            kind,
-            stat.S_IMODE(metadata.st_mode),
-            hashlib.sha256(payload).hexdigest(),
-        ))
-    return rows
-
-assert inventory(sys.argv[1]) == inventory(sys.argv[2])
-PY
-  cmp "$REPO_ROOT/tests/fixtures/retired-hermes-skill-copies/browser/canary-check/SKILL.md" \
-    "$quarantined_retired/SKILL.md"
-  test -L "$foreign"
-  test -f "$regular"
-  test -L "$development_policy"
-
-  local first_quarantine_digest
-  first_quarantine_digest="$(sha256sum "$quarantined_retired/SKILL.md" | cut -d' ' -f1)"
-  mkdir -p "$(dirname "$retired_copy")"
-  cp -R "$REPO_ROOT/tests/fixtures/retired-hermes-skill-copies/browser/canary-check" \
-    "$retired_copy"
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    cleanup_hermes_legacy_runtime_kit_skill_root "$hermes_home"
-  ) >"$out.reupgrade" 2>&1
-  test ! -d "$retired_copy"
-  [ "$(sha256sum "$quarantined_retired/SKILL.md" | cut -d' ' -f1)" = \
-    "$first_quarantine_digest" ]
-  [ "$(find "$quarantine_root/browser" -maxdepth 1 -type d -name 'canary-check*' | wc -l)" -eq 2 ]
-  grep -q "quarantined legacy Hermes runtime-kit skill copy skills/browser/canary-check" \
-    "$out.reupgrade"
-
-  local sparse_home="$TMP_ROOT/sync-prune/hermes-sparse-generation"
-  local sparse_retired="$sparse_home/skills/browser/canary-check"
-  local sparse_root="$sparse_home/.agent-runtime-kit-quarantine"
-  local sparse_domain="$sparse_root/hermes-retired-skills/browser"
-  local sparse_base="$sparse_domain/canary-check"
-  local sparse_gap="$sparse_domain/canary-check.generation-000003"
-  local sparse_out="$out.sparse-generation"
-  mkdir -p "$(dirname "$sparse_retired")" "$sparse_domain" "$sparse_gap"
-  printf 'agent-runtime-kit hermes retired skills v1\n' \
-    >"$sparse_root/.agent-runtime-kit-owner"
-  cp -R "$REPO_ROOT/tests/fixtures/retired-hermes-skill-copies/browser/canary-check" \
-    "$sparse_retired"
-  cp -R "$REPO_ROOT/tests/fixtures/retired-hermes-skill-copies/browser/canary-check" \
-    "$sparse_base"
-  printf 'operator sparse generation\n' >"$sparse_gap/operator-sentinel"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    cleanup_hermes_legacy_runtime_kit_skill_root "$sparse_home"
-  ) >"$sparse_out" 2>&1
-  status=$?
-  set -e
-  [ "$status" -eq 3 ] || {
-    echo "Hermes cleanup ignored a non-matching sparse quarantine generation" >&2
-    return 1
-  }
-  test -f "$sparse_retired/SKILL.md"
-  test -f "$sparse_gap/operator-sentinel"
-  test ! -e "$sparse_domain/canary-check.generation-000002"
-  grep -q "review-needed legacy Hermes runtime-kit skill copy" "$sparse_out"
-
-  for mutation in empty-dir mode symlink; do
-    modified_home="$TMP_ROOT/sync-prune/hermes-modified-$mutation"
-    modified_retired="$modified_home/skills/browser/canary-check"
-    modified_out="$out.$mutation"
-    mkdir -p "$(dirname "$modified_retired")"
-    cp -R "$REPO_ROOT/tests/fixtures/retired-hermes-skill-copies/browser/canary-check" "$modified_retired"
-    case "$mutation" in
-      empty-dir) mkdir "$modified_retired/local-empty" ;;
-      mode) chmod 755 "$modified_retired/SKILL.md" ;;
-      symlink)
-        ln -s "$REPO_ROOT/build/hermes/plugins/browser/skills/canary-check/SKILL.md" \
-          "$modified_retired/local-managed-link"
-        ;;
-    esac
-
-    set +e
-    (
-      # shellcheck disable=SC1091
-      SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-      SOURCE_ROOT="$REPO_ROOT"
-      APPLY=0
-      cleanup_hermes_legacy_runtime_kit_skill_root "$modified_home"
-    ) >"$modified_out.preview" 2>&1
-    preview_status=$?
-    (
-      # shellcheck disable=SC1091
-      SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-      SOURCE_ROOT="$REPO_ROOT"
-      APPLY=1
-      cleanup_hermes_legacy_runtime_kit_skill_root "$modified_home"
-    ) >"$modified_out" 2>&1
-    status=$?
-    set -e
-    [ "$preview_status" -eq 3 ] || {
-      echo "Hermes cleanup preview accepted a modified retired copy: $mutation" >&2
-      return 1
-    }
-    [ "$status" -eq 3 ] || {
-      echo "Hermes cleanup accepted a modified retired copy: $mutation" >&2
-      return 1
-    }
-    grep -q "review-needed legacy Hermes runtime-kit skill copy skills/browser/canary-check" "$modified_out"
-    test -d "$modified_retired"
-    if [ "$mutation" = "symlink" ]; then
-      test -L "$modified_retired/local-managed-link"
-      test "$(readlink "$modified_retired/local-managed-link")" = \
-        "$REPO_ROOT/build/hermes/plugins/browser/skills/canary-check/SKILL.md"
-    fi
-  done
-
-  local active_mode_home="$TMP_ROOT/sync-prune/hermes-active-mode"
-  local active_mode_copy="$active_mode_home/skills/meta/bootstrap"
-  local active_mode_out="$out.active-mode"
-  mkdir -p "$(dirname "$active_mode_copy")"
-  cp -R "$REPO_ROOT/build/hermes/plugins/meta/skills/bootstrap" "$active_mode_copy"
-  chmod 755 "$active_mode_copy/SKILL.md"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=0
-    cleanup_hermes_legacy_runtime_kit_skill_root "$active_mode_home"
-  ) >"$active_mode_out.preview" 2>&1
-  preview_status=$?
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    cleanup_hermes_legacy_runtime_kit_skill_root "$active_mode_home"
-  ) >"$active_mode_out" 2>&1
-  status=$?
-  set -e
-  [ "$preview_status" -eq 3 ] || {
-    echo "Hermes cleanup preview accepted an active copy with mode drift" >&2
-    return 1
-  }
-  [ "$status" -eq 3 ] || {
-    echo "Hermes cleanup accepted an active copy with mode drift" >&2
-    return 1
-  }
-  grep -q "review-needed legacy Hermes runtime-kit skill copy skills/meta/bootstrap" \
-    "$active_mode_out.preview"
-  grep -q "review-needed legacy Hermes runtime-kit skill copy skills/meta/bootstrap" \
-    "$active_mode_out"
-  test -f "$active_mode_copy/SKILL.md"
-  # `stat -c` is GNU-only; BSD stat spells the same field `stat -f '%Lp'`.
-  test "$(portable_file_mode "$active_mode_copy/SKILL.md")" = "755"
-
-  local race_home="$TMP_ROOT/sync-prune/hermes-race-add"
-  local race_retired="$race_home/skills/browser/canary-check"
-  local race_out="$out.race-add"
-  mkdir -p "$(dirname "$race_retired")"
-  cp -R "$REPO_ROOT/tests/fixtures/retired-hermes-skill-copies/browser/canary-check" "$race_retired"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    export AGENT_RUNTIME_KIT_TEST_HERMES_COPY_INJECT_AFTER_CLASSIFICATION=add
-    cleanup_hermes_legacy_runtime_kit_skill_root "$race_home"
-  ) >"$race_out" 2>&1
-  status=$?
-  set -e
-  [ "$status" -eq 3 ] || {
-    echo "Hermes cleanup removed a copy changed after classification" >&2
-    return 1
-  }
-  grep -q "review-needed legacy Hermes runtime-kit skill copy" "$race_out"
-  test -f "$race_retired/operator-added-after-classification"
-
-  local delete_race_home="$TMP_ROOT/sync-prune/hermes-delete-race-add"
-  local delete_race_retired="$delete_race_home/skills/browser/canary-check"
-  local delete_race_out="$out.delete-race-add"
-  mkdir -p "$(dirname "$delete_race_retired")"
-  cp -R "$REPO_ROOT/tests/fixtures/retired-hermes-skill-copies/browser/canary-check" \
-    "$delete_race_retired"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    export AGENT_RUNTIME_KIT_TEST_HERMES_COPY_INJECT_AFTER_VALIDATION=add
-    cleanup_hermes_legacy_runtime_kit_skill_root "$delete_race_home"
-  ) >"$delete_race_out" 2>&1
-  status=$?
-  set -e
-  [ "$status" -eq 3 ] || {
-    echo "Hermes cleanup removed a copy changed after quarantine validation" >&2
-    return 1
-  }
-  grep -q "review-needed legacy Hermes runtime-kit skill copy" "$delete_race_out"
-  test -f "$delete_race_retired/operator-added-after-validation"
-  [ "$(cat "$delete_race_retired/operator-added-after-validation")" = "operator content" ]
-  test -f "$delete_race_retired/SKILL.md"
-
-  local collision_home="$TMP_ROOT/sync-prune/hermes-quarantine-collision"
-  local collision_retired="$collision_home/skills/browser/canary-check"
-  local collision_target="$collision_home/.agent-runtime-kit-quarantine/hermes-retired-skills/browser/canary-check"
-  local collision_out="$out.quarantine-collision"
-  mkdir -p "$(dirname "$collision_retired")" "$collision_target"
-  cp -R "$REPO_ROOT/tests/fixtures/retired-hermes-skill-copies/browser/canary-check" \
-    "$collision_retired"
-  printf 'operator quarantine\n' >"$collision_target/operator-sentinel"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    cleanup_hermes_legacy_runtime_kit_skill_root "$collision_home"
-  ) >"$collision_out" 2>&1
-  status=$?
-  set -e
-  [ "$status" -eq 3 ] || {
-    echo "Hermes cleanup replaced an existing quarantine destination" >&2
-    return 1
-  }
-  test -f "$collision_retired/SKILL.md"
-  [ "$(cat "$collision_target/operator-sentinel")" = "operator quarantine" ]
-  grep -q "review-needed legacy Hermes runtime-kit skill copy" "$collision_out"
-
-  local root_swap_home="$TMP_ROOT/sync-prune/hermes-root-swap"
-  local root_swap_retired="$root_swap_home/skills/browser/canary-check"
-  local root_swap_original="$root_swap_home/.skills.agent-runtime-kit-test-original/browser/canary-check"
-  local root_swap_external="$TMP_ROOT/sync-prune/hermes-root-swap-external/skills"
-  local root_swap_external_retired="$root_swap_external/browser/canary-check"
-  local root_swap_out="$out.root-swap"
-  mkdir -p "$(dirname "$root_swap_retired")" "$(dirname "$root_swap_external_retired")"
-  cp -R "$REPO_ROOT/tests/fixtures/retired-hermes-skill-copies/browser/canary-check" \
-    "$root_swap_retired"
-  cp -R "$REPO_ROOT/tests/fixtures/retired-hermes-skill-copies/browser/canary-check" \
-    "$root_swap_external_retired"
-  printf 'external operator data\n' >"$root_swap_external/operator-sentinel"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    export AGENT_RUNTIME_KIT_TEST_HERMES_COPY_SWAP_ROOT_TO="$root_swap_external"
-    cleanup_hermes_legacy_runtime_kit_skill_root "$root_swap_home"
-  ) >"$root_swap_out" 2>&1
-  status=$?
-  set -e
-  [ "$status" -eq 3 ] || {
-    echo "Hermes cleanup followed a swapped skills-root symlink" >&2
-    return 1
-  }
-  test -L "$root_swap_home/skills"
-  test -f "$root_swap_original/SKILL.md"
-  test -f "$root_swap_external_retired/SKILL.md"
-  [ "$(cat "$root_swap_external/operator-sentinel")" = "external operator data" ]
-  grep -q "review-needed Hermes cleanup root changed after discovery" "$root_swap_out"
-
-  local symlink_swap_home="$TMP_ROOT/sync-prune/hermes-symlink-root-swap"
-  local symlink_swap_original="$symlink_swap_home/.skills.agent-runtime-kit-test-original"
-  local symlink_swap_external="$TMP_ROOT/sync-prune/hermes-symlink-root-swap-external/skills"
-  local symlink_swap_local_link="$symlink_swap_home/skills/meta/agent-docs/SKILL.md"
-  local symlink_swap_original_link="$symlink_swap_original/meta/agent-docs/SKILL.md"
-  local symlink_swap_external_link="$symlink_swap_external/meta/agent-docs/SKILL.md"
-  local symlink_swap_out="$out.symlink-root-swap"
-  mkdir -p "$(dirname "$symlink_swap_local_link")" \
-    "$(dirname "$symlink_swap_external_link")"
-  ln -s "$REPO_ROOT/build/hermes/plugins/meta/skills/bootstrap/SKILL.md" \
-    "$symlink_swap_local_link"
-  ln -s "$REPO_ROOT/build/hermes/plugins/meta/skills/bootstrap/SKILL.md" \
-    "$symlink_swap_external_link"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    export AGENT_RUNTIME_KIT_TEST_HERMES_SYMLINK_SWAP_ROOT_TO="$symlink_swap_external"
-    cleanup_hermes_legacy_runtime_kit_skill_root "$symlink_swap_home"
-  ) >"$symlink_swap_out" 2>&1
-  status=$?
-  set -e
-  [ "$status" -eq 3 ] || {
-    echo "Hermes symlink cleanup did not reject a swapped skills root" >&2
-    return 1
-  }
-  test -L "$symlink_swap_home/skills"
-  test -L "$symlink_swap_original_link"
-  test -L "$symlink_swap_external_link"
-
-  local profile_home="$TMP_ROOT/sync-prune/hermes-profile-symlink"
-  local external_profile="$TMP_ROOT/sync-prune/operator-external-profile"
-  local external_retired="$external_profile/skills/browser/canary-check"
-  local profile_out="$out.profile-symlink"
-  mkdir -p "$profile_home/profiles" "$(dirname "$external_retired")"
-  cp -R "$REPO_ROOT/tests/fixtures/retired-hermes-skill-copies/browser/canary-check" "$external_retired"
-  ln -s "$external_profile" "$profile_home/profiles/external"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    cleanup_hermes_legacy_runtime_kit_profile_roots "$profile_home"
-  ) >"$profile_out" 2>&1
-  status=$?
-  set -e
-  [ "$status" -eq 3 ] || {
-    echo "Hermes profile cleanup followed an operator-owned symlink" >&2
-    return 1
-  }
-  grep -q "review-needed symlinked Hermes profile" "$profile_out"
-  test -f "$external_retired/SKILL.md"
-
-  local managed_profile_home="$TMP_ROOT/sync-prune/hermes-managed-profile"
-  local managed_profile_link="$managed_profile_home/profiles/default/skills/meta/agent-docs/SKILL.md"
-  local managed_profile_out="$out.managed-profile"
-  mkdir -p "$(dirname "$managed_profile_link")"
-  ln -s "$REPO_ROOT/build/hermes/plugins/meta/skills/bootstrap/SKILL.md" \
-    "$managed_profile_link"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=0
-    cleanup_hermes_legacy_runtime_kit_skill_root \
-      "$managed_profile_home/profiles/default" "$managed_profile_home" default 1
-  ) >"$managed_profile_out.classify" 2>&1
-  status=$?
-  set -e
-  [ "$status" -eq 4 ] || {
-    echo "Hermes profile classifier did not return the managed-candidate status" >&2
-    return 1
-  }
-  test -L "$managed_profile_link"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    cleanup_hermes_legacy_runtime_kit_skill_root \
-      "$managed_profile_home/profiles/default" "$managed_profile_home" default 1
-  ) >"$managed_profile_out.classify-apply" 2>&1
-  status=$?
-  set -e
-  [ "$status" -eq 4 ] || {
-    echo "Hermes classify-only mode did not override apply" >&2
-    return 1
-  }
-  test -L "$managed_profile_link"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    cleanup_hermes_legacy_runtime_kit_profile_roots "$managed_profile_home"
-  ) >"$managed_profile_out" 2>&1
-  status=$?
-  set -e
-  [ "$status" -eq 3 ] || {
-    echo "Hermes profile cleanup mutated a managed-looking profile root" >&2
-    return 1
-  }
-  test -L "$managed_profile_link"
-  grep -q "review-needed Hermes profile legacy runtime-kit surfaces" \
-    "$managed_profile_out"
-
-  local profiles_swap_home="$TMP_ROOT/sync-prune/hermes-profiles-root-swap"
-  local profiles_swap_original="$profiles_swap_home/.profiles.agent-runtime-kit-test-original"
-  local profiles_swap_external="$TMP_ROOT/sync-prune/hermes-profiles-root-swap-external/profiles"
-  local profiles_swap_local_link="$profiles_swap_home/profiles/default/skills/meta/agent-docs/SKILL.md"
-  local profiles_swap_original_link="$profiles_swap_original/default/skills/meta/agent-docs/SKILL.md"
-  local profiles_swap_external_link="$profiles_swap_external/default/skills/meta/agent-docs/SKILL.md"
-  local profiles_swap_out="$out.profiles-root-swap"
-  mkdir -p "$(dirname "$profiles_swap_local_link")" \
-    "$(dirname "$profiles_swap_external_link")"
-  ln -s "$REPO_ROOT/build/hermes/plugins/meta/skills/bootstrap/SKILL.md" \
-    "$profiles_swap_local_link"
-  ln -s "$REPO_ROOT/build/hermes/plugins/meta/skills/bootstrap/SKILL.md" \
-    "$profiles_swap_external_link"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    export AGENT_RUNTIME_KIT_TEST_HERMES_PROFILE_SWAP_ROOT_TO="$profiles_swap_external"
-    cleanup_hermes_legacy_runtime_kit_profile_roots "$profiles_swap_home"
-  ) >"$profiles_swap_out" 2>&1
-  status=$?
-  set -e
-  [ "$status" -eq 3 ] || {
-    echo "Hermes profile cleanup did not reject a swapped profiles root" >&2
-    return 1
-  }
-  test -L "$profiles_swap_home/profiles"
-  test -L "$profiles_swap_original_link"
-  test -L "$profiles_swap_external_link"
-
-  local profiles_real_swap_home="$TMP_ROOT/sync-prune/hermes-profiles-real-root-swap"
-  local profiles_real_swap_original="$profiles_real_swap_home/.profiles.agent-runtime-kit-test-original"
-  local profiles_real_swap_external="$TMP_ROOT/sync-prune/hermes-profiles-real-root-swap-external/profiles"
-  local profiles_real_swap_local_link="$profiles_real_swap_home/profiles/default/skills/meta/agent-docs/SKILL.md"
-  local profiles_real_swap_original_link="$profiles_real_swap_original/default/skills/meta/agent-docs/SKILL.md"
-  local profiles_real_swap_external_link="$profiles_real_swap_home/profiles/default/skills/meta/agent-docs/SKILL.md"
-  local profiles_real_swap_out="$out.profiles-real-root-swap"
-  mkdir -p "$(dirname "$profiles_real_swap_local_link")" \
-    "$profiles_real_swap_external/default/skills/meta/agent-docs"
-  ln -s "$REPO_ROOT/build/hermes/plugins/meta/skills/bootstrap/SKILL.md" \
-    "$profiles_real_swap_local_link"
-  ln -s "$REPO_ROOT/build/hermes/plugins/meta/skills/bootstrap/SKILL.md" \
-    "$profiles_real_swap_external/default/skills/meta/agent-docs/SKILL.md"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    export AGENT_RUNTIME_KIT_TEST_HERMES_PROFILE_SWAP_REAL_ROOT_TO="$profiles_real_swap_external"
-    cleanup_hermes_legacy_runtime_kit_profile_roots "$profiles_real_swap_home"
-  ) >"$profiles_real_swap_out" 2>&1
-  status=$?
-  set -e
-  [ "$status" -eq 3 ] || {
-    echo "Hermes profile cleanup followed a real-directory profiles swap" >&2
-    return 1
-  }
-  test -L "$profiles_real_swap_original_link"
-  test -L "$profiles_real_swap_external_link"
-  grep -q "review-needed Hermes profile legacy runtime-kit surfaces" \
-    "$profiles_real_swap_out"
-}
-
 run_sync_runtime_surfaces_retired_managed_links_probe() {
   local root="$TMP_ROOT/sync-retired-managed-links"
   local previous_source="$root/previous-source"
   local codex_home="$root/codex-home"
   local claude_home="$root/claude-home"
-  local hermes_home="$root/hermes-home"
   local product live_home skill_root plugin_manifest status out
   local mixed_retired mixed_retained mixed_manifest
   local modified_home modified_skill
@@ -1838,7 +1298,7 @@ run_sync_runtime_surfaces_retired_managed_links_probe() {
   mkdir -p "$root"
   git clone -q "$REPO_ROOT" "$previous_source"
 
-  for product in codex claude hermes; do
+  for product in codex claude; do
     case "$product" in
       codex)
         live_home="$codex_home"
@@ -1850,40 +1310,33 @@ run_sync_runtime_surfaces_retired_managed_links_probe() {
         skill_root="$live_home/plugins/browser/skills/canary-check"
         plugin_manifest="$live_home/plugins/browser/.claude-plugin/plugin.json"
         ;;
-      hermes)
-        live_home="$hermes_home"
-        skill_root="$live_home/external-skills/agent-runtime-kit/browser/canary-check"
-        plugin_manifest=""
-        ;;
     esac
     mkdir -p "$skill_root"
     ln -s "$previous_source/build/$product/plugins/browser/skills/canary-check/SKILL.md" \
       "$skill_root/SKILL.md"
-    if [ -n "$plugin_manifest" ]; then
-      mkdir -p "$(dirname "$plugin_manifest")"
-      ln -s "$previous_source/targets/$product/plugins/browser/$(dirname "${plugin_manifest##*/plugins/browser/}")/plugin.json" \
-        "$plugin_manifest"
-      mkdir -p "$live_home/plugins/cache"
-      printf 'preserve unrelated plugin state\n' >"$live_home/plugins/cache/user-state.txt"
-      local retired_mode="$live_home/plugins/conversation/skills/main-agent-mode"
-      mkdir -p "$retired_mode/references"
-      ln -s "$previous_source/build/$product/plugins/conversation/skills/main-agent-mode/SKILL.md" "$retired_mode/SKILL.md"
-      ln -s "$previous_source/build/$product/plugins/conversation/skills/main-agent-mode/references/MAIN_AGENT_MODE_PROTOCOL.md" "$retired_mode/references/MAIN_AGENT_MODE_PROTOCOL.md"
-      mixed_retired="$live_home/plugins/meta/skills/agent-docs/SKILL.md"
-      mixed_retained="$live_home/plugins/meta/skills/bootstrap/SKILL.md"
-      case "$product" in
-        codex) mixed_manifest="$live_home/plugins/meta/.codex-plugin/plugin.json" ;;
-        claude) mixed_manifest="$live_home/plugins/meta/.claude-plugin/plugin.json" ;;
-      esac
-      mkdir -p "$(dirname "$mixed_retired")" "$(dirname "$mixed_retained")" \
-        "$(dirname "$mixed_manifest")"
-      ln -s "$previous_source/build/$product/plugins/meta/skills/agent-docs/SKILL.md" \
-        "$mixed_retired"
-      ln -s "$previous_source/build/$product/plugins/meta/skills/bootstrap/SKILL.md" \
-        "$mixed_retained"
-      ln -s "$previous_source/targets/$product/plugins/meta/$(dirname "${mixed_manifest##*/plugins/meta/}")/plugin.json" \
-        "$mixed_manifest"
-    fi
+    mkdir -p "$(dirname "$plugin_manifest")"
+    ln -s "$previous_source/targets/$product/plugins/browser/$(dirname "${plugin_manifest##*/plugins/browser/}")/plugin.json" \
+      "$plugin_manifest"
+    mkdir -p "$live_home/plugins/cache"
+    printf 'preserve unrelated plugin state\n' >"$live_home/plugins/cache/user-state.txt"
+    local retired_mode="$live_home/plugins/conversation/skills/main-agent-mode"
+    mkdir -p "$retired_mode/references"
+    ln -s "$previous_source/build/$product/plugins/conversation/skills/main-agent-mode/SKILL.md" "$retired_mode/SKILL.md"
+    ln -s "$previous_source/build/$product/plugins/conversation/skills/main-agent-mode/references/MAIN_AGENT_MODE_PROTOCOL.md" "$retired_mode/references/MAIN_AGENT_MODE_PROTOCOL.md"
+    mixed_retired="$live_home/plugins/meta/skills/agent-docs/SKILL.md"
+    mixed_retained="$live_home/plugins/meta/skills/bootstrap/SKILL.md"
+    case "$product" in
+      codex) mixed_manifest="$live_home/plugins/meta/.codex-plugin/plugin.json" ;;
+      claude) mixed_manifest="$live_home/plugins/meta/.claude-plugin/plugin.json" ;;
+    esac
+    mkdir -p "$(dirname "$mixed_retired")" "$(dirname "$mixed_retained")" \
+      "$(dirname "$mixed_manifest")"
+    ln -s "$previous_source/build/$product/plugins/meta/skills/agent-docs/SKILL.md" \
+      "$mixed_retired"
+    ln -s "$previous_source/build/$product/plugins/meta/skills/bootstrap/SKILL.md" \
+      "$mixed_retained"
+    ln -s "$previous_source/targets/$product/plugins/meta/$(dirname "${mixed_manifest##*/plugins/meta/}")/plugin.json" \
+      "$mixed_manifest"
     out="$META_ARTIFACTS_DIR/sync-runtime-surfaces.retired-managed-$product-dry.txt"
     (
       # shellcheck disable=SC1091
@@ -1893,14 +1346,12 @@ run_sync_runtime_surfaces_retired_managed_links_probe() {
       cleanup_retired_managed_product_links "$product" "$live_home"
     ) >"$out" 2>&1
     test -L "$skill_root/SKILL.md"
-    if [ -n "$plugin_manifest" ]; then
-      test -L "$plugin_manifest"
-      test -L "$mixed_retired"
-      test -L "$retired_mode/SKILL.md"
-      test -L "$mixed_retained"
-      test -L "$mixed_manifest"
-      grep -q "would remove retired managed plugin link tree" "$out"
-    fi
+    test -L "$plugin_manifest"
+    test -L "$mixed_retired"
+    test -L "$retired_mode/SKILL.md"
+    test -L "$mixed_retained"
+    test -L "$mixed_manifest"
+    grep -q "would remove retired managed plugin link tree" "$out"
     grep -q "would remove retired managed skill link tree" "$out"
     (
       # shellcheck disable=SC1091
@@ -1910,27 +1361,18 @@ run_sync_runtime_surfaces_retired_managed_links_probe() {
       cleanup_retired_managed_product_links "$product" "$live_home"
     )
     test ! -e "$skill_root"
-    if [ "$product" != "hermes" ]; then
-      test ! -e "$live_home/plugins/browser"
-      test -f "$live_home/plugins/cache/user-state.txt"
-      test ! -e "$mixed_retired"
-      test ! -e "$retired_mode"
-      test -L "$mixed_retained"
-      test -L "$mixed_manifest"
-      test -d "$live_home/plugins/meta"
-    fi
+    test ! -e "$live_home/plugins/browser"
+    test -f "$live_home/plugins/cache/user-state.txt"
+    test ! -e "$mixed_retired"
+    test ! -e "$retired_mode"
+    test -L "$mixed_retained"
+    test -L "$mixed_manifest"
+    test -d "$live_home/plugins/meta"
   done
 
-  for product in codex claude hermes; do
+  for product in codex claude; do
     modified_home="$root/modified-$product-home"
-    case "$product" in
-      codex | claude)
-        modified_skill="$modified_home/plugins/evidence/skills/web-evidence"
-        ;;
-      hermes)
-        modified_skill="$modified_home/external-skills/agent-runtime-kit/evidence/web-evidence"
-        ;;
-    esac
+    modified_skill="$modified_home/plugins/evidence/skills/web-evidence"
     mkdir -p "$modified_skill"
     chmod 755 "$modified_skill"
     printf 'local modification\n' >"$modified_skill/SKILL.md"
@@ -2101,10 +1543,9 @@ assert sorted(os.listdir(root)) == ["browser", "sentinel.txt"]
 PY
 
   for fixture_case in \
-    missing malformed invalid-map invalid-schema \
     invalid-id-slash invalid-id-extra-dot invalid-id-space \
     canonical-missing canonical-malformed canonical-invalid-list \
-    canonical-invalid-schema canonical-mismatch; do
+    canonical-invalid-schema canonical-duplicate; do
     fixture_source="$root/manifest-$fixture_case-source"
     fixture_live="$root/manifest-$fixture_case-home"
     fixture_file="$fixture_live/plugins/evidence/skills/web-evidence/SKILL.md"
@@ -2113,32 +1554,20 @@ PY
       "$(dirname "$fixture_file")"
     cp "$REPO_ROOT/manifests/retired-skill-ids.json" \
       "$fixture_source/manifests/retired-skill-ids.json"
-    cp "$REPO_ROOT/manifests/retired-hermes-skill-copies.json" \
-      "$fixture_source/manifests/retired-hermes-skill-copies.json"
     printf 'active plugin marker\n' >"$fixture_source/targets/codex/plugins/evidence/plugin.json"
     printf 'preserve me\n' >"$fixture_file"
     case "$fixture_case" in
-      missing) rm -f "$fixture_source/manifests/retired-hermes-skill-copies.json" ;;
-      malformed) printf '{not json\n' >"$fixture_source/manifests/retired-hermes-skill-copies.json" ;;
-      invalid-map)
-        printf '%s\n' '{"schema":"agent-runtime-kit.retired-hermes-skill-copies.v1","skills":[]}' \
-          >"$fixture_source/manifests/retired-hermes-skill-copies.json"
-        ;;
-      invalid-schema)
-        printf '%s\n' '{"schema":"unsupported","skills":{"meta.agent-docs":"digest"}}' \
-          >"$fixture_source/manifests/retired-hermes-skill-copies.json"
-        ;;
       invalid-id-slash)
-        printf '%s\n' '{"schema":"agent-runtime-kit.retired-hermes-skill-copies.v1","skills":{"meta.bad/name":"digest"}}' \
-          >"$fixture_source/manifests/retired-hermes-skill-copies.json"
+        printf '%s\n' '{"schema":"agent-runtime-kit.retired-skill-ids.v1","skills":["meta.bad/name"]}' \
+          >"$fixture_source/manifests/retired-skill-ids.json"
         ;;
       invalid-id-extra-dot)
-        printf '%s\n' '{"schema":"agent-runtime-kit.retired-hermes-skill-copies.v1","skills":{"meta.bad.name":"digest"}}' \
-          >"$fixture_source/manifests/retired-hermes-skill-copies.json"
+        printf '%s\n' '{"schema":"agent-runtime-kit.retired-skill-ids.v1","skills":["meta.bad.name"]}' \
+          >"$fixture_source/manifests/retired-skill-ids.json"
         ;;
       invalid-id-space)
-        printf '%s\n' '{"schema":"agent-runtime-kit.retired-hermes-skill-copies.v1","skills":{"meta.bad name":"digest"}}' \
-          >"$fixture_source/manifests/retired-hermes-skill-copies.json"
+        printf '%s\n' '{"schema":"agent-runtime-kit.retired-skill-ids.v1","skills":["meta.bad name"]}' \
+          >"$fixture_source/manifests/retired-skill-ids.json"
         ;;
       canonical-missing)
         rm -f "$fixture_source/manifests/retired-skill-ids.json"
@@ -2154,8 +1583,8 @@ PY
         printf '%s\n' '{"schema":"unsupported","skills":["meta.agent-docs"]}' \
           >"$fixture_source/manifests/retired-skill-ids.json"
         ;;
-      canonical-mismatch)
-        printf '%s\n' '{"schema":"agent-runtime-kit.retired-skill-ids.v1","skills":["meta.agent-docs"]}' \
+      canonical-duplicate)
+        printf '%s\n' '{"schema":"agent-runtime-kit.retired-skill-ids.v1","skills":["meta.agent-docs","meta.agent-docs"]}' \
           >"$fixture_source/manifests/retired-skill-ids.json"
         ;;
     esac
@@ -2399,48 +1828,6 @@ run_sync_runtime_surfaces_prune_review_reporting_probe() {
     grep -q "prune-stale left stale candidate for review" "$out" &&
     grep -q "removed-recursive-skill" "$out" &&
     grep -q "prune=review-needed" "$out" &&
-    ! grep -q "prune=ok" "$out"
-}
-
-# Hermes runtime-kit skills now live under external-skills/agent-runtime-kit, so
-# any prune-skipped local skill path is either Hermes-native or historical
-# content. The sync must surface that with review-first wording instead of the
-# codex/claude "remove ... by hand" imperative.
-run_sync_runtime_surfaces_prune_review_hermes_wording_probe() {
-  local out="$META_ARTIFACTS_DIR/sync-runtime-surfaces.prune-review-hermes.txt"
-  local script="$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-
-  # shellcheck disable=SC1090,SC2034
-  (
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$script"
-    set +e
-    APPLY=1
-    PRODUCT=hermes
-    PRUNE_SKIPPED_TOTAL=0
-    account_prune_skipped hermes '{
-  "schema_version": "cli.agent-runtime.prune-stale.v1",
-  "ok": true,
-  "data": {
-    "skipped": 2,
-    "changes": 0,
-    "records": [
-      { "kind": "skipped-non-empty-directory", "rel_path": "skills/media/gif-search" },
-      { "kind": "skipped-regular-file", "rel_path": "skills/media/gif-search/SKILL.md" }
-    ]
-  }
-}'
-    echo "PRUNE_SKIPPED_TOTAL=$PRUNE_SKIPPED_TOTAL"
-    print_summary
-  ) >"$out" 2>&1
-
-  grep -q "PRUNE_SKIPPED_TOTAL=2" "$out" &&
-    grep -q "prune-stale left non-kit-managed path untouched (product=hermes)" "$out" &&
-    grep -q "gif-search" "$out" &&
-    grep -q "prune=review-needed" "$out" &&
-    grep -q "Hermes runtime-kit skills are expected under external-skills/agent-runtime-kit" "$out" &&
-    grep -q "must be reviewed before deletion" "$out" &&
-    grep -q "do not remove them blindly" "$out" &&
-    ! grep -q "Review the paths above and remove any retired managed skill directory by hand" "$out" &&
     ! grep -q "prune=ok" "$out"
 }
 
@@ -3571,12 +2958,10 @@ record_case "meta.runtime-sync.no-prune" "sync-runtime-surfaces no-prune flag re
 record_case "meta.runtime-sync.worktree-guard" "sync-runtime-surfaces apply refuses linked git worktrees and AGENT_HOME runtime-state source roots" run_sync_runtime_surfaces_worktree_guard_probe
 record_case "meta.runtime-sync.prune" "sync-runtime-surfaces prune fixture removes stale owned surfaces only" run_sync_runtime_surfaces_prune_fixture_probe
 record_case "meta.runtime-sync.prior-owned-root" "sync-runtime-surfaces forwards an explicitly authorized prior source root to prune-stale" run_sync_runtime_surfaces_prior_owned_root_probe
-record_case "meta.runtime-sync.hermes-legacy" "sync-runtime-surfaces quarantines owned Hermes legacy copies and blocks on modified copies" run_sync_runtime_surfaces_hermes_legacy_cleanup_probe
 record_case "meta.runtime-sync.retired-managed-links" "sync-runtime-surfaces removes repository-owned retired symlink trees and preserves modified trees" run_sync_runtime_surfaces_retired_managed_links_probe
 record_case "meta.runtime-sync.registry-preflight" "sync-runtime-surfaces validates provider registry data before any apply mutation" run_sync_runtime_surfaces_registry_preflight_probe
 record_case "meta.runtime-sync.recursive-stale" "prune-stale skips retired recursive-file managed skill directory (upstream gap characterization)" run_sync_runtime_surfaces_prune_recursive_stale_probe
 record_case "meta.runtime-sync.review-report" "sync-runtime-surfaces reports prune=review-needed when prune-stale leaves stale candidates" run_sync_runtime_surfaces_prune_review_reporting_probe
-record_case "meta.runtime-sync.hermes-wording" "sync-runtime-surfaces uses neutral non-destructive wording for hermes prune-skipped paths" run_sync_runtime_surfaces_prune_review_hermes_wording_probe
 record_case "meta.runtime-sync.claude-hooks" "sync-runtime-surfaces merges Claude settings hooks without dropping custom hooks" run_sync_runtime_surfaces_claude_settings_hooks_probe
 record_case "meta.runtime-sync.claude-agents-md" "sync-runtime-surfaces owns the Claude agents-md instructionFiles setting and verifies it" run_sync_runtime_surfaces_claude_agents_md_setting_probe
 record_case "meta.runtime-sync.claude-registry" "sync-runtime-surfaces materializes and installs Claude plugins for skill visibility" run_sync_runtime_surfaces_claude_plugin_registry_probe

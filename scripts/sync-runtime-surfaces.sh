@@ -57,10 +57,10 @@ CLAUDE_AGENTS_MD_INSTRUCTION_FILES="claude-md-and-agents-md"
 
 print_help() {
   cat <<EOF
-Usage: $PROG_NAME [--apply] [--agent-hook-remove] [--product codex|claude|hermes|both] [--source-root PATH] [--owned-source-root PATH] [--no-pull] [--no-prune] [--no-verify] [--check-home-policy]
+Usage: $PROG_NAME [--apply] [--agent-hook-remove] [--product codex|claude|both] [--source-root PATH] [--owned-source-root PATH] [--no-pull] [--no-prune] [--no-verify] [--check-home-policy]
 
-Refresh sympoies/agent-runtime-kit managed runtime surfaces into local Codex,
-Claude, and Hermes runtime homes. This is the daily runtime surface refresh
+Refresh sympoies/agent-runtime-kit managed runtime surfaces into local Codex and
+Claude runtime homes. This is the daily runtime surface refresh
 entrypoint after source changes land. For first-time host setup, run
 scripts/setup.sh first.
 
@@ -76,8 +76,8 @@ Options:
       of refreshing runtime surfaces. When a runtime-kit migration snapshot is
       present and provider state has not drifted, restore the exact legacy
       provider bytes captured before cutover.
-  --product codex|claude|hermes|both
-      Limit the refresh to one product. Default: both (Codex + Claude + Hermes).
+  --product codex|claude|both
+      Limit the refresh to one product. Default: both (Codex + Claude).
   --source-root PATH
       Use a specific agent-runtime-kit checkout. Defaults to this script's
       repository root. For --apply, this must be a durable primary checkout;
@@ -236,9 +236,9 @@ parse_args() {
   done
 
   case "$PRODUCT" in
-    codex | claude | hermes | both) ;;
+    codex | claude | both) ;;
     *)
-      err "invalid --product value: $PRODUCT (expected codex|claude|hermes|both)"
+      err "invalid --product value: $PRODUCT (expected codex|claude|both)"
       exit 2
       ;;
   esac
@@ -393,11 +393,9 @@ selected_products() {
   case "$PRODUCT" in
     codex) printf '%s\n' codex ;;
     claude) printf '%s\n' claude ;;
-    hermes) printf '%s\n' hermes ;;
     both)
       printf '%s\n' codex
       printf '%s\n' claude
-      printf '%s\n' hermes
       ;;
   esac
 }
@@ -406,15 +404,14 @@ product_label() {
   case "$PRODUCT" in
     codex) printf '%s\n' codex ;;
     claude) printf '%s\n' claude ;;
-    hermes) printf '%s\n' hermes ;;
-    both) printf '%s\n' codex+claude+hermes ;;
+    both) printf '%s\n' codex+claude ;;
   esac
 }
 
 selected_includes_codex() {
   case "$PRODUCT" in
     codex | both) return 0 ;;
-    claude | hermes) return 1 ;;
+    claude) return 1 ;;
   esac
 }
 
@@ -422,7 +419,6 @@ product_live_home() {
   case "$1" in
     claude) printf '%s\n' "$HOME/.claude" ;;
     codex) printf '%s\n' "${CODEX_HOME:-$HOME/.codex}" ;;
-    hermes) printf '%s\n' "${HERMES_HOME:-$HOME/.hermes}" ;;
     *)
       err "unknown product: $1"
       exit 2
@@ -435,7 +431,6 @@ product_state_home() {
   case "$1" in
     claude) printf '%s\n' "${CLAUDE_KIT_STATE_HOME:-$state_root/claude}" ;;
     codex) printf '%s\n' "${CODEX_AGENT_STATE_HOME:-$state_root/codex}" ;;
-    hermes) printf '%s\n' "${HERMES_HOME:-$HOME/.hermes}" ;;
     *)
       err "unknown product: $1"
       exit 2
@@ -443,13 +438,9 @@ product_state_home() {
   esac
 }
 
-agent_home_raw_source() {
-  printf '%s\n' "$SOURCE_ROOT/AGENT_HOME.md"
-}
-
 agent_home_source() {
   case "$1" in
-    claude | codex | hermes) printf '%s\n' "$SOURCE_ROOT/build/$1/AGENT_HOME.md" ;;
+    claude | codex) printf '%s\n' "$SOURCE_ROOT/build/$1/AGENT_HOME.md" ;;
     neutral) printf '%s\n' "$SOURCE_ROOT/build/neutral/AGENT_HOME.md" ;;
     *)
       err "unknown product: $1"
@@ -462,7 +453,6 @@ product_home_prompt_path() {
   case "$1" in
     claude) printf '%s\n' "$HOME/.claude/CLAUDE.md" ;;
     codex) printf '%s\n' "${CODEX_HOME:-$HOME/.codex}/AGENTS.md" ;;
-    hermes) printf '%s\n' "${HERMES_HOME:-$HOME/.hermes}/skills/development-policy/SKILL.md" ;;
     *)
       err "unknown product: $1"
       exit 2
@@ -556,20 +546,6 @@ PY
   fi
 
   return 1
-}
-
-is_managed_rendered_home_prompt_target() {
-  local product="$1"
-  local existing="$2"
-  local suffix="/build/$product/AGENT_HOME.md"
-  local candidate_root
-
-  case "$existing" in
-    *"$suffix") candidate_root="${existing%"$suffix"}" ;;
-    *) return 1 ;;
-  esac
-  [ -f "$existing" ] || return 1
-  is_managed_runtime_kit_checkout_root "$candidate_root"
 }
 
 resolve_symlink_target() {
@@ -666,7 +642,7 @@ render_home_prompt_product() {
 
 # Claude and Codex read their home policy through a link into an owner-managed
 # copy under the product state home, so cleaning disposable `build/` output
-# cannot orphan an installed link. Hermes keeps linking the rendered output.
+# cannot orphan an installed link.
 home_policy_store_dir() {
   case "$1" in
     claude | codex) printf '%s\n' "$(product_state_home "$1")/home-policy" ;;
@@ -680,15 +656,12 @@ ensure_home_prompt() {
   local target_dir
   local rendered
   local expected
-  local old_expected
   local store_dir
-  local owner_managed=0
   local existing
 
   target="$(product_home_prompt_path "$product")"
   target_dir="$(dirname "$target")"
   rendered="$(canonical_path "$(agent_home_source "$product")")"
-  old_expected="$(canonical_path "$(agent_home_raw_source)")"
 
   if [ "$APPLY" = "1" ] && [ ! -f "$rendered" ]; then
     err "missing home policy source: $rendered"
@@ -698,15 +671,11 @@ ensure_home_prompt() {
   run_cmd runtime_python "$SCRIPT_DIR/lib/home-policy.py" materialize \
     --source "$rendered" --source-root "$SOURCE_ROOT"
 
-  if store_dir="$(home_policy_store_dir "$product")"; then
-    owner_managed=1
-    run_cmd runtime_python "$SCRIPT_DIR/lib/home-policy.py" publish \
-      --product "$product" --source "$rendered" --store-dir "$store_dir" \
-      --source-root "$SOURCE_ROOT"
-    expected="$(canonical_path "$store_dir/AGENT_HOME.md")"
-  else
-    expected="$rendered"
-  fi
+  store_dir="$(home_policy_store_dir "$product")"
+  run_cmd runtime_python "$SCRIPT_DIR/lib/home-policy.py" publish \
+    --product "$product" --source "$rendered" --store-dir "$store_dir" \
+    --source-root "$SOURCE_ROOT"
+  expected="$(canonical_path "$store_dir/AGENT_HOME.md")"
 
   if [ -L "$target" ]; then
     existing="$(resolve_symlink_target "$target")"
@@ -719,17 +688,6 @@ ensure_home_prompt() {
     fi
     # Owner-managed products accept only their own target or an absent link;
     # a link into build output is never re-adopted here.
-    if [ "$owner_managed" = "0" ] &&
-      { [ "$existing" = "$old_expected" ] ||
-        is_managed_rendered_home_prompt_target "$product" "$existing"; }; then
-      log "rewiring managed home prompt product=$product target=$target"
-      run_cmd rm "$target"
-      run_cmd ln -s "$expected" "$target"
-      if [ "$APPLY" = "1" ]; then
-        HOME_PROMPT_STATUS="wired"
-      fi
-      return 0
-    fi
     if [ "$APPLY" = "0" ]; then
       warn "$target is a symlink to $existing; apply would require $expected"
       return 0
@@ -763,14 +721,9 @@ check_home_policy() {
   local -a entries=()
 
   for product in $(selected_products); do
-    if store_dir="$(home_policy_store_dir "$product")"; then
-      entries+=(--entry "$product" "$(product_home_prompt_path "$product")" "$store_dir")
-    fi
+    store_dir="$(home_policy_store_dir "$product")"
+    entries+=(--entry "$product" "$(product_home_prompt_path "$product")" "$store_dir")
   done
-  if [ "${#entries[@]}" -eq 0 ]; then
-    err "--check-home-policy covers codex and claude; nothing selected by --product $PRODUCT"
-    return 2
-  fi
   runtime_python "$SCRIPT_DIR/lib/home-policy.py" check --source-root "$SOURCE_ROOT" "${entries[@]+"${entries[@]}"}"
 }
 
@@ -780,16 +733,6 @@ verify_home_policy() {
   local report
   local status
 
-  if [ "$PRODUCT" = "hermes" ]; then
-    if [ ! -d "$SOURCE_ROOT/core/policies" ]; then
-      if [ "$APPLY" = "1" ]; then
-        err "installed source lacks core/policies/"
-        return 1
-      fi
-      warn "installed source lacks core/policies/"
-    fi
-    return 0
-  fi
   set +e
   report="$(check_home_policy)"
   status=$?
@@ -842,8 +785,7 @@ install_product() {
 # True when `path` is the rendered Codex agents tree of a runtime-kit checkout
 # this sync is allowed to own: the active source root, a source root the
 # operator explicitly authorized with --owned-source-root, or a checkout the
-# shared managed-checkout validator accepts. Mirrors
-# `is_managed_rendered_home_prompt_target` for the agents surface.
+# shared managed-checkout validator accepts.
 is_managed_rendered_agents_root() {
   local existing="$1"
   local suffix="/build/codex/agents"
@@ -962,10 +904,6 @@ sync_agent_hook_handlers() {
 
   case "$product" in
     codex | claude) ;;
-    hermes)
-      log "hermes: no runtime-kit agent-hook handlers to materialize"
-      return 0
-      ;;
     *)
       err "unknown product for agent-hook handler materialization: $product"
       return 2
@@ -1409,7 +1347,7 @@ def validate_existing_config(data):
     if not isinstance(policy, dict) or set(policy) != {"path", "digest"}:
         raise SystemExit("strict agent-hook config requires exact [policy] keys")
     providers = parsed.get("providers", {})
-    if not isinstance(providers, dict) or set(providers) - {"codex", "claude", "hermes"}:
+    if not isinstance(providers, dict) or set(providers) - {"codex", "claude"}:
         raise SystemExit("strict agent-hook config contains unsupported providers")
     for provider in providers.values():
         if (
@@ -1573,16 +1511,6 @@ sync_agent_hook_setup() {
   fi
 
   log "syncing agent-hook setup product=$product action=${action:---add}"
-  if [ "$product" = "hermes" ]; then
-    run_cmd "$AGENT_HOOK_EXECUTABLE" setup \
-      --config "$AGENT_HOOK_CONFIG" \
-      --state-dir "$AGENT_HOOK_STATE_DIR" \
-      --product "$product" \
-      ${action:+"$action"} \
-      --dry-run \
-      --format json
-    return 0
-  fi
 
   if [ "$APPLY" = "0" ]; then
     run_cmd "$AGENT_HOOK_EXECUTABLE" setup \
@@ -1665,7 +1593,6 @@ agent_hook_provider_path() {
   case "$1" in
     codex) printf '%s\n' "${CODEX_HOME:-$HOME/.codex}/config.toml" ;;
     claude) printf '%s\n' "$HOME/.claude/settings.json" ;;
-    hermes) return 1 ;;
     *)
       err "unknown product: $1"
       return 2
@@ -1941,7 +1868,7 @@ prepare_agent_hook_cutover() {
   local product="$1"
   local status
 
-  if [ "$APPLY" = "0" ] || [ "$product" = "hermes" ]; then
+  if [ "$APPLY" = "0" ]; then
     sync_agent_hook_setup "$product"
     return $?
   fi
@@ -1962,14 +1889,14 @@ prepare_agent_hook_cutover() {
 
 complete_agent_hook_cutover() {
   local product="$1"
-  if [ "$APPLY" = "1" ] && [ "$product" != "hermes" ]; then
+  if [ "$APPLY" = "1" ]; then
     agent_hook_cutover_state "$product" complete
   fi
 }
 
 rollback_agent_hook_cutover() {
   local product="$1"
-  if [ "$APPLY" = "1" ] && [ "$product" != "hermes" ]; then
+  if [ "$APPLY" = "1" ]; then
     agent_hook_cutover_state "$product" rollback
   fi
 }
@@ -1978,7 +1905,7 @@ remove_agent_hook_cutover() {
   local product="$1"
   local status
 
-  if [ "$APPLY" = "0" ] || [ "$product" = "hermes" ]; then
+  if [ "$APPLY" = "0" ]; then
     sync_agent_hook_setup "$product" --remove
     return $?
   fi
@@ -3035,9 +2962,6 @@ sync_product_activation() {
         run_cmd env "CODEX_HOME=$live_home" "$notice_cli" config set "$CODEX_NOTICE_KEY" true --persist
       fi
       ;;
-    hermes)
-      log "hermes: no plugin registry to sync; runtime-kit skills are linked under ~/.hermes/external-skills/agent-runtime-kit/"
-      ;;
     *)
       err "unknown product: $product"
       exit 2
@@ -3057,7 +2981,6 @@ preflight_selected_product_activation() {
     case "$product" in
       claude) preflight_claude_plugin_registry "$live_home" ;;
       codex) preflight_codex_plugin_registry "$live_home" "$state_home" ;;
-      hermes) : ;;
       *)
         err "unknown product: $product"
         return 2
@@ -3086,36 +3009,24 @@ account_prune_skipped() {
   if [ "$skipped" -gt 0 ]; then
     PRUNE_SKIPPED_TOTAL=$((PRUNE_SKIPPED_TOTAL + skipped))
     local phrase="left stale candidate for review"
-    if [ "$product" = "hermes" ]; then
-      phrase="left non-kit-managed path untouched"
-    fi
     printf '%s\n' "$json" |
       sed -n 's/.*"rel_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/  ? prune-stale '"$phrase"' (product='"$product"'): \1/p'
   fi
 }
 
 retired_managed_skill_ids() {
-  runtime_python - \
-    "$SOURCE_ROOT/manifests/retired-skill-ids.json" \
-    "$SOURCE_ROOT/manifests/retired-hermes-skill-copies.json" <<'PY'
+  runtime_python - "$SOURCE_ROOT/manifests/retired-skill-ids.json" <<'PY'
 import json
 import re
 import sys
 
 with open(sys.argv[1], encoding="utf-8") as handle:
     data = json.load(handle)
-with open(sys.argv[2], encoding="utf-8") as handle:
-    hermes = json.load(handle)
 if data.get("schema") != "agent-runtime-kit.retired-skill-ids.v1":
     raise SystemExit("retired managed skill manifest has unsupported schema")
 skills = data.get("skills")
 if not isinstance(skills, list) or not skills or len(skills) != len(set(skills)):
     raise SystemExit("retired managed skill manifest has invalid skills list")
-if hermes.get("schema") != "agent-runtime-kit.retired-hermes-skill-copies.v1":
-    raise SystemExit("retired Hermes copy manifest has unsupported schema")
-digests = hermes.get("skills")
-if not isinstance(digests, dict) or skills[:len(digests)] != list(digests):
-    raise SystemExit("retired Hermes copy manifest IDs differ from canonical retired skill IDs")
 for skill_id in skills:
     if re.fullmatch(
         r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?",
@@ -3622,7 +3533,6 @@ cleanup_retired_managed_product_links() {
 
   case "$product" in
     codex | claude) managed_root="$live_home/plugins" ;;
-    hermes) managed_root="$live_home/external-skills/agent-runtime-kit" ;;
     *)
       err "unknown product for retired managed link cleanup: $product"
       return 2
@@ -3639,10 +3549,7 @@ cleanup_retired_managed_product_links() {
     [ -n "$skill_id" ] || continue
     domain="${skill_id%%.*}"
     skill="${skill_id#*.}"
-    case "$product" in
-      codex | claude) skill_dir="$managed_root/$domain/skills/$skill" ;;
-      hermes) skill_dir="$managed_root/$domain/$skill" ;;
-    esac
+    skill_dir="$managed_root/$domain/skills/$skill"
     [ -d "$skill_dir" ] || continue
     if [ "$APPLY" = "0" ]; then
       if retired_skill_link_tree_is_owned "$product" "$domain" "$skill" "$skill_dir"; then
@@ -3664,42 +3571,33 @@ cleanup_retired_managed_product_links() {
 $retired_ids
 EOF_RETIRED_MANAGED_SKILLS
 
-  if [ "$product" = "codex" ] || [ "$product" = "claude" ]; then
-    retired_domains="$(printf '%s\n' "$retired_ids" | sed 's/\..*//' | sort -u)"
-    while IFS= read -r domain; do
-      [ -n "$domain" ] || continue
-      domain_dir="$managed_root/$domain"
-      [ -d "$domain_dir" ] || continue
-      if find "$SOURCE_ROOT/targets/$product/plugins/$domain" -type f -print -quit 2>/dev/null | grep -q .; then
-        continue
-      fi
-      if [ "$APPLY" = "0" ]; then
-        if retired_plugin_link_tree_is_owned "$product" "$domain" "$domain_dir"; then
-          log "would remove retired managed plugin link tree product=$product path=$domain_dir"
-          removed_plugins=$((removed_plugins + 1))
-        elif find "$domain_dir" -mindepth 1 -print -quit | grep -q .; then
-          log "review-needed retired managed plugin link tree product=$product path=$domain_dir"
-          review_needed=$((review_needed + 1))
-        fi
-      elif quarantine_validate_and_remove_retired_tree \
-        "$domain_dir" "$live_home" plugin "$product" "$domain"; then
-        log "removed retired managed plugin link tree product=$product path=$domain_dir"
+  retired_domains="$(printf '%s\n' "$retired_ids" | sed 's/\..*//' | sort -u)"
+  while IFS= read -r domain; do
+    [ -n "$domain" ] || continue
+    domain_dir="$managed_root/$domain"
+    [ -d "$domain_dir" ] || continue
+    if find "$SOURCE_ROOT/targets/$product/plugins/$domain" -type f -print -quit 2>/dev/null | grep -q .; then
+      continue
+    fi
+    if [ "$APPLY" = "0" ]; then
+      if retired_plugin_link_tree_is_owned "$product" "$domain" "$domain_dir"; then
+        log "would remove retired managed plugin link tree product=$product path=$domain_dir"
         removed_plugins=$((removed_plugins + 1))
       elif find "$domain_dir" -mindepth 1 -print -quit | grep -q .; then
         log "review-needed retired managed plugin link tree product=$product path=$domain_dir"
         review_needed=$((review_needed + 1))
       fi
-    done <<EOF_RETIRED_PLUGIN_DOMAINS
+    elif quarantine_validate_and_remove_retired_tree \
+      "$domain_dir" "$live_home" plugin "$product" "$domain"; then
+      log "removed retired managed plugin link tree product=$product path=$domain_dir"
+      removed_plugins=$((removed_plugins + 1))
+    elif find "$domain_dir" -mindepth 1 -print -quit | grep -q .; then
+      log "review-needed retired managed plugin link tree product=$product path=$domain_dir"
+      review_needed=$((review_needed + 1))
+    fi
+  done <<EOF_RETIRED_PLUGIN_DOMAINS
 $retired_domains
 EOF_RETIRED_PLUGIN_DOMAINS
-  else
-    for domain_dir in "$managed_root"/*; do
-      [ -d "$domain_dir" ] || continue
-      if ! find "$domain_dir" -mindepth 1 -print -quit | grep -q .; then
-        run_cmd rmdir "$domain_dir"
-      fi
-    done
-  fi
 
   log "retired managed link cleanup product=$product skills=$removed_skills plugins=$removed_plugins review_needed=$review_needed"
   if [ "$review_needed" -gt 0 ] && [ "$APPLY" = "1" ]; then
@@ -3782,792 +3680,6 @@ print(f"legacy Codex flat skill cleanup {status}: symlinks={removed_symlinks}")
 PY
 }
 
-cleanup_hermes_legacy_runtime_kit_skill_root() {
-  local live_home="$1"
-  local anchor_home="${2:-$live_home}"
-  local profile_name="${3:-}"
-  local classify_only="${4:-0}"
-  local legacy_root="$live_home/skills"
-
-  if [ -L "$legacy_root" ]; then
-    log "review-needed symlinked Hermes skill root live_home=$live_home"
-    return 3
-  fi
-  if [ ! -d "$legacy_root" ]; then
-    return 0
-  fi
-
-  log "cleaning retired Hermes local runtime-kit skill links live_home=$live_home"
-  print_cmd "${RUNTIME_PYTHON:-python3}" - "$SOURCE_ROOT" "$anchor_home" "$profile_name" "$APPLY" "$classify_only"
-  runtime_python - "$SOURCE_ROOT" "$anchor_home" "$profile_name" "$APPLY" "$classify_only" <<'PY'
-import ctypes
-import errno
-import os
-import hashlib
-import json
-import pathlib
-import re
-import stat
-import sys
-
-source_root = pathlib.Path(sys.argv[1]).resolve()
-anchor_home = pathlib.Path(sys.argv[2])
-# macOS exposes the fixed system alias /var -> /private/var. The descriptor
-# walk below intentionally rejects symlink ancestors, so translate only this
-# audited platform alias before opening components with O_NOFOLLOW. Arbitrary
-# symlinked homes remain rejected, and the canonical chain is still inode-pinned.
-if (
-    sys.platform == "darwin"
-    and anchor_home.is_absolute()
-    and anchor_home.parts[:2] == ("/", "var")
-):
-    canonical_var = pathlib.Path("/var").resolve(strict=True)
-    if canonical_var == pathlib.Path("/private/var"):
-        anchor_home = canonical_var.joinpath(*anchor_home.parts[2:])
-profile_name = sys.argv[3]
-apply = sys.argv[4] == "1"
-classify_only = sys.argv[5] == "1"
-if classify_only:
-    apply = False
-live_home = anchor_home / "profiles" / profile_name if profile_name else anchor_home
-legacy_root = live_home / "skills"
-build_plugins = (source_root / "build" / "hermes" / "plugins").resolve()
-retired_manifest_path = source_root / "manifests" / "retired-hermes-skill-copies.json"
-retired_ids_path = source_root / "manifests" / "retired-skill-ids.json"
-try:
-    retired_manifest = json.loads(retired_manifest_path.read_text(encoding="utf-8"))
-    retired_ids_manifest = json.loads(retired_ids_path.read_text(encoding="utf-8"))
-except (OSError, json.JSONDecodeError) as exc:
-    raise SystemExit(f"cannot read retired Hermes copy manifest: {exc}")
-if retired_manifest.get("schema") != "agent-runtime-kit.retired-hermes-skill-copies.v1":
-    raise SystemExit("retired Hermes copy manifest has unsupported schema")
-if retired_ids_manifest.get("schema") != "agent-runtime-kit.retired-skill-ids.v1":
-    raise SystemExit("retired skill ID manifest has unsupported schema")
-retired_ids = retired_ids_manifest.get("skills")
-if not isinstance(retired_ids, list) or not retired_ids or len(retired_ids) != len(set(retired_ids)):
-    raise SystemExit("retired skill ID manifest has invalid skills list")
-retired_copy_digests = retired_manifest.get("skills")
-if not isinstance(retired_copy_digests, dict):
-    raise SystemExit("retired Hermes copy manifest has invalid skills map")
-if retired_ids[:len(retired_copy_digests)] != list(retired_copy_digests):
-    raise SystemExit("retired Hermes copy manifest IDs differ from canonical retired skill IDs")
-removed_symlinks = 0
-removed_copies = 0
-review_needed = 0
-copy_removal_roots = []
-review_needed_roots = []
-inject_after_classification = os.environ.get(
-    "AGENT_RUNTIME_KIT_TEST_HERMES_COPY_INJECT_AFTER_CLASSIFICATION", ""
-)
-inject_after_validation = os.environ.get(
-    "AGENT_RUNTIME_KIT_TEST_HERMES_COPY_INJECT_AFTER_VALIDATION", ""
-)
-inject_swap_root_to = os.environ.get(
-    "AGENT_RUNTIME_KIT_TEST_HERMES_COPY_SWAP_ROOT_TO", ""
-)
-inject_symlink_swap_root_to = os.environ.get(
-    "AGENT_RUNTIME_KIT_TEST_HERMES_SYMLINK_SWAP_ROOT_TO", ""
-)
-
-if not legacy_root.exists():
-    sys.exit(0)
-
-
-if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
-    print("review-needed Hermes cleanup requires descriptor no-follow support")
-    raise SystemExit(3)
-
-open_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-
-
-def open_absolute_dir_nofollow(path):
-    if not path.is_absolute():
-        raise ValueError("Hermes home must be absolute")
-    descriptor = os.open("/", open_flags)
-    try:
-        for component in path.parts[1:]:
-            if component in ("", ".", ".."):
-                raise ValueError("Hermes home contains an unsafe path component")
-            child = os.open(component, open_flags, dir_fd=descriptor)
-            os.close(descriptor)
-            descriptor = child
-        return descriptor
-    except Exception:
-        os.close(descriptor)
-        raise
-
-
-def open_child_dir(parent_fd, name):
-    metadata = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-    if not stat.S_ISDIR(metadata.st_mode):
-        raise ValueError(f"Hermes cleanup component is not a directory: {name}")
-    descriptor = os.open(name, open_flags, dir_fd=parent_fd)
-    opened = os.fstat(descriptor)
-    if opened.st_dev != metadata.st_dev or opened.st_ino != metadata.st_ino:
-        os.close(descriptor)
-        raise ValueError(f"Hermes cleanup component changed while opening: {name}")
-    return descriptor, (metadata.st_dev, metadata.st_ino)
-
-
-root_descriptors = []
-anchor_chain = []
-try:
-    anchor_home_fd = open_absolute_dir_nofollow(anchor_home)
-    root_descriptors.append(anchor_home_fd)
-    runtime_home_fd = anchor_home_fd
-    if profile_name:
-        profiles_fd, profiles_identity = open_child_dir(anchor_home_fd, "profiles")
-        root_descriptors.append(profiles_fd)
-        anchor_chain.append((anchor_home_fd, "profiles", *profiles_identity))
-        profile_fd, profile_identity = open_child_dir(profiles_fd, profile_name)
-        root_descriptors.append(profile_fd)
-        anchor_chain.append((profiles_fd, profile_name, *profile_identity))
-        runtime_home_fd = profile_fd
-    skills_fd, skills_identity = open_child_dir(runtime_home_fd, "skills")
-    root_descriptors.append(skills_fd)
-    anchor_chain.append((runtime_home_fd, "skills", *skills_identity))
-    home_fd = runtime_home_fd
-except (OSError, ValueError) as exc:
-    print(f"review-needed Hermes cleanup root changed: {exc}")
-    raise SystemExit(3)
-
-
-def anchor_chain_matches():
-    try:
-        for parent_fd, name, device, inode in anchor_chain:
-            metadata = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-            if (
-                not stat.S_ISDIR(metadata.st_mode)
-                or metadata.st_dev != device
-                or metadata.st_ino != inode
-            ):
-                return False
-    except OSError:
-        return False
-    return True
-
-
-def tree_digest(root):
-    entries = []
-    for path in root.rglob("*"):
-        if path.is_symlink():
-            return None
-        if path.is_dir():
-            entry_type = "d"
-            content = None
-        elif path.is_file():
-            entry_type = "f"
-            content = path.read_bytes()
-        else:
-            return None
-        entries.append(
-            (
-                path.relative_to(root).as_posix(),
-                entry_type,
-                "0755"
-                if entry_type == "d" or path.stat().st_mode & 0o111
-                else "0644",
-                content,
-            )
-        )
-    digest = hashlib.sha256()
-    for relative, entry_type, mode, content in sorted(entries):
-        digest.update(relative.encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(entry_type.encode("ascii"))
-        digest.update(b"\0")
-        digest.update(mode.encode("ascii"))
-        digest.update(b"\0")
-        if content is not None:
-            digest.update(str(len(content)).encode("ascii"))
-            digest.update(b"\0")
-            digest.update(content)
-    return digest.hexdigest()
-
-
-def rename_noreplace(source_descriptor, source, destination_descriptor, destination):
-    libc = ctypes.CDLL(None, use_errno=True)
-    source_raw = os.fsencode(source)
-    destination_raw = os.fsencode(destination)
-    if hasattr(libc, "renameat2"):
-        result = libc.renameat2(
-            source_descriptor,
-            ctypes.c_char_p(source_raw),
-            destination_descriptor,
-            ctypes.c_char_p(destination_raw),
-            1,
-        )
-    elif hasattr(libc, "renameatx_np"):
-        result = libc.renameatx_np(
-            source_descriptor,
-            ctypes.c_char_p(source_raw),
-            destination_descriptor,
-            ctypes.c_char_p(destination_raw),
-            4,
-        )
-    else:
-        raise OSError("atomic no-replace rename is unavailable")
-    if result == 0:
-        return
-    error = ctypes.get_errno()
-    if error == errno.EEXIST:
-        raise FileExistsError(destination)
-    raise OSError(error, os.strerror(error), destination)
-
-
-def descriptor_tree_digest(root_fd):
-    entries = []
-
-    def visit(descriptor, relative=()):
-        for name in sorted(os.listdir(descriptor)):
-            metadata = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
-            child_relative = relative + (name,)
-            if stat.S_ISDIR(metadata.st_mode):
-                entries.append(("/".join(child_relative), "d", "0755", None))
-                child = os.open(
-                    name,
-                    os.O_RDONLY
-                    | getattr(os, "O_DIRECTORY", 0)
-                    | getattr(os, "O_NOFOLLOW", 0),
-                    dir_fd=descriptor,
-                )
-                try:
-                    opened = os.fstat(child)
-                    if opened.st_dev != metadata.st_dev or opened.st_ino != metadata.st_ino:
-                        raise ValueError("copy directory identity changed during validation")
-                    visit(child, child_relative)
-                finally:
-                    os.close(child)
-            elif stat.S_ISREG(metadata.st_mode):
-                child = os.open(
-                    name,
-                    os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
-                    dir_fd=descriptor,
-                )
-                try:
-                    opened = os.fstat(child)
-                    if opened.st_dev != metadata.st_dev or opened.st_ino != metadata.st_ino:
-                        raise ValueError("copy file identity changed during validation")
-                    chunks = []
-                    while True:
-                        chunk = os.read(child, 1024 * 1024)
-                        if not chunk:
-                            break
-                        chunks.append(chunk)
-                    final = os.fstat(child)
-                    if final.st_dev != metadata.st_dev or final.st_ino != metadata.st_ino:
-                        raise ValueError("copy file identity changed during validation")
-                finally:
-                    os.close(child)
-                entries.append(
-                    (
-                        "/".join(child_relative),
-                        "f",
-                        "0755" if metadata.st_mode & 0o111 else "0644",
-                        b"".join(chunks),
-                    )
-                )
-            else:
-                raise ValueError("copy contains a symlink or special entry")
-
-    visit(root_fd)
-    digest = hashlib.sha256()
-    for relative, entry_type, mode, content in sorted(entries):
-        digest.update(relative.encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(entry_type.encode("ascii"))
-        digest.update(b"\0")
-        digest.update(mode.encode("ascii"))
-        digest.update(b"\0")
-        if content is not None:
-            digest.update(str(len(content)).encode("ascii"))
-            digest.update(b"\0")
-            digest.update(content)
-    return digest.hexdigest()
-
-
-def write_all(descriptor, content):
-    offset = 0
-    while offset < len(content):
-        written = os.write(descriptor, content[offset:])
-        if written <= 0:
-            raise OSError("short write while creating quarantine ownership marker")
-        offset += written
-
-
-def open_owned_quarantine(home_fd):
-    root_name = ".agent-runtime-kit-quarantine"
-    marker_name = ".agent-runtime-kit-owner"
-    marker_content = b"agent-runtime-kit hermes retired skills v1\n"
-    created = False
-    try:
-        os.mkdir(root_name, mode=0o700, dir_fd=home_fd)
-        created = True
-    except FileExistsError:
-        pass
-    root_fd = os.open(
-        root_name,
-        os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
-        dir_fd=home_fd,
-    )
-    try:
-        if created:
-            marker_fd = os.open(
-                marker_name,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-                mode=0o600,
-                dir_fd=root_fd,
-            )
-            try:
-                write_all(marker_fd, marker_content)
-                os.fsync(marker_fd)
-            finally:
-                os.close(marker_fd)
-        else:
-            marker_fd = os.open(
-                marker_name,
-                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
-                dir_fd=root_fd,
-            )
-            try:
-                metadata = os.fstat(marker_fd)
-                if not stat.S_ISREG(metadata.st_mode):
-                    raise ValueError("quarantine ownership marker is not a regular file")
-                chunks = []
-                while True:
-                    chunk = os.read(marker_fd, 4096)
-                    if not chunk:
-                        break
-                    chunks.append(chunk)
-            finally:
-                os.close(marker_fd)
-            if b"".join(chunks) != marker_content:
-                raise ValueError("quarantine ownership marker does not match")
-        child_name = "hermes-retired-skills"
-        try:
-            os.mkdir(child_name, mode=0o700, dir_fd=root_fd)
-        except FileExistsError:
-            pass
-        child_fd = os.open(
-            child_name,
-            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
-            dir_fd=root_fd,
-        )
-        return root_fd, child_fd
-    except BaseException:
-        os.close(root_fd)
-        raise
-
-
-def open_or_create_directory(parent_fd, name):
-    try:
-        os.mkdir(name, mode=0o700, dir_fd=parent_fd)
-    except FileExistsError:
-        pass
-    return os.open(
-        name,
-        os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
-        dir_fd=parent_fd,
-    )
-
-
-def unlink_classified_symlink(relative_parts, expected_device, expected_inode, expected_target):
-    descriptors = []
-    parent_fd = os.dup(skills_fd)
-    descriptors.append(parent_fd)
-    try:
-        for component in relative_parts[:-1]:
-            child_fd, _ = open_child_dir(parent_fd, component)
-            descriptors.append(child_fd)
-            parent_fd = child_fd
-        leaf = relative_parts[-1]
-        metadata = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
-        if (
-            not stat.S_ISLNK(metadata.st_mode)
-            or metadata.st_dev != expected_device
-            or metadata.st_ino != expected_inode
-            or os.readlink(leaf, dir_fd=parent_fd) != expected_target
-        ):
-            raise ValueError("managed symlink changed after classification")
-        os.unlink(leaf, dir_fd=parent_fd)
-    finally:
-        for descriptor in reversed(descriptors):
-            os.close(descriptor)
-
-
-def quarantine_validate_and_retain_copy(
-    skill_dir,
-    expected_skill_dir,
-    retired_digest,
-    candidate_device,
-    candidate_inode,
-):
-    domain = skill_dir.parent.name
-    leaf = skill_dir.name
-    descriptors = []
-    renamed = False
-    source_domain_fd = None
-    quarantine_domain_fd = None
-    destination_leaf = leaf
-    try:
-        source_domain_fd = os.open(domain, open_flags, dir_fd=skills_fd)
-        descriptors.append(source_domain_fd)
-        candidate = os.stat(leaf, dir_fd=source_domain_fd, follow_symlinks=False)
-        if (
-            not stat.S_ISDIR(candidate.st_mode)
-            or candidate.st_dev != candidate_device
-            or candidate.st_ino != candidate_inode
-        ):
-            raise ValueError("copy identity changed after classification")
-
-        source_tree_fd = os.open(leaf, open_flags, dir_fd=source_domain_fd)
-        descriptors.append(source_tree_fd)
-        source_tree = os.fstat(source_tree_fd)
-        if source_tree.st_dev != candidate_device or source_tree.st_ino != candidate_inode:
-            raise ValueError("copy identity changed during descriptor validation")
-        source_digest = descriptor_tree_digest(source_tree_fd)
-        expected_digest = (
-            tree_digest(expected_skill_dir)
-            if expected_skill_dir.is_dir()
-            else retired_digest
-        )
-        if not isinstance(expected_digest, str) or source_digest != expected_digest:
-            raise ValueError("copy changed after classification")
-
-        quarantine_root_fd, quarantine_skills_fd = open_owned_quarantine(home_fd)
-        descriptors.extend((quarantine_root_fd, quarantine_skills_fd))
-        quarantine_domain_fd = open_or_create_directory(quarantine_skills_fd, domain)
-        descriptors.append(quarantine_domain_fd)
-
-        def inventory_generations():
-            entries = {}
-            generation_prefix = f"{leaf}.generation-"
-            generation_pattern = re.compile(
-                rf"{re.escape(leaf)}\.generation-([0-9]{{6}})"
-            )
-            for name in sorted(os.listdir(quarantine_domain_fd)):
-                if name == leaf:
-                    generation_number = 1
-                else:
-                    match = generation_pattern.fullmatch(name)
-                    if match is None:
-                        if name.startswith(generation_prefix):
-                            raise ValueError(
-                                "quarantine contains a malformed generation name"
-                            )
-                        continue
-                    generation_number = int(match.group(1))
-                    if generation_number < 2:
-                        raise ValueError(
-                            "quarantine generation number must start at 000002"
-                        )
-                if generation_number in entries:
-                    raise ValueError("quarantine contains duplicate generation numbers")
-                existing_fd = os.open(name, open_flags, dir_fd=quarantine_domain_fd)
-                try:
-                    if descriptor_tree_digest(existing_fd) != source_digest:
-                        raise ValueError(
-                            "quarantine generation contains non-matching operator data"
-                        )
-                finally:
-                    os.close(existing_fd)
-                entries[generation_number] = name
-            return entries
-
-        while True:
-            generations = inventory_generations()
-            if 1 not in generations:
-                destination_leaf = leaf
-            else:
-                generation = 2
-                while generation in generations:
-                    generation += 1
-                destination_leaf = f"{leaf}.generation-{generation:06d}"
-            try:
-                rename_noreplace(
-                    source_domain_fd,
-                    leaf,
-                    quarantine_domain_fd,
-                    destination_leaf,
-                )
-                renamed = True
-                break
-            except FileExistsError:
-                continue
-
-        tree_fd = os.open(destination_leaf, open_flags, dir_fd=quarantine_domain_fd)
-        descriptors.append(tree_fd)
-        quarantined = os.fstat(tree_fd)
-        if quarantined.st_dev != candidate_device or quarantined.st_ino != candidate_inode:
-            raise ValueError("quarantine captured an unvalidated copy")
-
-        observed_digest = descriptor_tree_digest(tree_fd)
-        if observed_digest != source_digest:
-            raise ValueError("copy changed after classification")
-        if destination_leaf not in inventory_generations().values():
-            raise ValueError("quarantine generation disappeared after move")
-
-        if inject_after_validation == "add":
-            descriptor = os.open(
-                "operator-added-after-validation",
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-                mode=0o600,
-                dir_fd=tree_fd,
-            )
-            try:
-                write_all(descriptor, b"operator content\n")
-            finally:
-                os.close(descriptor)
-            if descriptor_tree_digest(tree_fd) != observed_digest:
-                raise ValueError("copy changed after quarantine validation")
-
-        renamed = False
-        return True
-    except (FileExistsError, OSError, ValueError) as exc:
-        if renamed:
-            try:
-                rename_noreplace(
-                    quarantine_domain_fd,
-                    destination_leaf,
-                    source_domain_fd,
-                    leaf,
-                )
-                renamed = False
-            except (FileExistsError, OSError) as rollback_exc:
-                print(
-                    "Hermes copy quarantine rollback blocked; retained for review: "
-                    f"{rollback_exc}",
-                    file=sys.stderr,
-                )
-        print(f"review-needed Hermes copy changed after classification: {exc}")
-        return False
-    finally:
-        for descriptor in reversed(descriptors):
-            os.close(descriptor)
-
-
-# Classify each complete skill tree before any apply-mode quarantine move. In
-# particular, a managed active/retired tree containing a local symlink is a
-# modified copy and must remain byte-for-byte and link-for-link untouched for
-# operator review.
-symlink_candidates = []
-for domain_dir in sorted(legacy_root.iterdir()):
-    if domain_dir.is_symlink() or not domain_dir.is_dir():
-        continue
-    for skill_dir in sorted(domain_dir.iterdir()):
-        if skill_dir.is_symlink() or not skill_dir.is_dir():
-            continue
-        # A tree made only of managed symlinks is the old link layout handled
-        # by the targeted traversal below, not a copied skill tree. Any real
-        # file makes this a copy whose complete contents must be classified.
-        if not any(
-            path.is_file() and not path.is_symlink()
-            for path in skill_dir.rglob("*")
-        ):
-            continue
-        expected_skill_dir = build_plugins / domain_dir.name / "skills" / skill_dir.name
-        skill_id = f"{domain_dir.name}.{skill_dir.name}"
-        expected_active_digest = (
-            tree_digest(expected_skill_dir) if expected_skill_dir.is_dir() else None
-        )
-        exact_active_copy = (
-            isinstance(expected_active_digest, str)
-            and tree_digest(skill_dir) == expected_active_digest
-        )
-        retired_digest = retired_copy_digests.get(skill_id)
-        exact_retired_copy = (
-            not expected_skill_dir.is_dir()
-            and isinstance(retired_digest, str)
-            and tree_digest(skill_dir) == retired_digest
-        )
-        if exact_active_copy or exact_retired_copy:
-            candidate_metadata = skill_dir.stat(follow_symlinks=False)
-            copy_removal_roots.append(
-                (
-                    skill_dir,
-                    domain_dir,
-                    expected_skill_dir,
-                    retired_digest,
-                    candidate_metadata.st_dev,
-                    candidate_metadata.st_ino,
-                )
-            )
-            continue
-        if expected_skill_dir.is_dir() or isinstance(retired_digest, str):
-            review_needed += 1
-            review_needed_roots.append(skill_dir)
-            rel_live = skill_dir.relative_to(legacy_root.parent)
-            print(f"review-needed legacy Hermes runtime-kit skill copy {rel_live}")
-
-
-for domain_dir in sorted(legacy_root.iterdir()):
-    if domain_dir.is_symlink() or not domain_dir.is_dir():
-        continue
-    for dirpath, dirnames, filenames in os.walk(domain_dir):
-        current = pathlib.Path(dirpath)
-        for filename in sorted(filenames):
-            link_path = current / filename
-            if not link_path.is_symlink():
-                continue
-            target_raw = os.readlink(link_path)
-            if os.path.isabs(target_raw):
-                target_path = pathlib.Path(target_raw)
-            else:
-                target_path = link_path.parent / target_raw
-            target_path = target_path.resolve(strict=False)
-            try:
-                rel_target = target_path.relative_to(build_plugins)
-            except ValueError:
-                continue
-            if len(rel_target.parts) < 4 or rel_target.parts[1] != "skills":
-                continue
-            if domain_dir.name != rel_target.parts[0]:
-                continue
-            if any(
-                review_root == link_path or review_root in link_path.parents
-                for review_root in review_needed_roots
-            ):
-                continue
-
-            metadata = link_path.lstat()
-            symlink_candidates.append(
-                (
-                    link_path,
-                    link_path.relative_to(legacy_root).parts,
-                    metadata.st_dev,
-                    metadata.st_ino,
-                    target_raw,
-                )
-            )
-
-mutation_allowed = True
-if apply:
-    if inject_after_classification == "add" and copy_removal_roots:
-        (copy_removal_roots[0][0] / "operator-added-after-classification").write_text(
-            "operator\n", encoding="utf-8"
-        )
-    swap_target = inject_swap_root_to or inject_symlink_swap_root_to
-    if swap_target:
-        original_root = legacy_root.parent / ".skills.agent-runtime-kit-test-original"
-        os.rename(legacy_root, original_root)
-        os.symlink(swap_target, legacy_root)
-    if not anchor_chain_matches():
-        mutation_allowed = False
-        review_needed += 1
-        print("review-needed Hermes cleanup root changed after discovery")
-
-for link_path, relative_parts, device, inode, target_raw in symlink_candidates:
-    rel_live = link_path.relative_to(legacy_root.parent)
-    if apply:
-        if not mutation_allowed:
-            continue
-        try:
-            unlink_classified_symlink(relative_parts, device, inode, target_raw)
-        except (OSError, ValueError) as exc:
-            review_needed += 1
-            print(f"review-needed legacy Hermes runtime-kit skill symlink {rel_live}: {exc}")
-            continue
-        print(f"removed legacy Hermes runtime-kit skill symlink {rel_live}")
-    else:
-        print(f"would remove legacy Hermes runtime-kit skill symlink {rel_live}")
-    removed_symlinks += 1
-
-for index, (
-    skill_dir,
-    domain_dir,
-    expected_skill_dir,
-    retired_digest,
-    candidate_device,
-    candidate_inode,
-) in enumerate(
-    copy_removal_roots
-):
-    rel_live = skill_dir.relative_to(legacy_root.parent)
-    if apply:
-        if not mutation_allowed:
-            continue
-        if not quarantine_validate_and_retain_copy(
-            skill_dir,
-            expected_skill_dir,
-            retired_digest,
-            candidate_device,
-            candidate_inode,
-        ):
-            review_needed += 1
-            review_needed_roots.append(skill_dir)
-            print(f"review-needed legacy Hermes runtime-kit skill copy {rel_live}")
-            continue
-        print(f"quarantined legacy Hermes runtime-kit skill copy {rel_live}")
-    else:
-        print(f"would quarantine legacy Hermes runtime-kit skill copy {rel_live}")
-    removed_copies += 1
-
-if apply and mutation_allowed and not anchor_chain_matches():
-    review_needed += 1
-    print("review-needed Hermes cleanup root changed during mutation")
-
-status = "removed" if apply else "planned"
-print(
-    f"legacy Hermes runtime-kit skill cleanup {status}: "
-    f"symlinks={removed_symlinks} copies={removed_copies} review_needed={review_needed}"
-)
-if review_needed:
-    raise SystemExit(3)
-if classify_only and (removed_symlinks or removed_copies):
-    raise SystemExit(4)
-PY
-}
-
-cleanup_hermes_legacy_runtime_kit_profile_roots() {
-  local live_home="$1"
-  local profiles_root="$live_home/profiles"
-  local profile_home
-  local preview_status
-  local review_needed=0
-
-  if [ -L "$profiles_root" ]; then
-    log "review-needed symlinked Hermes profiles root"
-    return 3
-  fi
-  if [ ! -d "$profiles_root" ]; then
-    return 0
-  fi
-
-  if [ -n "${AGENT_RUNTIME_KIT_TEST_HERMES_PROFILE_SWAP_ROOT_TO:-}" ]; then
-    mv "$profiles_root" "$live_home/.profiles.agent-runtime-kit-test-original"
-    ln -s "$AGENT_RUNTIME_KIT_TEST_HERMES_PROFILE_SWAP_ROOT_TO" "$profiles_root"
-  fi
-  if [ -n "${AGENT_RUNTIME_KIT_TEST_HERMES_PROFILE_SWAP_REAL_ROOT_TO:-}" ]; then
-    mv "$profiles_root" "$live_home/.profiles.agent-runtime-kit-test-original"
-    mv "$AGENT_RUNTIME_KIT_TEST_HERMES_PROFILE_SWAP_REAL_ROOT_TO" "$profiles_root"
-  fi
-  if [ -L "$profiles_root" ]; then
-    log "review-needed Hermes profiles root changed after discovery"
-    return 3
-  fi
-
-  for profile_home in "$profiles_root"/*; do
-    if [ -L "$profile_home" ]; then
-      log "review-needed symlinked Hermes profile ${profile_home##*/}"
-      review_needed=1
-      continue
-    fi
-    if [ -d "$profile_home/skills" ]; then
-      set +e
-      APPLY=0 cleanup_hermes_legacy_runtime_kit_skill_root \
-        "$profile_home" "$live_home" "${profile_home##*/}" 1 \
-        >/dev/null 2>&1
-      preview_status=$?
-      set -e
-      if [ "$preview_status" -ne 0 ]; then
-        log "review-needed Hermes profile legacy runtime-kit surfaces profile=${profile_home##*/}; automatic profile mutation is disabled"
-        review_needed=1
-      fi
-    fi
-  done
-  [ "$review_needed" -eq 0 ] || return 3
-}
-
 prune_product() {
   local product="$1"
   local live_home
@@ -4606,10 +3718,6 @@ prune_product() {
     if [ "$product" = "codex" ]; then
       cleanup_codex_legacy_flat_skill_root "$live_home"
     fi
-    if [ "$product" = "hermes" ]; then
-      cleanup_hermes_legacy_runtime_kit_skill_root "$live_home"
-      cleanup_hermes_legacy_runtime_kit_profile_roots "$live_home"
-    fi
     return 0
   fi
 
@@ -4630,10 +3738,6 @@ prune_product() {
   account_prune_skipped "$product" "$prune_json"
   if [ "$product" = "codex" ]; then
     cleanup_codex_legacy_flat_skill_root "$live_home"
-  fi
-  if [ "$product" = "hermes" ]; then
-    cleanup_hermes_legacy_runtime_kit_skill_root "$live_home"
-    cleanup_hermes_legacy_runtime_kit_profile_roots "$live_home"
   fi
   log "prune product=$product changes=${changes:-0} skipped=${PRUNE_LAST_SKIPPED:-0}"
 }
@@ -4748,9 +3852,6 @@ doctor_agent_hook_product() {
   local doctor_json
   local status
 
-  if [ "$product" = "hermes" ]; then
-    expected="unsupported"
-  fi
   if [ "$APPLY" = "0" ]; then
     run_cmd "$AGENT_HOOK_EXECUTABLE" doctor \
       --config "$AGENT_HOOK_CONFIG" \
@@ -4884,14 +3985,7 @@ print_summary() {
   log "summary: synced surfaces for $(product_label); mode=$mode; prune=$prune_status; doctor=$doctor_status; codex prompt-input=$CODEX_PROMPT_STATUS; codex plugins=$CODEX_PLUGIN_STATUS; claude plugins=$CLAUDE_PLUGIN_STATUS; home-prompt=$HOME_PROMPT_STATUS"
 
   if [ "$prune_status" = "review-needed" ]; then
-    case "$PRODUCT" in
-      hermes | both)
-        log "note: prune-stale left $PRUNE_SKIPPED_TOTAL path(s) it does not own (real files / non-empty dirs that are not kit-owned symlinks); they were left untouched. Hermes runtime-kit skills are expected under external-skills/agent-runtime-kit. Any leftover local skills/<domain> entries are Hermes-native or historical content and must be reviewed before deletion; do not remove them blindly."
-        ;;
-      *)
-        log "note: prune-stale left $PRUNE_SKIPPED_TOTAL path(s) it does not own (real files / non-empty dirs that are not kit-owned symlinks); they were left untouched. Review the paths above and remove any retired managed skill directory by hand."
-        ;;
-    esac
+    log "note: prune-stale left $PRUNE_SKIPPED_TOTAL path(s) it does not own (real files / non-empty dirs that are not kit-owned symlinks); they were left untouched. Review the paths above and remove any retired managed skill directory by hand."
   fi
 }
 
@@ -4913,7 +4007,7 @@ main() {
     return $?
   fi
   resolve_agent_hook_paths
-  if [ "$PRODUCT" != "codex" ] && [ "$PRODUCT" != "hermes" ]; then
+  if [ "$PRODUCT" != "codex" ]; then
     if ! resolve_claude_config_dir_override; then
       return 1
     fi

@@ -40,7 +40,7 @@ class DoctorPolicyTest(unittest.TestCase):
     def test_historical_accepts_agent_docs_retirement_on_newer_releases(self):
         # Independent command list: do not derive the incident fixture from
         # the verifier's allowlist, or a missed retirement also disappears here.
-        for product in ("codex", "claude", "hermes"):
+        for product in ("codex", "claude"):
             data = report()
             data.update(product=product, block=4, exit_code=2)
             data["findings"] = [

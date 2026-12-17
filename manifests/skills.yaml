@@ -31,8 +31,6 @@ skills:
       claude:
         name: daily-brief
         render_to: plugins/reporting/skills/daily-brief/SKILL.md
-      hermes:
-        render_to: plugins/reporting/skills/daily-brief/SKILL.md
     required_clis:
       agent-out: ">=1.19.2"
       git-scope: ">=0.13.0"
@@ -54,8 +52,6 @@ skills:
         render_to: plugins/reporting/skills/project-retro/SKILL.md
       claude:
         name: project-retro
-        render_to: plugins/reporting/skills/project-retro/SKILL.md
-      hermes:
         render_to: plugins/reporting/skills/project-retro/SKILL.md
     required_clis:
       repo-retro: ">=0.13.0"
@@ -81,8 +77,6 @@ skills:
         name: topic-radar
         render_to: plugins/reporting/skills/topic-radar/SKILL.md
         path_override: plugins/reporting/skills/topic-radar
-      hermes:
-        render_to: plugins/reporting/skills/topic-radar/SKILL.md
     required_clis:
       agent-out: ">=1.19.2"
     state_out_mode: runtime
@@ -103,8 +97,6 @@ skills:
         render_to: plugins/meta/skills/bootstrap/SKILL.md
       claude:
         name: bootstrap
-        render_to: plugins/meta/skills/bootstrap/SKILL.md
-      hermes:
         render_to: plugins/meta/skills/bootstrap/SKILL.md
     required_clis:
       agent-run: ">=0.20.0"
@@ -127,8 +119,6 @@ skills:
       claude:
         name: deploy
         render_to: plugins/meta/skills/deploy/SKILL.md
-      hermes:
-        render_to: plugins/meta/skills/deploy/SKILL.md
     required_clis:
       agent-run: ">=0.20.0"
     state_out_mode: runtime
@@ -149,8 +139,6 @@ skills:
         render_to: plugins/meta/skills/execution-capsule/SKILL.md
       claude:
         name: execution-capsule
-        render_to: plugins/meta/skills/execution-capsule/SKILL.md
-      hermes:
         render_to: plugins/meta/skills/execution-capsule/SKILL.md
     required_clis:
       agent-out: ">=1.19.2"
@@ -173,8 +161,6 @@ skills:
       claude:
         name: repo-docs-boundary
         render_to: plugins/meta/skills/repo-docs-boundary/SKILL.md
-      hermes:
-        render_to: plugins/meta/skills/repo-docs-boundary/SKILL.md
     required_clis: {}
     state_out_mode: runtime
 
@@ -194,8 +180,6 @@ skills:
         render_to: plugins/meta/skills/release/SKILL.md
       claude:
         name: release
-        render_to: plugins/meta/skills/release/SKILL.md
-      hermes:
         render_to: plugins/meta/skills/release/SKILL.md
     required_clis:
       agent-run: ">=0.20.0"
@@ -218,8 +202,6 @@ skills:
       claude:
         name: setup-project
         render_to: plugins/meta/skills/setup-project/SKILL.md
-      hermes:
-        render_to: plugins/meta/skills/setup-project/SKILL.md
     required_clis: {}
     state_out_mode: runtime
 
@@ -239,8 +221,6 @@ skills:
         render_to: plugins/meta/skills/worktree-triage/SKILL.md
       claude:
         name: worktree-triage
-        render_to: plugins/meta/skills/worktree-triage/SKILL.md
-      hermes:
         render_to: plugins/meta/skills/worktree-triage/SKILL.md
     required_clis:
       forge-cli: ">=1.11.2"
@@ -265,8 +245,6 @@ skills:
       claude:
         name: image-processing
         render_to: plugins/media/skills/image-processing/SKILL.md
-      hermes:
-        render_to: plugins/media/skills/image-processing/SKILL.md
     required_clis:
       image-processing: ">=0.16.0"
     state_out_mode: runtime
@@ -287,8 +265,6 @@ skills:
         render_to: plugins/media/skills/screen-record/SKILL.md
       claude:
         name: screen-record
-        render_to: plugins/media/skills/screen-record/SKILL.md
-      hermes:
         render_to: plugins/media/skills/screen-record/SKILL.md
     required_clis:
       agent-out: ">=1.19.3"
@@ -312,8 +288,6 @@ skills:
       claude:
         name: macos-desktop
         render_to: plugins/computer-use/skills/macos-desktop/SKILL.md
-      hermes:
-        render_to: plugins/computer-use/skills/macos-desktop/SKILL.md
     required_clis:
       agent-out: ">=1.19.3"
       macos-agent: ">=1.27.3"
@@ -336,8 +310,6 @@ skills:
       claude:
         name: discussion-to-implementation-doc
         render_to: plugins/conversation/skills/discussion-to-implementation-doc/SKILL.md
-      hermes:
-        render_to: plugins/conversation/skills/discussion-to-implementation-doc/SKILL.md
     required_clis: {}
     state_out_mode: runtime
 
@@ -357,8 +329,6 @@ skills:
         render_to: plugins/conversation/skills/guided-feature-build/SKILL.md
       claude:
         name: guided-feature-build
-        render_to: plugins/conversation/skills/guided-feature-build/SKILL.md
-      hermes:
         render_to: plugins/conversation/skills/guided-feature-build/SKILL.md
     required_clis: {}
     state_out_mode: runtime
@@ -380,8 +350,6 @@ skills:
       claude:
         name: handoff-session-prompt
         render_to: plugins/conversation/skills/handoff-session-prompt/SKILL.md
-      hermes:
-        render_to: plugins/conversation/skills/handoff-session-prompt/SKILL.md
     required_clis: {}
     state_out_mode: runtime
 
@@ -401,8 +369,6 @@ skills:
         render_to: plugins/issue/skills/issue-follow-up/SKILL.md
       claude:
         name: issue-follow-up
-        render_to: plugins/issue/skills/issue-follow-up/SKILL.md
-      hermes:
         render_to: plugins/issue/skills/issue-follow-up/SKILL.md
     required_clis:
       forge-cli: ">=1.11.2"
@@ -426,8 +392,6 @@ skills:
       claude:
         name: issue-triage
         render_to: plugins/issue/skills/issue-triage/SKILL.md
-      hermes:
-        render_to: plugins/issue/skills/issue-triage/SKILL.md
     required_clis:
       forge-cli: ">=1.11.2"
     state_out_mode: runtime
@@ -449,8 +413,6 @@ skills:
       claude:
         name: code-review-specialists
         render_to: plugins/code-review/skills/code-review-specialists/SKILL.md
-      hermes:
-        render_to: plugins/code-review/skills/code-review-specialists/SKILL.md
     required_clis:
       review-specialists: ">=1.27.27"
     state_out_mode: runtime
@@ -471,8 +433,6 @@ skills:
         render_to: plugins/pr/skills/deliver-pr/SKILL.md
       claude:
         name: deliver-pr
-        render_to: plugins/pr/skills/deliver-pr/SKILL.md
-      hermes:
         render_to: plugins/pr/skills/deliver-pr/SKILL.md
     required_clis:
       forge-cli: ">=1.27.27"
@@ -496,8 +456,6 @@ skills:
         render_to: plugins/dispatch/skills/deliver-dispatch-plan/SKILL.md
       claude:
         name: deliver-dispatch-plan
-        render_to: plugins/dispatch/skills/deliver-dispatch-plan/SKILL.md
-      hermes:
         render_to: plugins/dispatch/skills/deliver-dispatch-plan/SKILL.md
     required_clis:
       forge-cli: ">=1.27.27"

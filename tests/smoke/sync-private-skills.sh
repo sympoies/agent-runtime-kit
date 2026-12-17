@@ -2,8 +2,7 @@
 # Offline smoke coverage for scripts/sync-private-skills.sh.
 #
 # Exercises the private-skill overlay against throwaway HOME/CODEX_HOME roots:
-# codex/claude per-skill symlinks, the presence-gated hermes external-skills
-# overlay, the hermes config registration hint, prune, and collision refusal.
+# codex/claude per-skill symlinks, prune, and collision refusal.
 # No network, no real runtime homes.
 
 set -euo pipefail
@@ -94,25 +93,23 @@ snapshot_runtime_home() {
   local home="$1"
   local relative_root
 
-  for relative_root in .codex .claude .hermes; do
+  for relative_root in .codex .claude; do
     snapshot_tree "$home/$relative_root" "$relative_root"
   done
 }
 
-# ── Case 1: hermes host — apply links codex + claude + hermes ─────────────
+# Case 1: apply links both products by default
 CASE1="$ARTIFACTS_DIR/case1"
 PRIV1="$CASE1/private"
 HOME1="$CASE1/home"
 make_private_home "$PRIV1" private-alpha private-beta
-mkdir -p "$HOME1/.hermes"
 
 OUT1="$(run_sync "$HOME1" --private-home "$PRIV1" --apply 2>&1)" ||
   fail "case1: apply run exited non-zero: $OUT1"
 
 for product_dir in \
   "$HOME1/.codex/skills" \
-  "$HOME1/.claude/skills" \
-  "$HOME1/.hermes/external-skills/private"; do
+  "$HOME1/.claude/skills"; do
   for name in private-alpha private-beta; do
     if [ -L "$product_dir/$name" ] &&
       [ -f "$product_dir/$name/SKILL.md" ]; then
@@ -123,36 +120,13 @@ for product_dir in \
   done
 done
 
-# The hermes overlay must warn when no hermes config registers the
-# external-skills root.
-if printf '%s' "$OUT1" | grep -q "external_dirs"; then
-  pass "case1: unregistered hermes config produces external_dirs hint"
-else
-  fail "case1: missing external_dirs registration hint in output: $OUT1"
-fi
-
-# ── Case 2: registered hermes config — no hint ────────────────────────────
-cat >"$HOME1/.hermes/config.yaml" <<EOF
-skills:
-  external_dirs:
-    - ~/.hermes/external-skills
-EOF
-OUT2="$(run_sync "$HOME1" --private-home "$PRIV1" --apply 2>&1)" ||
-  fail "case2: re-apply run exited non-zero: $OUT2"
-if printf '%s' "$OUT2" | grep -q "external_dirs:"; then
-  fail "case2: hint still printed after config registration: $OUT2"
-else
-  pass "case2: registered config suppresses external_dirs hint"
-fi
-
 # ── Case 3: prune removes stale overlays in every product ─────────────────
 rm -rf "$PRIV1/.agents/skills/private-beta"
 OUT3="$(run_sync "$HOME1" --private-home "$PRIV1" --apply --prune 2>&1)" ||
   fail "case3: prune run exited non-zero: $OUT3"
 for product_dir in \
   "$HOME1/.codex/skills" \
-  "$HOME1/.claude/skills" \
-  "$HOME1/.hermes/external-skills/private"; do
+  "$HOME1/.claude/skills"; do
   if [ -e "$product_dir/private-beta" ] || [ -L "$product_dir/private-beta" ]; then
     fail "case3: stale overlay survived prune at $product_dir/private-beta"
   else
@@ -165,54 +139,27 @@ for product_dir in \
   fi
 done
 
-# ── Case 4: host without ~/.hermes — default run skips hermes ─────────────
-CASE4="$ARTIFACTS_DIR/case4"
-PRIV4="$CASE4/private"
-HOME4="$CASE4/home"
-make_private_home "$PRIV4" private-alpha
-mkdir -p "$HOME4"
-
-OUT4="$(run_sync "$HOME4" --private-home "$PRIV4" --apply 2>&1)" ||
-  fail "case4: apply run exited non-zero: $OUT4"
-if [ -e "$HOME4/.hermes" ]; then
-  fail "case4: default run created ~/.hermes on a hermes-less host"
-else
-  pass "case4: hermes-less host untouched by default product set"
-fi
-if [ -L "$HOME4/.claude/skills/private-alpha" ]; then
-  pass "case4: claude overlay still applied on hermes-less host"
-else
-  fail "case4: claude overlay missing on hermes-less host"
-fi
-
-# ── Case 5: explicit --product hermes without ~/.hermes fails loudly ──────
-if OUT5="$(run_sync "$HOME4" --private-home "$PRIV4" --apply --product hermes 2>&1)"; then
-  fail "case5: explicit --product hermes succeeded without ~/.hermes: $OUT5"
-else
-  pass "case5: explicit --product hermes fails without ~/.hermes"
-fi
-
-# ── Case 6: collision refusal — foreign dir at hermes target survives ─────
+# ── Case 6: collision refusal — foreign dir at claude target survives ─────
 CASE6="$ARTIFACTS_DIR/case6"
 PRIV6="$CASE6/private"
 HOME6="$CASE6/home"
 make_private_home "$PRIV6" private-alpha
-mkdir -p "$HOME6/.hermes/external-skills/private/private-alpha"
-touch "$HOME6/.hermes/external-skills/private/private-alpha/keep"
+mkdir -p "$HOME6/.claude/skills/private-alpha"
+touch "$HOME6/.claude/skills/private-alpha/keep"
 
 OUT6="$(run_sync "$HOME6" --private-home "$PRIV6" --apply 2>&1)" ||
   fail "case6: apply run exited non-zero: $OUT6"
-if [ -L "$HOME6/.hermes/external-skills/private/private-alpha" ]; then
-  fail "case6: foreign directory clobbered by hermes overlay"
-elif [ -f "$HOME6/.hermes/external-skills/private/private-alpha/keep" ]; then
-  pass "case6: foreign directory at hermes target left intact"
+if [ -L "$HOME6/.claude/skills/private-alpha" ]; then
+  fail "case6: foreign directory clobbered by claude overlay"
+elif [ -f "$HOME6/.claude/skills/private-alpha/keep" ]; then
+  pass "case6: foreign directory at claude target left intact"
 else
   fail "case6: foreign directory contents lost"
 fi
-if printf '%s' "$OUT6" | grep -q "collision \[hermes\]"; then
-  pass "case6: collision reported for hermes product"
+if printf '%s' "$OUT6" | grep -q "collision \[claude\]"; then
+  pass "case6: collision reported for claude product"
 else
-  fail "case6: expected hermes collision report in output: $OUT6"
+  fail "case6: expected claude collision report in output: $OUT6"
 fi
 
 # ── Case 7: per-skill products metadata narrows only that skill ───────────
@@ -220,25 +167,21 @@ CASE7="$ARTIFACTS_DIR/case7"
 PRIV7="$CASE7/private"
 HOME7="$CASE7/home"
 make_private_home "$PRIV7" private-alpha private-beta
-set_skill_products "$PRIV7" private-alpha hermes
-mkdir -p "$HOME7/.hermes"
+set_skill_products "$PRIV7" private-alpha claude
 
 OUT7="$(run_sync "$HOME7" --private-home "$PRIV7" --apply 2>&1)" ||
   fail "case7: targeted apply exited non-zero: $OUT7"
 
-if [ -L "$HOME7/.hermes/external-skills/private/private-alpha" ] &&
+if [ -L "$HOME7/.claude/skills/private-alpha" ] &&
   [ ! -e "$HOME7/.codex/skills/private-alpha" ] &&
-  [ ! -L "$HOME7/.codex/skills/private-alpha" ] &&
-  [ ! -e "$HOME7/.claude/skills/private-alpha" ] &&
-  [ ! -L "$HOME7/.claude/skills/private-alpha" ]; then
-  pass "case7: hermes-only skill linked only into hermes"
+  [ ! -L "$HOME7/.codex/skills/private-alpha" ]; then
+  pass "case7: claude-only skill linked only into claude"
 else
-  fail "case7: hermes-only skill leaked into another product: $OUT7"
+  fail "case7: claude-only skill leaked into another product: $OUT7"
 fi
 for product_dir in \
   "$HOME7/.codex/skills" \
-  "$HOME7/.claude/skills" \
-  "$HOME7/.hermes/external-skills/private"; do
+  "$HOME7/.claude/skills"; do
   if [ -L "$product_dir/private-beta" ]; then
     pass "case7: metadata-free skill retained all-product compatibility at $product_dir"
   else
@@ -266,7 +209,7 @@ for invalid_kind in unknown unknown-no-newline empty duplicate blank-line symlin
       duplicate) set_skill_products "$PRIV8" private-beta claude claude ;;
       blank-line)
         mkdir -p "$PRIV8/.agents/skills/private-beta/agents"
-        printf 'hermes\n\n' >"$PRIV8/.agents/skills/private-beta/agents/products.txt"
+        printf 'claude\n\n' >"$PRIV8/.agents/skills/private-beta/agents/products.txt"
         ;;
       symlink)
         mkdir -p "$PRIV8/.agents/skills/private-beta/agents"
@@ -284,13 +227,11 @@ for invalid_kind in unknown unknown-no-newline empty duplicate blank-line symlin
     mkdir -p \
       "$HOME8/.codex/skills/private-neighbor" \
       "$HOME8/.claude/skills" \
-      "$HOME8/.hermes/external-skills/private" \
       "$FOREIGN8"
     printf 'keep\n' >"$HOME8/.codex/skills/private-neighbor/keep"
     for product_dir in \
       "$HOME8/.codex/skills" \
-      "$HOME8/.claude/skills" \
-      "$HOME8/.hermes/external-skills/private"; do
+      "$HOME8/.claude/skills"; do
       ln -s "$PRIV8/.agents/skills/private-alpha" "$product_dir/private-alpha"
       ln -s "$PRIV8/.agents/skills/private-stale" "$product_dir/private-stale"
       ln -s "$FOREIGN8" "$product_dir/private-foreign"
@@ -322,17 +263,14 @@ CASE9="$ARTIFACTS_DIR/case9"
 PRIV9="$CASE9/private"
 HOME9="$CASE9/home"
 make_private_home "$PRIV9" private-alpha
-mkdir -p "$HOME9/.hermes"
 run_sync "$HOME9" --private-home "$PRIV9" --apply >/dev/null
-set_skill_products "$PRIV9" private-alpha hermes
+set_skill_products "$PRIV9" private-alpha claude
 
 OUT9="$(run_sync "$HOME9" --private-home "$PRIV9" --apply --prune 2>&1)" ||
   fail "case9: selective prune exited non-zero: $OUT9"
 if [ ! -e "$HOME9/.codex/skills/private-alpha" ] &&
   [ ! -L "$HOME9/.codex/skills/private-alpha" ] &&
-  [ ! -e "$HOME9/.claude/skills/private-alpha" ] &&
-  [ ! -L "$HOME9/.claude/skills/private-alpha" ] &&
-  [ -L "$HOME9/.hermes/external-skills/private/private-alpha" ]; then
+  [ -L "$HOME9/.claude/skills/private-alpha" ]; then
   pass "case9: selective prune converged owned links to products metadata"
 else
   fail "case9: selective prune left an excluded owned link: $OUT9"
@@ -343,7 +281,6 @@ CASE10="$ARTIFACTS_DIR/case10"
 PRIV10="$CASE10/private"
 HOME10="$CASE10/home"
 make_private_home "$PRIV10" private-alpha private-beta
-mkdir -p "$HOME10/.hermes"
 run_sync "$HOME10" --private-home "$PRIV10" --apply >/dev/null
 rm -rf "$PRIV10/.agents/skills/private-beta"
 set_skill_products "$PRIV10" private-alpha codex invalid-product
@@ -355,8 +292,7 @@ else
 fi
 for product_dir in \
   "$HOME10/.codex/skills" \
-  "$HOME10/.claude/skills" \
-  "$HOME10/.hermes/external-skills/private"; do
+  "$HOME10/.claude/skills"; do
   if [ -L "$product_dir/private-beta" ]; then
     pass "case10: fail-closed validation preserved pre-existing link at $product_dir"
   else
@@ -370,8 +306,8 @@ PRIV11="$CASE11/private"
 HOME11="$CASE11/home"
 FOREIGN11="$CASE11/foreign/private-alpha"
 make_private_home "$PRIV11" private-alpha
-set_skill_products "$PRIV11" private-alpha hermes
-mkdir -p "$HOME11/.hermes" "$HOME11/.codex/skills" "$FOREIGN11"
+set_skill_products "$PRIV11" private-alpha claude
+mkdir -p "$HOME11/.codex/skills" "$FOREIGN11"
 ln -s "$FOREIGN11" "$HOME11/.codex/skills/private-alpha"
 
 OUT11="$(run_sync "$HOME11" --private-home "$PRIV11" --apply --prune 2>&1)" ||
@@ -382,9 +318,7 @@ if [ -L "$HOME11/.codex/skills/private-alpha" ] &&
 else
   fail "case11: foreign symlink was replaced or removed"
 fi
-if [ ! -e "$HOME11/.claude/skills/private-alpha" ] &&
-  [ ! -L "$HOME11/.claude/skills/private-alpha" ] &&
-  [ -L "$HOME11/.hermes/external-skills/private/private-alpha" ]; then
+if [ -L "$HOME11/.claude/skills/private-alpha" ]; then
   pass "case11: foreign collision did not widen targeted product exposure"
 else
   fail "case11: targeted skill leaked while preserving foreign link: $OUT11"
@@ -400,12 +334,10 @@ mkdir -p \
   "$PRIV12/.agents/skills/private-retained" \
   "$HOME12/.codex/skills" \
   "$HOME12/.claude/skills" \
-  "$HOME12/.hermes/external-skills/private" \
   "$FOREIGN12"
 for product_dir in \
   "$HOME12/.codex/skills" \
-  "$HOME12/.claude/skills" \
-  "$HOME12/.hermes/external-skills/private"; do
+  "$HOME12/.claude/skills"; do
   ln -s "$PRIV12/.agents/skills/private-retained" \
     "$product_dir/private-retained"
   ln -s "$FOREIGN12" "$product_dir/private-foreign"
@@ -416,8 +348,7 @@ OUT12="$(run_sync "$HOME12" --private-home "$PRIV12" \
   fail "case12: retained-source prune exited non-zero: $OUT12"
 for product_dir in \
   "$HOME12/.codex/skills" \
-  "$HOME12/.claude/skills" \
-  "$HOME12/.hermes/external-skills/private"; do
+  "$HOME12/.claude/skills"; do
   if [ -e "$product_dir/private-retained" ] ||
     [ -L "$product_dir/private-retained" ]; then
     fail "case12: missing-SKILL.md owned overlay survived at $product_dir"
@@ -443,7 +374,7 @@ PRIV13="$CASE13/private"
 HOME13="$CASE13/home"
 OPERATOR13="$PRIV13/operator-notes"
 make_private_home "$PRIV13" private-alpha
-mkdir -p "$HOME13/.hermes" "$HOME13/.codex/skills" "$OPERATOR13"
+mkdir -p "$HOME13/.codex/skills" "$OPERATOR13"
 ln -s "$OPERATOR13" "$HOME13/.codex/skills/private-alpha"
 
 OUT13_APPLY="$(run_sync "$HOME13" --private-home "$PRIV13" --apply 2>&1)" ||
@@ -454,14 +385,13 @@ if [ -L "$HOME13/.codex/skills/private-alpha" ] &&
 else
   fail "case13: refresh replaced same-private-home wrong-target symlink"
 fi
-if [ -L "$HOME13/.claude/skills/private-alpha" ] &&
-  [ -L "$HOME13/.hermes/external-skills/private/private-alpha" ]; then
+if [ -L "$HOME13/.claude/skills/private-alpha" ]; then
   pass "case13: non-colliding products received the expected overlay"
 else
   fail "case13: collision prevented valid product overlays: $OUT13_APPLY"
 fi
 
-set_skill_products "$PRIV13" private-alpha hermes
+set_skill_products "$PRIV13" private-alpha codex
 OUT13_PRUNE="$(run_sync "$HOME13" --private-home "$PRIV13" --apply --prune 2>&1)" ||
   fail "case13: wrong-target prune exited non-zero: $OUT13_PRUNE"
 if [ -L "$HOME13/.codex/skills/private-alpha" ] &&
@@ -471,8 +401,7 @@ else
   fail "case13: prune removed same-private-home wrong-target symlink"
 fi
 if [ ! -e "$HOME13/.claude/skills/private-alpha" ] &&
-  [ ! -L "$HOME13/.claude/skills/private-alpha" ] &&
-  [ -L "$HOME13/.hermes/external-skills/private/private-alpha" ]; then
+  [ ! -L "$HOME13/.claude/skills/private-alpha" ]; then
   pass "case13: prune converged only exact-source owned overlays"
 else
   fail "case13: exact-source product convergence failed: $OUT13_PRUNE"
@@ -483,16 +412,14 @@ CASE14="$ARTIFACTS_DIR/case14"
 PRIV14="$CASE14/private"
 HOME14="$CASE14/home"
 make_private_home "$PRIV14" private-alpha
-mkdir -p "$PRIV14/.agents/skills/private-alpha/agents" "$HOME14/.hermes"
-printf 'codex\nhermes' \
+mkdir -p "$PRIV14/.agents/skills/private-alpha/agents"
+printf 'codex\nclaude' \
   >"$PRIV14/.agents/skills/private-alpha/agents/products.txt"
 
 OUT14="$(run_sync "$HOME14" --private-home "$PRIV14" --apply 2>&1)" ||
   fail "case14: no-final-newline apply exited non-zero: $OUT14"
 if [ -L "$HOME14/.codex/skills/private-alpha" ] &&
-  [ -L "$HOME14/.hermes/external-skills/private/private-alpha" ] &&
-  [ ! -e "$HOME14/.claude/skills/private-alpha" ] &&
-  [ ! -L "$HOME14/.claude/skills/private-alpha" ]; then
+  [ -L "$HOME14/.claude/skills/private-alpha" ]; then
   pass "case14: final metadata line without newline retained its product"
 else
   fail "case14: final metadata line without newline was dropped: $OUT14"
@@ -533,13 +460,11 @@ for escape_kind in source-root parent-component skill-directory skill-file; do
     mkdir -p \
       "$HOME15/.codex/skills/private-neighbor" \
       "$HOME15/.claude/skills" \
-      "$HOME15/.hermes/external-skills/private" \
       "$FOREIGN15"
     printf 'keep\n' >"$HOME15/.codex/skills/private-neighbor/keep"
     for product_dir in \
       "$HOME15/.codex/skills" \
-      "$HOME15/.claude/skills" \
-      "$HOME15/.hermes/external-skills/private"; do
+      "$HOME15/.claude/skills"; do
       ln -s "$PRIV15/.agents/skills/private-stale" \
         "$product_dir/private-stale"
       ln -s "$FOREIGN15" "$product_dir/private-foreign"
@@ -597,13 +522,11 @@ for escape_kind in script-file agents-directory; do
     mkdir -p \
       "$HOME16/.codex/skills/private-neighbor" \
       "$HOME16/.claude/skills" \
-      "$HOME16/.hermes/external-skills/private" \
       "$FOREIGN16"
     printf 'keep\n' >"$HOME16/.codex/skills/private-neighbor/keep"
     for product_dir in \
       "$HOME16/.codex/skills" \
-      "$HOME16/.claude/skills" \
-      "$HOME16/.hermes/external-skills/private"; do
+      "$HOME16/.claude/skills"; do
       ln -s "$PRIV16/.agents/skills/private-stale" \
         "$product_dir/private-stale"
       ln -s "$FOREIGN16" "$product_dir/private-foreign"
@@ -632,7 +555,7 @@ for escape_kind in script-file agents-directory; do
 done
 
 # ── Case 17: every selected product target root is preflighted atomically ─
-for target_product in codex claude hermes; do
+for target_product in codex claude; do
   for operation in apply apply-prune; do
     CASE17="$ARTIFACTS_DIR/case17-$target_product-$operation"
     PRIV17="$CASE17/private"
@@ -643,7 +566,6 @@ for target_product in codex claude hermes; do
     mkdir -p \
       "$HOME17/.codex/skills" \
       "$HOME17/.claude/skills" \
-      "$HOME17/.hermes/external-skills/private" \
       "$EXTERNAL17" \
       "$FOREIGN17"
 
@@ -656,16 +578,11 @@ for target_product in codex claude hermes; do
         rmdir "$HOME17/.claude/skills"
         ln -s "$EXTERNAL17" "$HOME17/.claude/skills"
         ;;
-      hermes)
-        rmdir "$HOME17/.hermes/external-skills/private"
-        ln -s "$EXTERNAL17" "$HOME17/.hermes/external-skills/private"
-        ;;
     esac
 
     for product_dir in \
       "$HOME17/.codex/skills" \
-      "$HOME17/.claude/skills" \
-      "$HOME17/.hermes/external-skills/private"; do
+      "$HOME17/.claude/skills"; do
       ln -s "$PRIV17/.agents/skills/private-stale" \
         "$product_dir/private-stale"
       ln -s "$FOREIGN17" "$product_dir/private-foreign"
@@ -719,15 +636,13 @@ make_private_home "$OLD18" private-moved private-dropped private-claude-only pri
 make_private_home "$NEW18" private-moved private-added private-claude-only private-nomd
 set_skill_products "$NEW18" private-claude-only claude
 rm -f "$NEW18/.agents/skills/private-nomd/SKILL.md"
-mkdir -p "$HOME18/.hermes"
 
 OUT18_SEED="$(run_sync "$HOME18" --private-home "$OLD18" --apply 2>&1)" ||
   fail "case18: seeding run against the old source exited non-zero: $OUT18_SEED"
 
 # Prove the pre-state the case depends on, so a seeding regression cannot make
 # the retarget assertions pass vacuously.
-for product_dir in "$HOME18/.codex/skills" "$HOME18/.claude/skills" \
-  "$HOME18/.hermes/external-skills/private"; do
+for product_dir in "$HOME18/.codex/skills" "$HOME18/.claude/skills"; do
   if [ "$(readlink "$product_dir/private-dropped" 2>/dev/null || true)" = \
     "$OLD18/.agents/skills/private-dropped" ]; then
     pass "case18: seeded private-dropped on the old source in $product_dir"
@@ -740,8 +655,7 @@ done
 # named after a skill the selected source declares, which is the only shape that
 # catches an ownership check relaxed to "the selected source has this name".
 mkdir -p "$CASE18/foreign/private-foreign" "$CASE18/foreign/private-moved"
-for product_dir in "$HOME18/.codex/skills" "$HOME18/.claude/skills" \
-  "$HOME18/.hermes/external-skills/private"; do
+for product_dir in "$HOME18/.codex/skills" "$HOME18/.claude/skills"; do
   mkdir -p "$product_dir"
   ln -sfn "$CASE18/foreign/private-foreign" "$product_dir/private-foreign"
   ln -sfn "$CASE18/foreign/private-moved" "$product_dir/private-moved-alias"
@@ -753,16 +667,14 @@ done
 # rather than short-circuiting on the ownership test.
 make_private_home "$OLD18" Private-Upper
 make_private_home "$NEW18" Private-Upper
-for product_dir in "$HOME18/.codex/skills" "$HOME18/.claude/skills" \
-  "$HOME18/.hermes/external-skills/private"; do
+for product_dir in "$HOME18/.codex/skills" "$HOME18/.claude/skills"; do
   ln -sfn "$OLD18/.agents/skills/Private-Upper" "$product_dir/Private-Upper"
 done
 
 OUT18="$(run_sync "$HOME18" --private-home "$NEW18" --retarget-from "$OLD18" --apply 2>&1)" ||
   fail "case18: retarget run exited non-zero: $OUT18"
 
-for product_dir in "$HOME18/.codex/skills" "$HOME18/.claude/skills" \
-  "$HOME18/.hermes/external-skills/private"; do
+for product_dir in "$HOME18/.codex/skills" "$HOME18/.claude/skills"; do
   if [ "$(readlink "$product_dir/private-moved" 2>/dev/null || true)" = \
     "$NEW18/.agents/skills/private-moved" ]; then
     pass "case18: adopted private-moved in $product_dir"
@@ -825,13 +737,12 @@ if [ "$(readlink "$HOME18/.claude/skills/private-claude-only" 2>/dev/null || tru
 else
   fail "case18: private-claude-only not adopted for claude"
 fi
-for product_dir in "$HOME18/.codex/skills" "$HOME18/.hermes/external-skills/private"; do
-  if [ -e "$product_dir/private-claude-only" ] || [ -L "$product_dir/private-claude-only" ]; then
-    fail "case18: private-claude-only survived in an undeclared product ($product_dir)"
-  else
-    pass "case18: private-claude-only dropped from an undeclared product ($product_dir)"
-  fi
-done
+product_dir="$HOME18/.codex/skills"
+if [ -e "$product_dir/private-claude-only" ] || [ -L "$product_dir/private-claude-only" ]; then
+  fail "case18: private-claude-only survived in an undeclared product ($product_dir)"
+else
+  pass "case18: private-claude-only dropped from an undeclared product ($product_dir)"
+fi
 
 case "$OUT18" in
   *"invalid skill dir name 'Private-Upper'; left on the previous source"*)
@@ -855,7 +766,7 @@ case "$OUT18" in
   *) fail "case18: apply did not announce the drop:\n$OUT18" ;;
 esac
 case "$OUT18" in
-  *"linked=3 skipped=9 pruned=0 retargeted=4 retarget-dropped=8"*)
+  *"linked=2 skipped=6 pruned=0 retargeted=3 retarget-dropped=5"*)
     pass "case18: apply counters are disjoint and exact"
     ;;
   *) fail "case18: unexpected apply counters:\n$OUT18" ;;
@@ -868,7 +779,6 @@ NEW19="$CASE19/new-private"
 HOME19="$CASE19/home"
 make_private_home "$OLD19" private-moved private-dropped
 make_private_home "$NEW19" private-moved
-mkdir -p "$HOME19/.hermes"
 
 OUT19_SEED="$(run_sync "$HOME19" --private-home "$OLD19" --apply 2>&1)" ||
   fail "case19: seeding run exited non-zero: $OUT19_SEED"
@@ -980,13 +890,11 @@ NEW21="$CASE21/new-private"
 HOME21="$CASE21/home"
 make_private_home "$OLD21" private-moved private-dropped
 make_private_home "$NEW21" private-moved
-mkdir -p "$HOME21/.hermes"
 
 OUT21_SEED="$(run_sync "$HOME21" --private-home "$OLD21" --apply 2>&1)" ||
   fail "case21: seeding run exited non-zero: $OUT21_SEED"
 
 BEFORE21_CLAUDE="$(snapshot_tree "$HOME21/.claude" .claude)"
-BEFORE21_HERMES="$(snapshot_tree "$HOME21/.hermes" .hermes)"
 
 OUT21="$(run_sync "$HOME21" --private-home "$NEW21" --retarget-from "$OLD21" --product codex --apply 2>&1)" ||
   fail "case21: scoped retarget exited non-zero: $OUT21"
@@ -1004,18 +912,11 @@ else
 fi
 
 AFTER21_CLAUDE="$(snapshot_tree "$HOME21/.claude" .claude)"
-AFTER21_HERMES="$(snapshot_tree "$HOME21/.hermes" .hermes)"
 if [ "$AFTER21_CLAUDE" = "$BEFORE21_CLAUDE" ]; then
   pass "case21: the unselected claude home was untouched"
 else
   fail "case21: the unselected claude home changed\nbefore:\n$BEFORE21_CLAUDE\nafter:\n$AFTER21_CLAUDE"
 fi
-if [ "$AFTER21_HERMES" = "$BEFORE21_HERMES" ]; then
-  pass "case21: the unselected hermes home was untouched"
-else
-  fail "case21: the unselected hermes home changed\nbefore:\n$BEFORE21_HERMES\nafter:\n$AFTER21_HERMES"
-fi
-
 # ── Case 22: --retarget-from combined with --prune ───────────────────────
 CASE22="$ARTIFACTS_DIR/case22"
 OLD22="$CASE22/old-private"
@@ -1023,7 +924,6 @@ NEW22="$CASE22/new-private"
 HOME22="$CASE22/home"
 make_private_home "$OLD22" private-moved private-dropped
 make_private_home "$NEW22" private-moved private-stale
-mkdir -p "$HOME22/.hermes"
 
 OUT22_SEED="$(run_sync "$HOME22" --private-home "$OLD22" --apply 2>&1)" ||
   fail "case22: old-source seeding exited non-zero: $OUT22_SEED"

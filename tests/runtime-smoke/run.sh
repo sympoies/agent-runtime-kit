@@ -31,7 +31,7 @@ Usage: tests/runtime-smoke/run.sh --mode <matrix|install|deterministic|product|c
 Options:
   --mode <mode>           Smoke mode to run.
   --format <text|json>    Output format. Default: text.
-  --product <product>     Product selector: codex or claude; convergence also accepts hermes. Default: all supported by the mode.
+  --product <product>     Product selector: codex or claude. Default: all supported by the mode.
   --domain <domain>       Deterministic smoke domain. Default: all available domains.
   --probe-only            Product mode only: run isolation probes without product prompt assertions.
   --artifacts-dir <path>  Write run logs and observed files to this directory.
@@ -106,12 +106,6 @@ esac
 
 case "$PRODUCT" in
   "" | codex | claude) ;;
-  hermes)
-    if [ "$MODE" != convergence ]; then
-      echo "runtime-smoke: product hermes is supported only in convergence mode" >&2
-      exit 2
-    fi
-    ;;
   *)
     echo "runtime-smoke: unsupported product: $PRODUCT" >&2
     exit 2
@@ -127,7 +121,7 @@ case "$DOMAIN" in
 esac
 
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/agent-runtime-kit-runtime-smoke.XXXXXX")"
-# Canonicalize before derivation: the Hermes cleanup no-follow walk rejects symlinked ancestors (#477, #479).
+# Resolve symlinked temporary directory components before deriving fixture paths.
 TMP_ROOT="$(cd "$TMP_ROOT" && pwd -P)"
 if [ -z "$ARTIFACTS_DIR" ]; then
   ARTIFACTS_DIR="$TMP_ROOT/artifacts"

@@ -10,6 +10,22 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class SyncPullReload(unittest.TestCase):
+    def test_product_selection_before_sync(self):
+        for script, group in (("sync-runtime-surfaces.sh", "both"),
+                              ("sync-private-skills.sh", "all")):
+            command = ["bash", str(ROOT / "scripts" / script)]
+            with self.subTest(script=script), tempfile.TemporaryDirectory() as tmp:
+                env = dict(os.environ, HOME=tmp, CODEX_HOME=tmp + "/codex",
+                           CLAUDE_CONFIG_DIR=tmp + "/claude")
+                help_text = subprocess.check_output(command + ["--help"], env=env, text=True)
+                self.assertIn(f"--product codex|claude|{group}", help_text)
+                for args in (["--product", "unknown"], ["--product=unknown"]):
+                    result = subprocess.run(command + ["--apply", *args], env=env,
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("invalid --product value", result.stderr)
+                    self.assertEqual(list(Path(tmp).iterdir()), [])
+
     def test_pull_reload_and_noop(self):
         for change in ("script", "helper", "deleted-helper", "none"):
             with self.subTest(change=change):
@@ -58,7 +74,7 @@ class SyncPullReload(unittest.TestCase):
             env["MARKER"] = str(marker)
             args_log = root / "args"
             env["ARGS"] = str(args_log)
-            args = ["--apply", "--product", "hermes", "--", "", "value with spaces"]
+            args = ["--apply", "--product", "codex", "--", "", "value with spaces"]
             result = subprocess.run(["bash", str(checkout / "scripts/sync-runtime-surfaces.sh"),
                                      *args], env=env,
                                     capture_output=True, text=True, timeout=20)

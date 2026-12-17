@@ -58,11 +58,10 @@
         "products": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["codex", "claude", "hermes"],
+          "required": ["codex", "claude"],
           "properties": {
             "codex": { "$ref": "#/$defs/productSurface" },
-            "claude": { "$ref": "#/$defs/productSurface" },
-            "hermes": { "$ref": "#/$defs/productSurface" }
+            "claude": { "$ref": "#/$defs/productSurface" }
           }
         }
       }

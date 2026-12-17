@@ -10,8 +10,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HOME_PRODUCTS = ("codex", "claude", "hermes", "neutral")
-SHARED_HOME_PRODUCTS = ["codex", "claude", "hermes"]
+HOME_PRODUCTS = ("codex", "claude", "neutral")
+SHARED_HOME_PRODUCTS = ["codex", "claude"]
 HOME_PRODUCT_EXCEPTIONS = {
     "core/policies/code-review-delegation-codex.md": "codex",
 }
@@ -438,11 +438,7 @@ class PolicySimplificationContractTests(unittest.TestCase):
             resolved,
         )
 
-    def test_hermes_reads_the_same_installer_rendered_runbooks(self) -> None:
-        hermes_home = read("build/hermes/AGENT_HOME.md")
-        self.assertIn("`@KIT_POLICIES_PATH@`", hermes_home)
-        self.assertNotIn("agent-docs", hermes_home)
-        self.assertNotIn("$AGENT_DOCS_HOME", hermes_home)
+    def test_edit_contract_routes_to_execution_capsules(self) -> None:
         edit_contract = " ".join(read("core/policies/files-hooks-validation.md").split())
         capsule_path = "core/policies/execution-capsules.md"
         self.assertIn(f"load `{capsule_path}` from the runtime kit", edit_contract)

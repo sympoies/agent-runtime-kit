@@ -131,25 +131,6 @@ class HomePolicyLifetimeTests(unittest.TestCase):
         _, report = self.probe()
         return {item["product"]: item["state"] for item in report["products"]}
 
-    def test_hermes_policy_contains_installed_source_path(self):
-        self.assertEqual(self.wire("hermes").returncode, 0)
-        link = self.home / ".hermes/skills/development-policy/SKILL.md"
-        self.assertIn(str(self.source / "core/policies") + "/", link.read_text())
-        self.assertNotIn("@KIT_POLICIES_PATH@", link.read_text())
-
-    def test_hermes_verification_rejects_lost_policies_directory(self):
-        self.assertEqual(self.wire("hermes").returncode, 0)
-        (self.source / "core/policies").rmdir()
-        result = self.owner("PRODUCT=hermes; verify_home_policy\n")
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn("core/policies", result.stdout)
-
-    def test_hermes_install_rejects_missing_policies_directory(self):
-        (self.source / "core/policies").rmdir()
-        result = self.wire("hermes")
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn("core/policies", result.stdout)
-
     def test_probe_rejects_path_with_extra_child(self):
         self.assertEqual(self.wire(*PRODUCTS).returncode, 0)
         for store in self.store.values():

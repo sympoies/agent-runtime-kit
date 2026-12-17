@@ -751,10 +751,6 @@ class NilsCliVersionPolicyTest(unittest.TestCase):
         for surface in surfaces:
             self.assertIn("minimum_supported_tag", surface)
             self.assertIn("validated_tag", surface)
-        self.assertNotIn(
-            "Codex/Claude/Hermes",
-            bump_skill,
-        )
         self.assertIn("target-platform-archive-sha256", bump_skill)
         self.assertNotIn("target-linux-amd64-sha256", bump_skill)
         self.assertIn(

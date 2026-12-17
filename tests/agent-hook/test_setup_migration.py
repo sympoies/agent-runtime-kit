@@ -706,6 +706,11 @@ main
         )
 
     def test_forced_setup_failure_preserves_legacy_provider_bytes(self) -> None:
+        sentinel = self.home / "unmanaged"
+        sentinel.write_bytes(b"keep")
+        sentinel.chmod(0o640)
+        link = self.home / "unmanaged-link"
+        link.symlink_to(sentinel)
         provider = self.codex_home / "config.toml"
         original = self.legacy_codex_config()
         provider.parent.mkdir(parents=True, exist_ok=True)
@@ -734,10 +739,18 @@ fi
 ''',
         )
         self.assertEqual(result.returncode, 0)
+        self.assertEqual(link.readlink(), sentinel)
+        self.assertEqual(link.read_bytes(), b"keep")
+        self.assertEqual(sentinel.stat().st_mode & 0o777, 0o640)
         self.assertEqual(provider.read_bytes(), original)
         self.assertFalse((self.state / "runtime-kit-migration-v1/codex").exists())
 
     def test_successful_cutover_remove_restores_exact_legacy_bytes(self) -> None:
+        sentinel = self.home / "unmanaged"
+        sentinel.write_bytes(b"keep")
+        sentinel.chmod(0o640)
+        link = self.home / "unmanaged-link"
+        link.symlink_to(sentinel)
         provider = self.codex_home / "config.toml"
         original = self.legacy_codex_config()
         provider.parent.mkdir(parents=True, exist_ok=True)
@@ -752,10 +765,15 @@ APPLY=1
 resolve_agent_hook_paths
 prepare_agent_hook_cutover codex
 complete_agent_hook_cutover codex
+prepare_agent_hook_cutover codex
+complete_agent_hook_cutover codex
 remove_agent_hook_cutover codex
 '''
         )
 
+        self.assertEqual(link.readlink(), sentinel)
+        self.assertEqual(link.read_bytes(), b"keep")
+        self.assertEqual(sentinel.stat().st_mode & 0o777, 0o640)
         self.assertEqual(provider.read_bytes(), original)
         self.assertEqual(provider.stat().st_mode & 0o777, 0o600)
         self.assertFalse((self.state / "runtime-kit-migration-v1/codex").exists())

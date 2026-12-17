@@ -1,7 +1,7 @@
 # AGENT_HOME.md
 
 Home-scope fallback. A closer
-{% if product == "hermes" %}`AGENTS.md` / `.hermes.md`{% else %}`AGENTS.md`{% endif %} may extend or override it.
+`AGENTS.md` may extend or override it.
 
 ## Authority And Safety
 
