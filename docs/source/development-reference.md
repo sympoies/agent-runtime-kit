@@ -274,9 +274,13 @@ assumes a trusted local state directory.
 
 After a revision or template change, preview and apply again. Apply can
 restore a missing policy with an intact receipt. A missing receipt beside an
-existing policy, a foreign owner, a redirected file or altered bytes require
-manual inspection. Preserve unfamiliar files and select a fresh state root
-if needed. To remove the owned pair while keeping other files, run
+existing policy, a foreign owner, a redirected file or invalid content requires
+manual inspection. The owner checks the shared sections and required rules
+as well as the digest. Refresh and removal capture and verify the displaced
+files before discarding them. On publication failure the owner restores the
+previous files without replacing a competing entry. If restoration conflicts,
+inspect the reported private recovery directory and preserve unfamiliar files.
+To remove the owned pair while keeping other files, run
 `python3 scripts/lib/home-policy.py agy --state-home "$state" --remove`.
 
 ## Diagnosing Untrusted-Input Failures

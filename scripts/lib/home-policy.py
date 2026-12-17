@@ -150,9 +150,19 @@ def check(args):
 
 def validate_agy_content(data, root):
     content = data.decode("utf-8")
-    if (f"`{root}/core/policies/`" not in content
+    headings = [line for line in content.splitlines() if line.startswith("#")]
+    expected = ["# AGENT_HOME.md", "## Authority And Safety", "## Autonomous Work",
+                "## Conditional Routing", "## Files, Git, And Delivery"]
+    required = ("Do not infer authorization", "Never bypass hooks",
+                "expected assertion fails first", "stable-interface tests before merge",
+                "`files-hooks-validation.md`", "`session-coordination.md`",
+                "Read `git-delivery.md` before Git mutation or delivery.",
+                "Delivery requires explicit authority.", "`semantic-commit default-branch`",
+                "disable signing or continue if signing fails.")
+    if (headings != expected or content.count(f"`{root}/core/policies/`") != 1
+            or not all(marker in content for marker in required)
             or any(marker in content for marker in ("@KIT_POLICIES_PATH@", "{%", "{{"))):
-        sys.exit("Invalid agy policy template or guide path.")
+        sys.exit("Invalid agy policy structure or guide path.")
 
 
 def agy_pair(root, store):
@@ -199,6 +209,65 @@ def agy_writer(root, store, previous):
         os.close(fd)
 
 
+def restore_entry(saved, target):
+    # Never overwrite a competing writer during rollback. Keep the private
+    # copy for manual recovery if its original name has been taken.
+    try:
+        os.link(saved, target, follow_symlinks=False)
+    except OSError:
+        return
+    saved.unlink()
+
+
+def change_agy_pair(root, store, previous, staged=None):
+    """Capture and verify the actual displaced files before releasing either."""
+    names = (POLICY_NAME, RECORD_NAME)
+    with agy_writer(root, store, previous):
+        saved = Path(tempfile.mkdtemp(prefix=".agy-recovery-", dir=store))
+        captured = []
+        published = []
+        try:
+            for name, old in zip(names, previous):
+                if old is None:
+                    continue
+                identity = (store / name).lstat()
+                os.rename(store / name, saved / name)
+                captured.append(name)
+                if not os.path.samestat(identity, (saved / name).lstat()):
+                    sys.exit("An agy policy entry changed during capture.")
+            if agy_pair(root, saved) != previous:
+                sys.exit("The captured agy policy changed.")
+            if staged is not None:
+                for name in names:
+                    # Both names must still be free, even on refresh.
+                    os.link(staged / name, store / name)
+                    published.append(name)
+        except BaseException:
+            for name in published:
+                # A late replacement belongs to its writer. Move it aside
+                # before comparing with the inode linked from private staging.
+                partial = saved / ("partial-" + name)
+                try:
+                    os.rename(store / name, partial)
+                except FileNotFoundError:
+                    continue
+                if os.path.samestat(partial.lstat(), (staged / name).lstat()):
+                    partial.unlink()
+                else:
+                    restore_entry(partial, store / name)
+            for name in captured:
+                restore_entry(saved / name, store / name)
+            raise
+        else:
+            for name in captured:
+                (saved / name).unlink()
+        finally:
+            if any(saved.iterdir()):
+                print(f"Conflicting agy files preserved in {saved}", file=sys.stderr)
+            else:
+                saved.rmdir()
+
+
 def agy(args):
     """The agy launcher consumes a verified file, without a provider-home link."""
     root = Path(__file__).resolve().parents[2]
@@ -208,10 +277,7 @@ def agy(args):
     data, record = previous
     if args.remove:
         if record is not None:
-            with agy_writer(root, store, previous):
-                if data is not None:
-                    (store / POLICY_NAME).unlink()
-                (store / RECORD_NAME).unlink()
+            change_agy_pair(root, store, previous)
         return 0
 
     template = (root / POLICY_NAME).read_bytes()
@@ -243,14 +309,7 @@ def agy(args):
         materialize(install)
         validate_agy_content(source.read_bytes(), root)
         publish(install, template_digest=template_digest)
-        with agy_writer(root, store, previous):
-            for name, old in ((POLICY_NAME, data), (RECORD_NAME, record)):
-                staged = install.store_dir / name
-                if old is None:
-                    # Atomic creation fails if a file appeared after validation.
-                    os.link(staged, store / name)
-                else:
-                    os.replace(staged, store / name)
+        change_agy_pair(root, store, previous, install.store_dir)
     return 0
 
 
