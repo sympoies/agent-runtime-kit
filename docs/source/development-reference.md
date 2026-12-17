@@ -245,10 +245,11 @@ credentials, plugins, hooks or workspace files.
 
 Run from a durable kit checkout with Python 3.11+ and the pinned
 `agent-runtime` available. Select a dedicated agy state root outside the
-checkout. The preview is also the default if no action flag is given.
+checkout. Set `AGY_KIT_STATE_HOME` to that directory in the example below.
+The helper takes the path through `--state-home`. Preview is the default.
 
 ```bash
-state="${XDG_STATE_HOME:-$HOME/.local/state}/agent-runtime-kit/agy"
+state="${AGY_KIT_STATE_HOME:?Choose a dedicated agy state directory}"
 python3 scripts/lib/home-policy.py agy --state-home "$state" --dry-run
 python3 scripts/lib/home-policy.py agy --state-home "$state" --apply
 python3 scripts/lib/home-policy.py agy --state-home "$state" --check
