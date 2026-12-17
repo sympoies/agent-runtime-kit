@@ -84,6 +84,16 @@ def write_body(root, product, plugin, skill, size):
     return path
 
 
+class HomePolicyBudget(unittest.TestCase):
+    def test_agy_prompt_only_render_has_the_shared_unwaived_limit(self):
+        sid = "rendered-agent-home.agy"
+        self.assertIn(sid, audit.REQUIRED_MEASURED_IDS)
+        spec = next(s for s in audit.BUDGETS if s["id"] == sid)
+        self.assertEqual(spec["measure"], ("file", "build/agy/AGENT_HOME.md"))
+        self.assertEqual(spec["target"], audit.HOME_PROMPT_TARGET)
+        self.assertIsNone(spec["override"])
+
+
 class DeliveryReadingBudget(unittest.TestCase):
     def test_delivery_runbooks_are_required_audit_coverage(self):
         sid = "delivery-phase-required-reading.project-dev"

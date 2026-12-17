@@ -1,0 +1,145 @@
+"""Exercise the real renderer and an isolated consumer without a provider login."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class AgyHomePolicy(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.source = self.root / "kit"
+        self.script = self.source / "scripts/lib/home-policy.py"
+        self.script.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "scripts/lib/home-policy.py", self.script)
+        self.template = self.source / "AGENT_HOME.md"
+        shutil.copyfile(ROOT / "AGENT_HOME.md", self.template)
+        self.guides = self.source / "core/policies"
+        self.guides.mkdir(parents=True)
+        self.state = self.root / "agy state"
+        self.store = self.state / "home-policy"
+        self.policy = self.store / "AGENT_HOME.md"
+        self.receipt = self.store / "source.json"
+        self.home = self.root / "home"
+        self.home.mkdir()
+
+    def invoke(self, *flags, ok=True):
+        result = subprocess.run(
+            [sys.executable, self.script, "agy", "--state-home", self.state, *flags],
+            cwd=self.root, capture_output=True, text=True,
+            env=dict(os.environ, HOME=str(self.home), XDG_STATE_HOME=str(self.home / "state")),
+        )
+        self.assertEqual(result.returncode == 0, ok, result.stderr)
+        self.assertNotIn("Preserve user work", result.stdout + result.stderr)
+        self.assertNotIn("foreign content", result.stdout + result.stderr)
+        if not ok:
+            self.assertEqual(result.stdout, "")
+        return result.stdout.strip()
+
+    def consume(self):
+        # Only use the buffer whose digest was checked, never reopen after verification.
+        digest = self.invoke("--check")
+        data = self.policy.read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+        return data.decode("utf-8")
+
+    def test_preview_install_consume_refresh_and_remove(self):
+        self.assertIn(str(self.policy), self.invoke())
+        self.invoke("--dry-run")
+        self.invoke("--check", ok=False)
+        self.assertFalse(self.state.exists())
+        self.assertFalse((self.source / "build").exists())
+        self.invoke("--apply")
+        first = self.consume()
+        baseline = (ROOT / "tests/golden/neutral/AGENT_HOME.md").read_text()
+        self.assertEqual(first, baseline.replace("@KIT_POLICIES_PATH@", str(self.guides) + "/"))
+        record = self.receipt.read_bytes()
+        self.assertEqual(json.loads(record)["product"], "agy")
+        self.invoke("--apply")
+        self.assertEqual(self.receipt.read_bytes(), record)
+        self.assertEqual(first, self.consume())
+        self.template.write_text(self.template.read_text() + "\nNew instruction.\n")
+        self.invoke("--check", ok=False)
+        self.invoke("--apply")
+        self.assertIn("New instruction.", self.consume())
+        self.guides.rmdir()
+        self.invoke("--check", ok=False)
+        neighbor = self.store / "other"
+        neighbor.write_text("keep")
+        self.invoke("--remove")
+        self.assertEqual(neighbor.read_text(), "keep")
+        self.assertFalse(self.policy.exists())
+        self.assertFalse(self.receipt.exists())
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_missing_or_changed_policy_is_never_accepted(self):
+        self.invoke("--apply")
+        self.policy.unlink()
+        self.invoke("--check", ok=False)
+        self.invoke("--apply")
+        self.consume()
+        self.policy.write_bytes(b"foreign content")
+        for action in ("--check", "--apply", "--remove"):
+            self.invoke(action, ok=False)
+            self.assertEqual(self.policy.read_bytes(), b"foreign content")
+
+    def test_unowned_or_malformed_state_is_preserved(self):
+        self.invoke("--apply")
+        original = self.receipt.read_text()
+        for data in (None, "[]", "{", original.replace('"agy"', '"codex"')):
+            with self.subTest(data=data):
+                if data is None:
+                    self.receipt.unlink()
+                else:
+                    self.receipt.write_text(data)
+                for action in ("--check", "--apply", "--remove"):
+                    self.invoke(action, ok=False)
+                    self.assertTrue(self.policy.is_file())
+                    self.assertEqual(self.receipt.read_text() if self.receipt.exists() else None, data)
+
+    def test_stale_revision_and_invalid_bytes_fail_closed(self):
+        self.invoke("--apply")
+        record = json.loads(self.receipt.read_bytes())
+        self.receipt.write_text(json.dumps(dict(record, source_commit="0" * 40)))
+        self.invoke("--check", ok=False)
+        for data in (b"\xff", b"", b"@KIT_POLICIES_PATH@"):
+            with self.subTest(data=data):
+                self.policy.write_bytes(data)
+                record["sha256"] = hashlib.sha256(data).hexdigest()
+                self.receipt.write_text(json.dumps(record))
+                self.invoke("--check", ok=False)
+
+    def test_failed_render_keeps_the_previous_pair(self):
+        self.invoke("--apply")
+        original = (self.policy.read_bytes(), self.receipt.read_bytes())
+        self.template.write_text("foreign content {% if %}")
+        self.invoke("--apply", ok=False)
+        self.assertEqual((self.policy.read_bytes(), self.receipt.read_bytes()), original)
+        self.invoke("--check", ok=False)
+
+    def test_never_follow_redirected_state(self):
+        self.invoke("--apply")
+        for path in (self.policy, self.receipt, self.store, self.state):
+            with self.subTest(path=path):
+                other = path.with_name("redirect")
+                path.rename(other)
+                path.symlink_to(other)
+                for action in ("--check", "--apply", "--remove"):
+                    self.invoke(action, ok=False)
+                self.assertTrue(path.is_symlink())
+                path.unlink()
+                other.rename(path)
+                self.consume()
+
+
+if __name__ == "__main__":
+    unittest.main()

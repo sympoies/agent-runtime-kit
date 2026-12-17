@@ -14,7 +14,7 @@ import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 POLICY = "devlog-capability.md"
-HOME_PRODUCTS = ("codex", "claude", "neutral")
+HOME_PRODUCTS = ("codex", "claude", "neutral", "agy")
 
 
 def words(relative: str) -> str:
