@@ -193,6 +193,13 @@ For agy author sessions, follow the [opt-in home policy instructions](docs/sourc
 The launcher verifies the installed policy and includes it in the initial
 prompt. The default sync manages only the two linked homes below.
 
+Use a trusted agy state directory with a **single local writer**. Run install,
+refresh, check and removal one at a time. Wait for each to finish before
+editing either file. Concurrent edits can be lost during rollback. The receipt
+detects drift against the recorded digest. Someone who rewrites both the policy
+and the receipt can change the rules while retaining the required markers.
+A successful check therefore cannot establish who approved the policy.
+
 ```text
 AGENT_HOME.md   <- single source of global agent policy
        ^                 ^
