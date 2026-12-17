@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -113,10 +114,37 @@ class AgyHomePolicy(unittest.TestCase):
         self.invoke("--check", ok=False)
         for data in (b"\xff", b"", b"@KIT_POLICIES_PATH@"):
             with self.subTest(data=data):
-                self.policy.write_bytes(data)
                 record["sha256"] = hashlib.sha256(data).hexdigest()
-                self.receipt.write_text(json.dumps(record))
-                self.invoke("--check", ok=False)
+                for action in ("--check", "--apply", "--remove"):
+                    with self.subTest(action=action):
+                        self.policy.write_bytes(data)
+                        self.receipt.write_text(json.dumps(record))
+                        self.invoke(action, ok=False)
+                        self.assertEqual(self.policy.read_bytes(), data)
+                        self.assertEqual(json.loads(self.receipt.read_text()), record)
+
+    def test_intervening_writes_during_render_are_preserved(self):
+        renderer = shutil.which("agent-runtime")
+        self.assertIsNotNone(renderer)
+        wrapper = self.root / "agent-runtime"
+        wrapper.write_text(
+            '#!/bin/sh\nset -e\nmkdir -p "$STORE"\n'
+            'printf "foreign content" > "$DEST"\nexec "$RENDERER" "$@"\n'
+        )
+        wrapper.chmod(0o755)
+        for existing in (False, True):
+            for name in ("AGENT_HOME.md", "source.json"):
+                with self.subTest(existing=existing, name=name):
+                    self.state = self.root / f"state-{existing}-{name}"
+                    store = self.state / "home-policy"
+                    if existing:
+                        self.invoke("--apply")
+                    expected = {f.name: f.read_bytes() for f in store.glob("*")}
+                    expected[name] = b"foreign content"
+                    with patch.dict(os.environ, PATH=str(self.root) + os.pathsep + os.environ["PATH"],
+                                    STORE=str(store), DEST=str(store / name), RENDERER=renderer):
+                        self.invoke("--apply", ok=False)
+                    self.assertEqual({f.name: f.read_bytes() for f in store.iterdir()}, expected)
 
     def test_failed_render_keeps_the_previous_pair(self):
         self.invoke("--apply")
