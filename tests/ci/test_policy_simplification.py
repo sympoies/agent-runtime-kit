@@ -241,6 +241,13 @@ class PolicySimplificationContractTests(unittest.TestCase):
                 if product == "codex":
                     self.assertIn("If unassigned, use reviewer subagents", home)
 
+    def test_git_mutation_requires_the_delivery_guide(self) -> None:
+        for product in HOME_PRODUCTS:
+            with self.subTest(product=product):
+                home = " ".join(read(f"build/{product}/AGENT_HOME.md").split())
+                self.assertIn("Read `git-delivery.md` before Git mutation or delivery.", home)
+                self.assertIn("Delivery requires explicit authority.", home)
+
     def test_ordinary_guides_route_exceptions_before_use(self) -> None:
         for guide, heading, detail in (
             ("git-delivery", "Adaptive checkout writer lease", "AGENT_RUNTIME_DIRTY_CHECKOUT_ADOPTION"),
