@@ -259,7 +259,7 @@ symlinks whose source skill was removed or no longer targets that product.
 When `$AGENT_PRIVATE_SKILLS_HOME` is unset it is a safe no-op, so hosts without
 a private tree are unaffected.
 
-By default a private skill is exposed to every available product. To target a
+By default a private skill is exposed to both products. To target a
 subset, add `<skill>/agents/products.txt` with one exact product per line:
 `codex` or `claude`. A missing file preserves the all-product
 behavior. An existing file must be non-empty and must not contain blank,
@@ -358,8 +358,8 @@ Failure modes:
 - `required_clis` contains placeholders or references an unreleased binary.
 - The capability is agent bookkeeping, a one-command wrapper, execution mode,
   or child lifecycle phase without a reviewed direct-user outcome.
-- The entry claims `advanced`, `internal`, or `opt-in` exposure that the three
-  product installers cannot implement.
+- The entry claims `advanced`, `internal`, or `opt-in` exposure that neither
+  product installer can implement.
 - The workflow would leave a skill without render, sandbox, or runtime-smoke
   acceptance coverage.
 
@@ -620,7 +620,7 @@ Under the explicit `v1.31.1` plan retirement, its old plan workflows are no
 longer executable. Baseline and rollback verify exactly the three missing plan
 CLI diagnostics; every other blocking finding still fails. Current-source
 installs require zero blocking findings. Warning admission, exact inventories,
-installed receipts, quarantine digests, registry ownership, and idempotence
+installed receipts, registry ownership and idempotence
 remain checked throughout the lifecycle.
 
 ## Validation

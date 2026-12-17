@@ -13,10 +13,9 @@ usage() {
   cat <<'USAGE'
 Usage: bash scripts/ci/product-leak-audit.sh [--self-test]
 
-Scans rendered/loaded Codex and Claude artifacts for foreign product
-sentinels (each product's artifacts must not name either of the other two, e.g.
-`Claude` / `CLAUDE_` in Codex artifacts), allowing only
-documented entries in scripts/ci/product-leak-allow.yaml.
+Check Codex and Claude artifacts for references to the other product,
+such as `Claude` or `CLAUDE_` in Codex output. Document exceptions in
+scripts/ci/product-leak-allow.yaml.
 USAGE
 }
 
@@ -53,9 +52,8 @@ repo = Path(sys.argv[1]).resolve()
 allow_file = Path(sys.argv[2]).resolve()
 extra_args = sys.argv[3:]
 
-# Each product's loaded artifacts must not name a foreign product. With three
-# products, "foreign" is the other two; documented cross-product prose is
-# allowlisted in scripts/ci/product-leak-allow.yaml.
+# Each product must omit references to the other unless the cross-product
+# text is documented in scripts/ci/product-leak-allow.yaml.
 _CODEX = ("Codex", re.compile(r"\bCodex\b"))
 _CODEX_ENV = ("CODEX_", re.compile(r"CODEX_"))
 _CLAUDE = ("Claude", re.compile(r"\bClaude\b"))

@@ -225,7 +225,7 @@ else
 fi
 # Run one product's portable lifecycle + routing-contract in isolation. Each
 # product gets its own copies of the portable and baseline snapshots so the
-# three never share a mutable `build/<product>/` tree, the global REPO_ROOT, or
+# runs never share a mutable `build/<product>/` tree, the global REPO_ROOT, or
 # the results file — the render/install/prune-stale steps write build/<product>/
 # under their source root, and only isolated copies keep concurrent products
 # from stepping on each other. results_add is redirected to a per-product file
