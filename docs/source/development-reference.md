@@ -41,7 +41,7 @@ brew install sympoies/tap/nils-cli
 agent-runtime --version
 ```
 
-The compact home policy is auto-loaded and routes to `core/policies/` runbooks
+Codex and Claude auto-load the home policy, which routes to `core/policies/` runbooks
 by name. General orientation and specialized references remain optional until
 the task needs them. The repository's finish-line validation is declared in
 `VALIDATION.toml`, which also declares its `[path_classes]`.
@@ -217,6 +217,66 @@ revision pinned in `tests/runtime-smoke/convergence/run.sh`.
 For non-technical operators setting up another Mac through an agent, use the
 copyable clean-reinstall prompt in
 [`macos-agent-bootstrap-prompt.md`](macos-agent-bootstrap-prompt.md).
+
+## Opt-in agy author policy
+
+The agy home uses the shared author rules for edits, testing, validation and
+delivery. It uses generic question routing. Codex and Claude remain the only
+full products. Default setup, sync, doctor and the support matrix stay scoped
+to those products.
+
+### How agy loads rules
+
+[Google Antigravity Rules, “Managing rules in Antigravity CLI”](https://antigravity.google/docs/rules/#managing-rules-in-antigravity-cli)
+describes prompt expansion. The CLI checks the launch directory and ancestors
+through the repository root for `AGENTS.md`, `GEMINI.md` and `.agents/rules/*.md`.
+It also supports global rule files under `~/.gemini` and `~/.gemini/config`,
+modular rules under `~/.gemini/config/rules` and installed plugin rules.
+Repository rules therefore have their own native discovery path.
+
+The kit state directory is outside those documented locations. Rendering and
+installation alone do not inject a prompt. A launcher must verify and include
+the policy once in the initial prompt of a fresh session. Leave resumed
+conversations intact. The launcher owns permissions and transport. Installing
+the policy grants no additional rights and changes no provider settings,
+credentials, plugins, hooks or workspace files.
+
+### Install and verify
+
+Run from a durable kit checkout with Python 3.11+ and the pinned
+`agent-runtime` available. Select a dedicated agy state root outside the
+checkout. The preview is also the default if no action flag is given.
+
+```bash
+state="${XDG_STATE_HOME:-$HOME/.local/state}/agent-runtime-kit/agy"
+python3 scripts/lib/home-policy.py agy --state-home "$state" --dry-run
+python3 scripts/lib/home-policy.py agy --state-home "$state" --apply
+python3 scripts/lib/home-policy.py agy --state-home "$state" --check
+```
+
+Preview prints the two destinations without writing. Apply renders an isolated
+copy of the current template with `agent-runtime render --target home-prompt
+--product agy`, expands the checkout’s absolute `core/policies/` path and
+publishes two owned files relative to the chosen root.
+
+- `home-policy/AGENT_HOME.md` contains the UTF-8 policy. Preserve its exact bytes.
+- `home-policy/source.json` uses `agent-runtime-kit.home-policy.v1` with
+  `product` set to `agy`, `source_root`, `source_commit` (null outside Git),
+  `template_sha256` for the source template and `sha256` for the installed bytes.
+
+Use the same checkout and state root for the read-only `--check`. Require
+exit zero and capture its single lowercase SHA-256 digest. Read the policy
+once, compare the digest of that buffer with the returned value, decode
+strict UTF-8 and pass that same buffer privately. Stop before launch on
+any error or mismatch. Never log policy text. The receipt detects drift and
+assumes a trusted local state directory.
+
+After a revision or template change, preview and apply again. Apply can
+restore a missing policy with an intact receipt. A missing receipt beside an
+existing policy, a foreign owner, a redirected file or altered bytes require
+manual inspection. Preserve unfamiliar files and select a fresh state root
+if needed. To remove the owned pair while keeping other files, run
+`python3 scripts/lib/home-policy.py agy --state-home "$state" --remove`.
 
 ## Diagnosing Untrusted-Input Failures
 
@@ -597,6 +657,7 @@ requiring an installed matching pair.
 Regenerate product outputs from repository root:
 
 ```bash
+agent-runtime render --target home-prompt --product agy
 agent-runtime render --product codex
 agent-runtime render --product claude
 agent-runtime render --target support-matrix
@@ -605,6 +666,7 @@ agent-runtime render --target support-matrix
 Refresh render-golden snapshots when the intended output changes:
 
 ```bash
+agent-runtime render --target home-prompt --product agy --update-golden
 agent-runtime render --product codex --update-golden
 agent-runtime render --product claude --update-golden
 agent-runtime render --target support-matrix --update-golden
@@ -659,7 +721,7 @@ That currently performs:
    `npm run lint --prefix tools/docs-readability`, and
    `node tools/docs-readability/test-consumer.cjs`. The shared writing policy
    is in [`human-docs.md`](../../core/policies/human-docs.md).
-3. `agent-runtime render --target home-prompt` for neutral, Codex and Claude,
+3. `agent-runtime render --target home-prompt` for neutral, Codex, Claude and agy,
    then `agent-runtime render --product codex`
 4. `agent-runtime render --product claude`
 5. `agent-runtime render --target support-matrix`
