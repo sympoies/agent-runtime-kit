@@ -11,6 +11,8 @@ render output, so cleaning build output cannot orphan an installed link.
            exit 0 only when every link is healthy
 """
 import argparse
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
@@ -153,11 +155,9 @@ def validate_agy_content(data, root):
         sys.exit("Invalid agy policy template or guide path.")
 
 
-def agy(args):
-    """The agy launcher consumes a verified file, without a provider-home link."""
-    root = Path(__file__).resolve().parents[2]
-    state = args.state_home.absolute()
-    store = state / "home-policy"
+def agy_pair(root, store):
+    """Accept valid stale pairs for refresh, but never malformed or foreign state."""
+    state = store.parent
     policy = store / POLICY_NAME
     receipt = store / RECORD_NAME
     for path in (state, store, policy, receipt):
@@ -181,9 +181,37 @@ def agy(args):
         data = policy.read_bytes()
         if not record or hashlib.sha256(data).hexdigest() != record.get("sha256"):
             sys.exit("Refusing unowned or altered agy policy.")
+        validate_agy_content(data, root)
+    return data, record
+
+
+@contextmanager
+def agy_writer(root, store, previous):
+    # Serialize kit writers without leaving a lock file. The renderer runs
+    # outside the lock, so recheck both destinations before committing.
+    fd = os.open(store, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        if agy_pair(root, store) != previous:
+            sys.exit("The agy policy changed during the operation. Preview again.")
+        yield
+    finally:
+        os.close(fd)
+
+
+def agy(args):
+    """The agy launcher consumes a verified file, without a provider-home link."""
+    root = Path(__file__).resolve().parents[2]
+    state = args.state_home.absolute()
+    store = state / "home-policy"
+    previous = agy_pair(root, store)
+    data, record = previous
     if args.remove:
-        policy.unlink(missing_ok=True)
-        receipt.unlink(missing_ok=True)
+        if record is not None:
+            with agy_writer(root, store, previous):
+                if data is not None:
+                    (store / POLICY_NAME).unlink()
+                (store / RECORD_NAME).unlink()
         return 0
 
     template = (root / POLICY_NAME).read_bytes()
@@ -196,25 +224,33 @@ def agy(args):
         if (record.get("template_sha256") != template_digest
                 or record.get("source_commit") != source_commit(root)):
             sys.exit("Stale agy policy. Apply again from the current source.")
-        validate_agy_content(data, root)
         print(record["sha256"])
         return 0
     if not args.apply:
-        print(f"Would install {policy} and {receipt}")
+        print(f"Would install {store / POLICY_NAME} and {store / RECORD_NAME}")
         return 0
 
+    store.mkdir(parents=True, exist_ok=True)
     # Render the exact template snapshot recorded below, outside the checkout.
-    with tempfile.TemporaryDirectory() as scratch:
+    with tempfile.TemporaryDirectory(dir=store) as scratch:
         (Path(scratch) / POLICY_NAME).write_bytes(template)
         subprocess.run(["agent-runtime", "render", "--source-root", scratch,
                         "--target", "home-prompt", "--product", "agy"],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         source = Path(scratch) / "build/agy" / POLICY_NAME
         install = argparse.Namespace(product="agy", source=source, source_root=str(root),
-                                     store_dir=store)
+                                     store_dir=Path(scratch) / "staged")
         materialize(install)
         validate_agy_content(source.read_bytes(), root)
         publish(install, template_digest=template_digest)
+        with agy_writer(root, store, previous):
+            for name, old in ((POLICY_NAME, data), (RECORD_NAME, record)):
+                staged = install.store_dir / name
+                if old is None:
+                    # Atomic creation fails if a file appeared after validation.
+                    os.link(staged, store / name)
+                else:
+                    os.replace(staged, store / name)
     return 0
 
 
