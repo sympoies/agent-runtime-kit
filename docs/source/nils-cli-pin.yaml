@@ -19,21 +19,18 @@ schema_version: 2
 nils_cli:
   # Oldest released surface allowed to run this repository's behavior gates.
   #
-  # The hook policy registers the runtime handler foreground-bash-limit, which
-  # is compiled into agent-hook v1.46.14 (sympoies/nils-cli#4513). Older
-  # consumers reject the whole bundle with handler-id-unsupported, including
-  # ordinary hooks, so the compatibility floor moves to the release that
-  # introduced it.
-  minimum_supported_tag: "v1.46.14"
+  # Earlier readers require a third product in capabilities and runtime roots
+  # and reject this kit before rendering (sympoies/nils-cli#4670).
+  minimum_supported_tag: "v1.47.1"
   # Exact surface used by blocking validated CI and all packaged artifacts.
-  validated_tag: "v1.46.14"
+  validated_tag: "v1.47.1"
   # Release artifact SHA256 pins consumed by docker/build.sh and the GHCR
   # publish workflow. Keep these in lock-step with validated_tag so the Docker
   # image build verifies nils-cli against an in-repo digest, not only the
   # release sidecar downloaded from the same server.
   release_sha256:
-    linux_amd64: "93eea056b8841e28f26f6258a2d96f14329f3a0be161a29815e4eed176acb4ff"
-    linux_arm64: "49d1b1331d875c8ac9c9cccd44dec781d166632ac2831f26ab1627f4de194027"
+    linux_amd64: "67a703e2278186ab5d1d8d0155abce9563bf7008308f80ed2cf769340426fd77"
+    linux_arm64: "93f7c72cf330874296d87c2f25d7ec1e0012a04888b7c0f7d41cdd7c786fcc29"
 
 # Optional per-binary floors for the downstream-consumed CLIs. nils-cli
 # ships every crate in lock-step, so the two version roles above are the
@@ -62,8 +59,8 @@ required_clis:
     min: "1.25.11"
   - bin: zsh-kit          # runtime shell setup entrypoint + managed zshenv bootstrap for operator-supplied Zsh repos
     min: "1.0.9"
-  - bin: agent-runtime    # schema-v2 version policy + home-prompt render, skills-manifest v2 diagnostics, and explicit prior-source ownership for portable stale-link pruning
-    min: "1.25.0"
+  - bin: agent-runtime    # two-product manifest reader and declared-product render, audit and doctor
+    min: "1.47.1"
   - bin: macos-agent      # Peekaboo v4.9.6 adapter: locked backend lifecycle, local/SSH exec, MCP profiles, journal/redaction/replay, doctor, and transition-only v3 upgrade
     min: "1.27.3"
   - bin: docs-impact      # durable scan disposition record/show/verify workflow
