@@ -85,7 +85,7 @@ surfaces must not expose them as callable skills.
 - `scripts/ci/skill-governance-audit.sh` cross-checks active skills, the pending
   set, and the disposition ledger, including negative fixtures.
 - `agent-runtime list-skills --format json` reports invocation, exposure, and
-  pending state against the actual Codex, Claude, and Hermes install layouts.
+  pending state against the actual Codex and Claude install layouts.
 - Render, install, drift, stale-prune, runtime-smoke, and hook gates require the
   current admitted active set, zero pending rows, retained 66-row migration
   history, and negative cleanup of retired product surfaces. The frozen

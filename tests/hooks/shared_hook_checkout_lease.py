@@ -51,13 +51,6 @@ class CheckoutLeaseTests(HookTestCase):
             )
             self.assertEqual(len(stop), 1, product)
 
-        hermes_sources = "\n".join(
-            path.read_text(encoding="utf-8")
-            for path in (REPO_ROOT / "targets" / "hermes").rglob("*")
-            if path.is_file()
-        )
-        self.assertNotIn("checkout-lease-guard.py", hermes_sources)
-
 
     def test_checkout_lease_fixture_is_independent_of_ambient_commit_signing(
         self,

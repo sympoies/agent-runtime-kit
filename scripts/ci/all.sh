@@ -281,15 +281,13 @@ banner 3 "agent-runtime render --target home-prompt + --product codex"
 agent-runtime render --target home-prompt
 agent-runtime render --target home-prompt --product codex
 agent-runtime render --target home-prompt --product claude
-agent-runtime render --target home-prompt --product hermes
 agent-runtime render --product codex
 
 # -----------------------------------------------------------------------------
 # Position 4 — render claude
 # -----------------------------------------------------------------------------
-banner 4 "agent-runtime render --product claude + --product hermes"
+banner 4 "agent-runtime render --product claude"
 agent-runtime render --product claude
-agent-runtime render --product hermes
 
 # -----------------------------------------------------------------------------
 # Position 5 — render shared support matrix
@@ -305,10 +303,8 @@ agent-runtime render --target home-prompt >/dev/null
 agent-runtime render --target home-prompt --update-golden >/dev/null
 agent-runtime render --target home-prompt --product codex >/dev/null
 agent-runtime render --target home-prompt --product claude >/dev/null
-agent-runtime render --target home-prompt --product hermes >/dev/null
 agent-runtime render --product codex --update-golden >/dev/null
 agent-runtime render --product claude --update-golden >/dev/null
-agent-runtime render --product hermes --update-golden >/dev/null
 agent-runtime render --target support-matrix --update-golden >/dev/null
 git diff --exit-code -- tests/golden/
 
@@ -491,8 +487,7 @@ python3 tests/ci/test_runner_tmpdir_canonical.py
 python3 tests/ci/test_installed_pair_recovery.py
 python3 tests/ci/test_selected_hook_sync.py
 python3 tests/ci/test_runtime_smoke_hook_selection.py
-# The smoke harness canonicalizes its temporary root, so a TMPDIR component
-# that is a symlink cannot fail the Hermes cleanup no-follow walk (#479).
+# The smoke harness supports symlinked TMPDIR components.
 python3 tests/ci/test_runtime_smoke_tmp_root.py
 # A symlinked CLAUDE_CONFIG_DIR settings.json must not surface as a generic
 # provider-config-untrusted rollback after the migration begins (#387).

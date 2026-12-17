@@ -2,10 +2,9 @@
 
 - Status: maintained current-state description; this file is the per-product
   narrative input to the root-level `SUPPORT_MATRIX.md`. For the
-  unified Codex × Claude × Hermes long-format table, see
+  unified Codex × Claude long-format table, see
   [`SUPPORT_MATRIX.md`](../../SUPPORT_MATRIX.md).
-- Companion docs: `docs/source/harness-shape-codex.md` and
-  `docs/source/harness-shape-hermes.md`.
+- Companion: `docs/source/harness-shape-codex.md`.
 
 ## Purpose
 
@@ -33,8 +32,8 @@ Scope rules:
   `min_version_effective_from`: **2026-09-19**; probe: `claude --version`
   (`manifests/runtime-roots.yaml`).
 - `agent-runtime` orchestration binary (renders / installs the Claude surface)
-  ships inside nils-cli; minimum supported **v1.46.14**; validated snapshot
-  **v1.46.14**
+  ships inside nils-cli; minimum supported **v1.47.1**; validated snapshot
+  **v1.47.1**
   (`docs/source/nils-cli-surface.md`, `docs/source/nils-cli-pin.yaml`).
   Released subcommands consumed today: `render`, `install`, `uninstall`,
   `doctor`, `audit-drift`, `gc-backups`, `restore-backups`,
@@ -379,8 +378,7 @@ Positions are the `scripts/ci/all.sh` positions listed in
 
 - Position 2 — `scripts/ci/skill-governance-audit.sh` covers skill manifests.
 - Position 3 — `agent-runtime render --product codex` — not Claude-side.
-- Position 4 — **`agent-runtime render --product claude`** (with `--product
-  hermes`) — render gate.
+- Position 4 — **`agent-runtime render --product claude`** — render gate.
 - Position 6 — **render-golden refresh + `git diff --exit-code`** — render
   consistency gate.
 - Position 7 — **`agent-runtime audit-drift` + fixtures** — drift audit gate

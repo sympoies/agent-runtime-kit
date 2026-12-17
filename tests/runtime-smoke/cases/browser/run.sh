@@ -116,8 +116,7 @@ run_browser_routing_contract_probe() {
   grep -q 'owning gate requires a durable record' "$policy"
   grep -q 'Project Playwright/browser test harness' "$policy"
   grep -q 'macOS desktop Computer Use outcome' "$policy"
-  grep -q 'Hermes reads this policy from the runtime kit' "$policy"
-  grep -q 'it has no runtime-kit hook path' "$policy"
+  grep -q 'depends on the tools available to the active host' "$policy"
 }
 
 failures=0

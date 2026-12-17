@@ -81,7 +81,7 @@ class OwnCompatAuditTests(unittest.TestCase):
     def test_product_selector_does_not_match_ordinary_calls(self):
         for expression in ("result = choose(both)", "result = choose( both)",
                            "result = choose(both) # ordinary expression",
-                           'err "invalid --product value: $PRODUCT (expected codex|claude|hermes|both)"'):
+                           'err "invalid --product value: $PRODUCT (expected codex|claude|both)"'):
             with self.subTest(expression=expression):
                 self.write("scripts/example.py", expression + "\n")
                 result = self.run_audit()

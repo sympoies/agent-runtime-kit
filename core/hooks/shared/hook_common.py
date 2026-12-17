@@ -1497,7 +1497,7 @@ VALIDATION_KEYS = frozenset(
     {"context", "commands", "marker", "description", "product", "products"}
 )
 # Product selectors a declaration may scope a contract to.
-VALIDATION_PRODUCTS = frozenset({"codex", "claude", "hermes", "dsh"})
+VALIDATION_PRODUCTS = frozenset({"codex", "claude", "dsh"})
 
 
 def _products_valid(value: Any, *, allow_scalar: bool) -> bool:

@@ -1,7 +1,7 @@
 # agent-runtime-kit
 
 `agent-runtime-kit` is the source repository for the local agent runtime layer
-shared by **Codex CLI**, **Claude Code**, and **Hermes Agent**. Skills, hooks,
+shared by **Codex CLI** and **Claude Code**. Skills, hooks,
 policy docs, plugin metadata, manifests, and adapter templates are edited here,
 then rendered into product-specific runtime homes.
 
@@ -16,7 +16,7 @@ procedures are in the
 
 - Portable runtime source under `core/`: skills, hooks, policies, schemas, and
   product-independent helper content.
-- Product adapters under `targets/`: Codex, Claude, and Hermes link maps,
+- Product adapters under `targets/`: Codex and Claude link maps,
   templates, and activation surfaces.
 - Machine-readable inventory under `manifests/`: skills, plugins, product
   capabilities, runtime roots, CLI floors, and labels.
@@ -32,8 +32,7 @@ auth, sessions, logs, caches, generated backups, or secrets.
 |---|---|---|
 | Codex CLI (`codex --version`) | `0.153.0` (effective 2026-09-21) | `manifests/runtime-roots.yaml` |
 | Claude Code (`claude --version`) | `2.1.261` (effective 2026-09-19) | `manifests/runtime-roots.yaml` |
-| Hermes Agent (`hermes --version`) | `0.17.0` (effective 2026-06-30) | `manifests/runtime-roots.yaml` |
-| `nils-cli` surface (`agent-runtime --version`) | minimum `v1.46.14`; validated `v1.46.14` | `docs/source/nils-cli-surface.md` |
+| `nils-cli` surface (`agent-runtime --version`) | minimum `v1.47.1`; validated `v1.47.1` | `docs/source/nils-cli-surface.md` |
 
 Per-skill `nils-cli` floors live in `manifests/skills.yaml` `required_clis`.
 They may document older individual surfaces but cannot exceed the release-wide
@@ -46,21 +45,19 @@ writable per-host state.
 
 ```text
 core/                     manifests/         targets/
-  skills/  hooks/  docs/  *.yaml             codex/   claude/   hermes/
+  skills/  hooks/  docs/  *.yaml             codex/   claude/
   policies/                                  link-map.yaml + adapter files
         |                     |                      |
         +---------------------+----------------------+
                               |
-                              | agent-runtime render --product <codex|claude|hermes>
+                              | agent-runtime render --product <codex|claude>
                               v
                          build/<product>/      (regenerated, golden-pinned)
                               |
                               | agent-runtime install --apply
                               v
-       live_home: $CODEX_HOME   $HOME/.claude   $HERMES_HOME
-                  (Codex and Hermes use their documented defaults when unset)
-       state_home: Codex / Claude use the XDG agent-runtime-kit state tree;
-                   Hermes uses HERMES_HOME (default $HOME/.hermes)
+       live_home: $CODEX_HOME   $HOME/.claude
+       state_home: Codex and Claude use the XDG agent-runtime-kit state tree
 ```
 
 Product output is manifest-selected rather than a recursive copy of `core/`.
@@ -73,9 +70,7 @@ the home prompt routes to them by name; they are not duplicated under
 Live Codex skill discovery reads installed `codex-kit` plugin bundles as
 `<plugin>:<skill>` entries; live Claude discovery reads
 `$HOME/.claude/plugins/<p>/skills/`. Both are populated from this repo's
-rendered `build/` output by the runtime sync and install surfaces. Hermes reads
-the same rendered skills through its configured
-`$HERMES_HOME/external-skills/agent-runtime-kit/` tree.
+rendered `build/` output by the runtime sync and install surfaces.
 
 ## CLI boundary
 
@@ -145,7 +140,7 @@ render, drift-audit, smoke-test, and coupled `nils-cli` detail.
 
 ```text
 .
-├── AGENT_HOME.md        # shared home-scope policy for Codex, Claude, and Hermes
+├── AGENT_HOME.md        # shared home-scope policy for Codex and Claude
 ├── AGENTS.md            # repo-local policy for this checkout
 ├── DEVELOPMENT.md       # concise contributor principles and finish-line routing
 ├── RELEASING.md         # how the GHCR container image is versioned and cut
@@ -156,7 +151,7 @@ render, drift-audit, smoke-test, and coupled `nils-cli` detail.
 │   ├── hooks/           # shared and product-specific hook sources
 │   ├── policies/        # portable runtime policies and retained records
 │   └── skills/          # portable skill source by domain
-├── targets/             # Codex, Claude, and Hermes adapter surfaces
+├── targets/             # Codex and Claude adapter surfaces
 ├── manifests/           # machine-checkable runtime inventory
 ├── docs/
 │   ├── source/          # architecture, policies, specs, and references
@@ -179,9 +174,7 @@ render, drift-audit, smoke-test, and coupled `nils-cli` detail.
 
 ## Skills
 
-The manifest-declared skill domains are rendered for Codex, Claude, and Hermes.
-Codex and Claude activate plugin bundles; Hermes discovers the rendered skills
-through its external skill root:
+The manifest-declared skill domains are rendered for Codex and Claude.
 
 `code-review` · `computer-use` · `conversation` · `dispatch` · `issue` ·
 `media` · `meta` · `pr` · `reporting`
@@ -202,18 +195,14 @@ AGENT_HOME.md   <- single source of global agent policy
        | symlink         | symlink
 $HOME/.codex/AGENTS.md   $HOME/.claude/CLAUDE.md
 
-AGENT_HOME.md -- render/install --> $HERMES_HOME/skills/development-policy/SKILL.md
-                                      ^ referenced by $HERMES_HOME/SOUL.md
-
 AGENTS.md       <- project-scope policy for this repo, read natively by
-                   Codex and Hermes, and by Claude Code through the
+                   Codex and by Claude Code through the
                    sync-managed agents-md user setting
 ```
 
 `AGENT_HOME.md` intentionally has a different name from `AGENTS.md` and
 `CLAUDE.md`, so Codex and Claude do not read the same policy twice when this
-source repo is the active project. Hermes consumes the rendered policy skill;
-the kit never overwrites the user's `SOUL.md`.
+source repo is the active project.
 
 ## Next reading
 
@@ -225,5 +214,5 @@ the kit never overwrites the user's `SOUL.md`.
 - [`docs/source/macos-agent-bootstrap-prompt.md`](docs/source/macos-agent-bootstrap-prompt.md):
   copyable macOS agent prompt for clean zsh-kit / agent-runtime-kit setup.
 - [`core/skills/README.md`](core/skills/README.md): skill catalog by category and series.
-- [`AGENT_HOME.md`](AGENT_HOME.md): global agent policy rendered for all three products.
+- [`AGENT_HOME.md`](AGENT_HOME.md): global agent policy rendered for both products.
 - [`AGENTS.md`](AGENTS.md): project-scope policy and current boundaries.

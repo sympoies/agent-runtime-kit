@@ -115,13 +115,6 @@ BUDGETS = [
         "override": None,
     },
     {
-        "id": "rendered-agent-home.hermes",
-        "description": "Rendered Hermes always-on home policy (AGENT_HOME).",
-        "measure": ("file", "build/hermes/AGENT_HOME.md"),
-        "target": HOME_PROMPT_TARGET,
-        "override": None,
-    },
-    {
         "id": "rendered-agent-home.neutral",
         "description": "Rendered neutral always-on home policy (AGENT_HOME).",
         "measure": ("file", "build/neutral/AGENT_HOME.md"),
@@ -159,7 +152,6 @@ BUDGETS.append({
 REQUIRED_MEASURED_IDS = frozenset({
     "rendered-agent-home.codex",
     "rendered-agent-home.claude",
-    "rendered-agent-home.hermes",
     "rendered-agent-home.neutral",
     "edit-phase-required-reading.project-dev",
     "delivery-phase-required-reading.project-dev",

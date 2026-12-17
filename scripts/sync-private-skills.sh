@@ -10,10 +10,9 @@
 #
 #   Codex : $CODEX_HOME/skills/<name>      (default $HOME/.codex/skills/<name>)
 #   Claude: $HOME/.claude/skills/<name>    (personal global skill namespace)
-#   Hermes: $HOME/.hermes/external-skills/private/<name>
 #
 # A skill may opt into a product subset with <skill>/agents/products.txt. The
-# file contains one exact product name (codex, claude, or hermes) per line. A
+# file contains one exact product name (codex or claude) per line. A
 # missing file preserves the legacy all-product behavior. Existing metadata is
 # validated for the whole catalog before any runtime directory, link, or prune
 # mutation so a malformed declaration fails closed. The source root and every
@@ -21,16 +20,6 @@
 # home; symlinked or canonically escaped sources fail closed at the same boundary.
 # Every selected product's skills target is also preflighted before the first
 # product mutation, so a redirected target cannot receive links or prune data.
-#
-# The Hermes target is presence-gated: it participates in the default product
-# set only when $HOME/.hermes exists. Hermes does not read that directory by
-# itself — it must be registered once as a read-only external skills root in
-# each Hermes profile config (skills.external_dirs). The overlay checks the
-# configs it can see and prints the registration snippet when missing. The
-# external-dirs mount (rather than $HERMES_HOME/skills) matters: local Hermes
-# skills are curated autonomously by the agent, and a symlinked local skill
-# would let that maintenance write through into the private source repo.
-# External dirs are Hermes's declared externally-owned, read-only boundary.
 #
 # None of the targets collide with the runtime-kit managed surface: runtime-kit
 # installs Codex skills as domain dirs under $CODEX_HOME/skills and Claude skills
@@ -70,15 +59,15 @@ RETARGET_DROPPED=0
 
 print_help() {
   cat <<EOF
-Usage: $PROG_NAME [--apply] [--product codex|claude|hermes|all] [--private-home PATH] [--prune]
+Usage: $PROG_NAME [--apply] [--product codex|claude|all] [--private-home PATH] [--prune]
                [--retarget-from PATH]
 
-Overlay private project-local skills into the live Codex, Claude, and Hermes
+Overlay private project-local skills into the live Codex and Claude
 runtime homes by symlinking <private-home>/.agents/skills/<name> into each
 product's skill directory.
 
 Each skill may declare a product subset in agents/products.txt, with one exact
-codex, claude, or hermes entry per line. Missing metadata means all products
+codex or claude entry per line. Missing metadata means all products
 as the current default. Existing metadata must be non-empty and contain no
 blank, duplicate, or unknown entries; the full catalog is validated before any
 runtime mutation.
@@ -101,14 +90,8 @@ without mutating runtime homes. Pass --apply to run them.
 Options:
   --apply
       Execute the overlay. Without this flag, commands are printed only.
-  --product codex|claude|hermes|all
-      Limit the overlay to one product. Default: all. In the default set the
-      hermes target is presence-gated (skipped unless \$HOME/.hermes exists);
-      an explicit --product hermes on a host without \$HOME/.hermes is an
-      error.
-      Hermes links land in \$HOME/.hermes/external-skills/private/<name>; that
-      root must be registered once per Hermes profile config under
-      skills.external_dirs (the script prints the snippet when unregistered).
+  --product codex|claude|all
+      Limit the overlay to one product. Default: all (Codex + Claude).
   --private-home PATH
       Use a specific private skills root, overriding \$AGENT_PRIVATE_SKILLS_HOME.
   --prune
@@ -251,9 +234,9 @@ parse_args() {
   done
 
   case "$PRODUCT" in
-    codex | claude | hermes | all) ;;
+    codex | claude | all) ;;
     *)
-      err "invalid --product value: $PRODUCT (expected codex|claude|hermes|all)"
+      err "invalid --product value: $PRODUCT (expected codex|claude|all)"
       exit 2
       ;;
   esac
@@ -276,28 +259,13 @@ abs_path() {
   fi
 }
 
-# The Hermes base is deliberately fixed to $HOME/.hermes: Hermes gateway
-# processes export HERMES_HOME pointing at per-profile subdirectories, so
-# honoring that env here would scatter the shared external root per profile.
-hermes_home() {
-  printf '%s\n' "$HOME/.hermes"
-}
-
-hermes_available() {
-  [ -d "$(hermes_home)" ]
-}
-
 selected_products() {
   case "$PRODUCT" in
     codex) printf '%s\n' codex ;;
     claude) printf '%s\n' claude ;;
-    hermes) printf '%s\n' hermes ;;
     all)
       printf '%s\n' codex
       printf '%s\n' claude
-      if hermes_available; then
-        printf '%s\n' hermes
-      fi
       ;;
   esac
 }
@@ -306,7 +274,6 @@ product_skills_dir() {
   case "$1" in
     claude) printf '%s\n' "$(product_home_dir claude)/skills" ;;
     codex) printf '%s\n' "$(product_home_dir codex)/skills" ;;
-    hermes) printf '%s\n' "$(product_home_dir hermes)/external-skills/private" ;;
     *)
       err "unknown product: $1"
       exit 2
@@ -318,7 +285,6 @@ product_home_dir() {
   case "$1" in
     claude) printf '%s\n' "$HOME/.claude" ;;
     codex) printf '%s\n' "${CODEX_HOME:-$HOME/.codex}" ;;
-    hermes) hermes_home ;;
     *)
       err "unknown product: $1"
       exit 2
@@ -374,7 +340,6 @@ validate_product_target_root() {
 
   case "$product" in
     codex | claude) components="skills" ;;
-    hermes) components="external-skills private" ;;
   esac
 
   for component in $components; do
@@ -400,36 +365,6 @@ validate_product_target_root() {
       fi
     fi
   done
-}
-
-# Hermes only reads the external-skills root when a profile config registers
-# it under skills.external_dirs. Best-effort check: look for the literal root
-# name in every profile config we can see and print the snippet when any is
-# missing it. Read-only, so it runs in dry-run mode too.
-hermes_config_hint() {
-  local base cfg missing=""
-  base="$(hermes_home)"
-  # The base profile config is always expected; per-profile configs are only
-  # checked when they exist (an unexpanded glob is skipped by the -f test).
-  if [ ! -f "$base/config.yaml" ] || ! grep -q "external-skills" "$base/config.yaml"; then
-    missing="${missing}  - ${base}/config.yaml
-"
-  fi
-  for cfg in "$base"/profiles/*/config.yaml; do
-    [ -f "$cfg" ] || continue
-    if ! grep -q "external-skills" "$cfg"; then
-      missing="${missing}  - ${cfg}
-"
-    fi
-  done
-  [ -n "$missing" ] || return 0
-  log ""
-  log "note [hermes]: the external-skills root is not registered in:"
-  printf '%s' "$missing"
-  log "  add to each profile's config.yaml:"
-  log "    skills:"
-  log "      external_dirs:"
-  log "        - ~/.hermes/external-skills"
 }
 
 # Resolve the private skills root and the .agents/skills source dir.
@@ -552,7 +487,7 @@ validate_products_file() {
   local agents_dir="$src/agents"
   local agents_physical src_physical
   local line count=0
-  local seen_codex=0 seen_claude=0 seen_hermes=0
+  local seen_codex=0 seen_claude=0
 
   if [ ! -e "$metadata" ] && [ ! -L "$metadata" ]; then
     return 0
@@ -596,26 +531,19 @@ validate_products_file() {
         fi
         seen_claude=1
         ;;
-      hermes)
-        if [ "$seen_hermes" = "1" ]; then
-          err "invalid products metadata: $metadata contains duplicate entry 'hermes'"
-          return 1
-        fi
-        seen_hermes=1
-        ;;
       "")
         err "invalid products metadata: $metadata contains a blank line"
         return 1
         ;;
       *)
-        err "invalid products metadata: $metadata contains unknown entry '$line' (expected codex|claude|hermes)"
+        err "invalid products metadata: $metadata contains unknown entry '$line' (expected codex|claude)"
         return 1
         ;;
     esac
   done <"$metadata"
 
   if [ "$count" = "0" ]; then
-    err "invalid products metadata: $metadata is empty (expected codex|claude|hermes)"
+    err "invalid products metadata: $metadata is empty (expected codex|claude)"
     return 1
   fi
 }
@@ -883,11 +811,6 @@ main() {
     exit 0
   fi
 
-  if [ "$PRODUCT" = "hermes" ] && ! hermes_available; then
-    err "--product hermes requested but $(hermes_home) does not exist"
-    exit 2
-  fi
-
   if ! validate_skill_catalog; then
     err "private skill catalog validation failed; no runtime changes were made"
     exit 2
@@ -907,9 +830,6 @@ main() {
   log "$PROG_NAME: mode=$mode product=$PRODUCT private-home=$PRIVATE_HOME"
   log "source: $SKILLS_SRC_DIR"
   [ -n "$OLD_SKILLS_SRC_DIR" ] && log "retarget-from: $OLD_SKILLS_SRC_DIR"
-  if [ "$PRODUCT" = "all" ] && ! hermes_available; then
-    log "hermes: $(hermes_home) not present; skipping hermes overlay"
-  fi
   log ""
 
   for product in $selected_product_list; do
@@ -917,9 +837,6 @@ main() {
     overlay_product "$product"
     if [ "$PRUNE" = "1" ]; then
       prune_product "$product"
-    fi
-    if [ "$product" = "hermes" ]; then
-      hermes_config_hint
     fi
   done
 

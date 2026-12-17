@@ -1,5 +1,0 @@
-{
-  "name": "dispatch",
-  "version": "0.1.0",
-  "description": "Governed program dispatch for independently reviewed lanes on a shared integration branch."
-}

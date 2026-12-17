@@ -4421,7 +4421,7 @@ class CommandGuardsTests(HookTestCase):
         texts = [
             (REPO_ROOT / "core/policies/git-delivery.md").read_text().split("### Terminal local cleanup", 1)[1].split("## Branches", 1)[0]
         ]
-        for product in ("codex", "claude", "hermes"):
+        for product in ("codex", "claude"):
             for skill in skills:
                 plugin, name = skill.split("/")
                 texts.append((REPO_ROOT / f"tests/golden/{product}/plugins/{plugin}/skills/{name}/expected/SKILL.md").read_text())

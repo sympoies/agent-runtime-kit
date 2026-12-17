@@ -679,7 +679,7 @@ run_skill_and_matrix_contract_probe() {
     return 1
   fi
 
-  for product in codex claude hermes; do
+  for product in codex claude; do
     rendered_contract_prepare_product "$product"
     rendered="$REPO_ROOT/build/$product/plugins/computer-use/skills/macos-desktop/SKILL.md"
     expected_root="$REPO_ROOT/tests/golden/$product/plugins/computer-use/skills/macos-desktop/expected"
@@ -766,7 +766,7 @@ run_surface_routing_contract_probe() {
   fi
   # Prepare every product before asserting the rendered reference so this case
   # does not depend on an earlier case having built the render tree.
-  for product in codex claude hermes; do
+  for product in codex claude; do
     rendered_contract_prepare_product "$product"
   done
   rendered_contract_assert_reference computer-use macos-desktop references/flow-fixtures.md
@@ -794,7 +794,7 @@ run_surface_routing_contract_probe() {
   grep -Fq "Peekaboo $matrix_backend" "$pin"
   grep -Fq "Peekaboo \`$matrix_backend\`" "$surface"
 
-  for product in codex claude hermes; do
+  for product in codex claude; do
     rendered_contract_prepare_product "$product"
     rendered="$REPO_ROOT/build/$product/plugins/computer-use/skills/macos-desktop/SKILL.md"
     test -s "$rendered"
@@ -852,7 +852,7 @@ run_live_recovery_contract_probe() {
   # plan a journal read-back an older SSH target cannot supply.
   grep -Fq '1.27.12 onward' "$fixtures"
 
-  for product in codex claude hermes; do
+  for product in codex claude; do
     rendered_contract_prepare_product "$product"
     rendered="$REPO_ROOT/build/$product/plugins/computer-use/skills/macos-desktop/SKILL.md"
     test -s "$rendered"

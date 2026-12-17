@@ -83,28 +83,14 @@ runtime_collect_installed_skills() {
   local product="$2"
 
   case "$product" in
-    codex)
+    codex | claude)
       find "$live_home/plugins" -path '*/skills/*/SKILL.md' -print |
         sed "s#^$live_home/plugins/##" |
         sed 's#/skills/#.#' |
         sed 's#/SKILL\.md$##' |
         sort -u
       ;;
-    hermes)
-      find "$live_home/external-skills/agent-runtime-kit" \
-        -mindepth 3 -maxdepth 3 -path '*/SKILL.md' -print |
-        sed "s#^$live_home/external-skills/agent-runtime-kit/##" |
-        sed 's#/#.#g' |
-        sed 's#\.SKILL\.md$##' |
-        sort -u
-      ;;
-    *)
-      find "$live_home/plugins" -path '*/skills/*/SKILL.md' -print |
-        sed "s#^$live_home/plugins/##" |
-        sed 's#/skills/#.#' |
-        sed 's#/SKILL\.md$##' |
-        sort -u
-      ;;
+    *) return 2 ;;
   esac
 }
 
@@ -415,7 +401,6 @@ runtime_remove_post_baseline_skills() {
       skill="${skill_id#*.}"
       case "$product" in
         codex | claude) skill_dir="$live_home/plugins/$domain/skills/$skill" ;;
-        hermes) skill_dir="$live_home/external-skills/agent-runtime-kit/$domain/$skill" ;;
         *) return 2 ;;
       esac
       [ -d "$skill_dir" ] || return 1
@@ -455,9 +440,6 @@ runtime_macos_skill_dir() {
   case "$product" in
     codex | claude)
       printf '%s\n' "$live_home/plugins/computer-use/skills/macos-desktop"
-      ;;
-    hermes)
-      printf '%s\n' "$live_home/external-skills/agent-runtime-kit/computer-use/macos-desktop"
       ;;
     *)
       return 1

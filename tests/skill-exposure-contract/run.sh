@@ -8,9 +8,7 @@ python3 - "$REPO_ROOT" <<'PY'
 from __future__ import annotations
 
 import json
-import hashlib
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -120,95 +118,6 @@ assert retired_ids["schema"] == "agent-runtime-kit.retired-skill-ids.v1"
 # Preserve the frozen migration cohort; later retirements append live cleanup IDs.
 assert retired_ids["skills"] == progress["retired_ids"] + ["conversation.main-agent-mode"]
 
-retired_hermes = json.loads(
-    (root / "manifests/retired-hermes-skill-copies.json").read_text()
-)
-assert retired_hermes["schema"] == "agent-runtime-kit.retired-hermes-skill-copies.v1"
-# This manifest freezes the earlier Hermes-copy migration cohort. Skills
-# retired after that source revision have no copy in its historical baseline.
-assert list(retired_hermes["skills"]) == [
-    skill_id for skill_id in retired_ids["skills"]
-    if skill_id in retired_hermes["skills"]
-]
-
-source_revision = retired_hermes["source_revision"]
-subprocess.run(
-    ["git", "cat-file", "-e", f"{source_revision}^{{commit}}"],
-    cwd=root,
-    check=True,
-)
-
-
-def baseline_tree_digest(skill_id: str) -> str:
-    domain, skill = skill_id.split(".", 1)
-    prefix = f"tests/golden/hermes/plugins/{domain}/skills/{skill}/expected"
-    raw = subprocess.check_output(
-        ["git", "ls-tree", "-r", "-t", "-z", source_revision, "--", prefix],
-        cwd=root,
-    )
-    entries = []
-    for record in raw.rstrip(b"\0").split(b"\0") if raw else []:
-        metadata, path_raw = record.split(b"\t", 1)
-        mode_raw, entry_type_raw, object_id_raw = metadata.split(b" ", 2)
-        path = path_raw.decode()
-        if not path.startswith(prefix + "/"):
-            continue
-        relative = Path(path).relative_to(prefix).as_posix()
-        if relative == ".":
-            continue
-        entry_type = "d" if entry_type_raw == b"tree" else "f"
-        mode = "0755" if entry_type == "d" or mode_raw == b"100755" else "0644"
-        content = None
-        if entry_type == "f":
-            content = subprocess.check_output(
-                ["git", "cat-file", "blob", object_id_raw.decode()], cwd=root
-            )
-        entries.append((relative, entry_type, mode, content))
-    assert entries, skill_id
-    digest = hashlib.sha256()
-    for relative, entry_type, mode, content in sorted(entries):
-        digest.update(relative.encode())
-        digest.update(b"\0")
-        digest.update(entry_type.encode())
-        digest.update(b"\0")
-        digest.update(mode.encode())
-        digest.update(b"\0")
-        if content is not None:
-            digest.update(str(len(content)).encode())
-            digest.update(b"\0")
-            digest.update(content)
-    return digest.hexdigest()
-
-
-for skill_id, expected_digest in retired_hermes["skills"].items():
-    assert baseline_tree_digest(skill_id) == expected_digest, skill_id
-
-fixture_root = root / "tests/fixtures/retired-hermes-skill-copies"
-for skill_file in fixture_root.glob("*/*/SKILL.md"):
-    skill_dir = skill_file.parent
-    domain = skill_dir.parent.name
-    skill = skill_dir.name
-    digest = hashlib.sha256()
-    entries = []
-    for path in skill_dir.rglob("*"):
-        relative = path.relative_to(skill_dir).as_posix()
-        entry_type = "d" if path.is_dir() else "f"
-        mode = "0755" if entry_type == "d" or path.stat().st_mode & 0o111 else "0644"
-        content = path.read_bytes() if path.is_file() else None
-        entries.append((relative, entry_type, mode, content))
-    for relative, entry_type, mode, content in sorted(entries):
-        digest.update(relative.encode())
-        digest.update(b"\0")
-        digest.update(entry_type.encode())
-        digest.update(b"\0")
-        digest.update(mode.encode())
-        digest.update(b"\0")
-        if content is not None:
-            digest.update(str(len(content)).encode())
-            digest.update(b"\0")
-            digest.update(content)
-    assert digest.hexdigest() == retired_hermes["skills"][f"{domain}.{skill}"]
-
 policy_paths = [
     root / "AGENT_HOME.md",
     root / "core/policies/work-modes.md",
@@ -247,7 +156,7 @@ assert f"reviewed={len(progress['reviewed_ids'])}" in output, output
 assert f"pending={len(progress['pending_ids'])}" in output, output
 PY
 
-for product in codex claude hermes; do
+for product in codex claude; do
   agent-runtime render --source-root "$REPO_ROOT" --product "$product" >/dev/null
   report="$(agent-runtime list-skills --source-root "$REPO_ROOT" --product "$product" --format json)"
   python3 - "$product" "$report" "$REPO_ROOT/manifests/skills.yaml" <<'PY'

@@ -119,8 +119,7 @@ The sync then uses `agent-hook setup` preview, exact
 preserves unrelated hooks and Codex notification composition while rendering
 one owned dispatcher group for every event/matcher combination. Rollback uses
 the remove operation's own reviewed digest and removes only exact owned
-ingress. Hermes shares the policy/config surface but truthfully remains an
-unsupported native hook runner.
+ingress.
 
 Live apply must run from a durable primary checkout. The sync refuses linked
 worktrees, Codex transient worktrees, and every source root inside

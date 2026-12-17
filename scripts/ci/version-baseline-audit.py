@@ -4,7 +4,7 @@
 The "version baseline" lives in several files with different owners and
 update rules:
 
-  * Product floor (codex / claude / hermes) — source of truth is
+  * Product floor (codex / claude) — source of truth is
     ``manifests/runtime-roots.yaml`` (``min_version`` /
     ``recommended_version`` / ``min_version_effective_from``). It is mirrored,
     by hand, in the ``README.md`` "Version baseline" table and the
@@ -49,18 +49,15 @@ SURFACES_MANIFEST = "manifests/surfaces.yaml"
 HARNESS = {
     "codex": "docs/source/harness-shape-codex.md",
     "claude": "docs/source/harness-shape-claude.md",
-    "hermes": "docs/source/harness-shape-hermes.md",
 }
 
 # Map a product key to how it is labelled in the README table row.
 README_PRODUCT_LABEL = {
     "codex": "Codex CLI",
     "claude": "Claude Code",
-    "hermes": "Hermes Agent",
 }
 
-# npm package per product, for the advisory `report` mode. Hermes has no npm
-# distribution, so it is excluded from the npm availability probe below.
+# npm package per product, for the advisory `report` mode.
 NPM_PACKAGE = {
     "codex": "@openai/codex",
     "claude": "@anthropic-ai/claude-code",
@@ -86,7 +83,7 @@ def runtime_roots_floor():
     """Return {product: {min, recommended, effective}} from runtime-roots."""
     text = _read(RUNTIME_ROOTS)
     out = {}
-    for product in ("codex", "claude", "hermes"):
+    for product in ("codex", "claude"):
         # Scope to the product's block: from `  <product>:` to the next
         # top-level-ish `  <key>:` product or end of file.
         block = re.search(
@@ -310,7 +307,7 @@ def run_check() -> Result:
     manifest_surface_floors = surface_floors()
 
     # Product floor: runtime-roots is the source of truth.
-    for product in ("codex", "claude", "hermes"):
+    for product in ("codex", "claude"):
         truth = roots[product]
         rd_floor, rd_eff = readme[product]
         hs = harness_values(product)
@@ -344,7 +341,7 @@ def run_check() -> Result:
             surface_policy_tag(role),
             "nils-cli-surface-prose",
         )
-    for product in ("codex", "claude", "hermes"):
+    for product in ("codex", "claude"):
         for key in ("minimum", "validated"):
             res.expect(
                 "nils-%s.harness-%s" % (key, product),

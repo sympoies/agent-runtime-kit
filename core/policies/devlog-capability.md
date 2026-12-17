@@ -155,7 +155,7 @@ one kit-level opt-in. Unset or `0` is off. The kit's
 `scripts/render-runtime-env.sh` renders `export DEVLOG_LAYOUT=fragments` only
 when on; when off it renders a shell no-op and leaves inherited environment
 unchanged. `scripts/with-runtime-env.sh <launcher> ...` applies that render before
-Codex, Claude, Hermes, or `agent-session` starts, so child tools inherit it.
+Codex, Claude, or `agent-session` starts, so child tools inherit it.
 Direct launches must source the same rendered environment at shell/service
 startup. The [fold recipe](devlog/ci-fold.md) describes the host/session and CI
 wiring. No product-specific or repository-specific layout choice is added.

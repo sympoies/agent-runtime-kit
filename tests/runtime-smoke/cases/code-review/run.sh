@@ -663,11 +663,6 @@ run_code_review_outcome_routing_probe() {
   rendered_contract_assert_product_omits code-review code-review-specialists codex '`delegate_task`'
   rendered_contract_assert_product_contains code-review code-review-specialists claude '`~/.claude/agents/reviewer-<lens>.md`'
   rendered_contract_assert_product_omits code-review code-review-specialists claude '`delegate_task`'
-  rendered_contract_assert_product_contains code-review code-review-specialists hermes '`delegate_task`'
-  rendered_contract_assert_product_contains code-review code-review-specialists hermes 'generic read-only task for each selected lens'
-  rendered_contract_assert_product_omits code-review code-review-specialists hermes 'managed reviewer'
-  rendered_contract_assert_product_omits code-review code-review-specialists hermes '`reviewer-testing`'
-  rendered_contract_assert_product_omits code-review code-review-specialists hermes '`multi_agent_v1.spawn_agent`'
 }
 
 run_unassigned_delivery_command_regression() {
@@ -688,7 +683,7 @@ import sys
 root = Path(sys.argv[1])
 paths = [root / "core/skills/pr/deliver-pr/SKILL.md.tera"]
 paths += [root / "build" / product / "plugins/pr/skills/deliver-pr/SKILL.md"
-          for product in ("codex", "claude", "hermes")]
+          for product in ("codex", "claude")]
 expected = "be91919734446673cc8ced3c770fc5cb83e0ef6d471f471ad3cd0fdda9b41bca"
 expected_without_accepted = "b651a1c8101dabb0d7218f4d9451034563aebb82153528b43528657b4dea8e26"
 accepted = """  if [ "${REVIEW_ESCAPE_AUTHORIZATION_SOURCE:-}" = policy-grant ]; then

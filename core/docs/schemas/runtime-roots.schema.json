@@ -13,13 +13,12 @@
     },
     "products": {
       "type": "object",
-      "description": "Runtime-root blocks keyed by product. `codex`, `claude`, and `hermes` are required.",
+      "description": "Runtime-root blocks keyed by product. `codex` and `claude` are required.",
       "additionalProperties": false,
-      "required": ["codex", "claude", "hermes"],
+      "required": ["codex", "claude"],
       "properties": {
         "codex": { "$ref": "#/$defs/productRoot" },
-        "claude": { "$ref": "#/$defs/productRoot" },
-        "hermes": { "$ref": "#/$defs/productRoot" }
+        "claude": { "$ref": "#/$defs/productRoot" }
       }
     },
     "host_profiles": {

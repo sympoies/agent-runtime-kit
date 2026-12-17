@@ -172,32 +172,29 @@ class NilsCliVersionPolicyTest(unittest.TestCase):
         manifest_data = load_workflow("docs/source/nils-cli-pin.yaml")
 
         self.assertEqual(yaml_scalar(manifest, "schema_version"), "2")
-        self.assertEqual(yaml_scalar(manifest, "minimum_supported_tag"), "v1.46.14")
-        self.assertEqual(yaml_scalar(manifest, "validated_tag"), "v1.46.14")
+        self.assertEqual(yaml_scalar(manifest, "minimum_supported_tag"), "v1.47.1")
+        self.assertEqual(yaml_scalar(manifest, "validated_tag"), "v1.47.1")
         self.assertNotIn("pinned_tag:", manifest)
-        # Interrupt is part of the whole-policy validation contract. Pre-Interrupt
-        # consumers reject the bundle before even ordinary hooks can dispatch.
-        # The validated release advances independently of the retained minimum.
         self.assertEqual(
             yaml_scalar(manifest, "linux_amd64"),
-            "93eea056b8841e28f26f6258a2d96f14329f3a0be161a29815e4eed176acb4ff",
+            "67a703e2278186ab5d1d8d0155abce9563bf7008308f80ed2cf769340426fd77",
         )
         self.assertEqual(
             yaml_scalar(manifest, "linux_arm64"),
-            "49d1b1331d875c8ac9c9cccd44dec781d166632ac2831f26ab1627f4de194027",
+            "93f7c72cf330874296d87c2f25d7ec1e0012a04888b7c0f7d41cdd7c786fcc29",
         )
         minimum_manifest = read("docs/source/nils-cli-minimum-digest.yaml")
         self.assertEqual(yaml_scalar(minimum_manifest, "schema_version"), "1")
         self.assertEqual(
-            yaml_scalar(minimum_manifest, "minimum_supported_tag"), "v1.46.14"
+            yaml_scalar(minimum_manifest, "minimum_supported_tag"), "v1.47.1"
         )
         self.assertEqual(
             yaml_scalar(minimum_manifest, "linux_amd64"),
-            "93eea056b8841e28f26f6258a2d96f14329f3a0be161a29815e4eed176acb4ff",
+            "67a703e2278186ab5d1d8d0155abce9563bf7008308f80ed2cf769340426fd77",
         )
         self.assertEqual(
             yaml_scalar(minimum_manifest, "linux_arm64"),
-            "49d1b1331d875c8ac9c9cccd44dec781d166632ac2831f26ab1627f4de194027",
+            "93f7c72cf330874296d87c2f25d7ec1e0012a04888b7c0f7d41cdd7c786fcc29",
         )
         required_entries = manifest_data["required_clis"]
         required_clis = {entry["bin"]: entry["min"] for entry in required_entries}
@@ -209,6 +206,7 @@ class NilsCliVersionPolicyTest(unittest.TestCase):
         self.assertEqual(required_clis["review-specialists"], "1.27.27")
         self.assertEqual(required_clis["git-cli"], "1.27.16")
         self.assertEqual(required_clis["agent-hook"], "1.46.14")
+        self.assertEqual(required_clis["agent-runtime"], "1.47.1")
         self.assertNotIn("agent-docs", required_clis)
         minimum = tuple(
             int(part)
@@ -347,7 +345,7 @@ class NilsCliVersionPolicyTest(unittest.TestCase):
 
     def test_candidate_version_must_be_stable_and_not_older_than_validated(self) -> None:
         script = ROOT / "scripts/ci/nils-cli-policy-matrix.py"
-        for candidate in ("v1.46.14", "v1.46.15", "v1.47.0"):
+        for candidate in ("v1.47.1", "v1.47.2", "v1.48.0"):
             with self.subTest(candidate=candidate):
                 subprocess.run(
                     ["python3", str(script), "--assert-candidate-at-least-validated", candidate],
@@ -357,6 +355,7 @@ class NilsCliVersionPolicyTest(unittest.TestCase):
                     text=True,
                 )
         for candidate in (
+            "v1.47.0",
             "v1.42.8",
             "v1.40.5",
             "v1.40.4",
@@ -731,7 +730,7 @@ class NilsCliVersionPolicyTest(unittest.TestCase):
             self.assertNotIn("pinned_tag", surface)
             self.assertIn("linux_amd64", surface)
             self.assertIn("linux_arm64", surface)
-        self.assertIn("ARG NILS_CLI_VERSION=v1.46.14", dockerfile)
+        self.assertIn("ARG NILS_CLI_VERSION=v1.47.1", dockerfile)
         manifest = load_workflow("docs/source/nils-cli-pin.yaml")
         digests = manifest["nils_cli"]["release_sha256"]
         self.assertIn(
@@ -752,10 +751,6 @@ class NilsCliVersionPolicyTest(unittest.TestCase):
         for surface in surfaces:
             self.assertIn("minimum_supported_tag", surface)
             self.assertIn("validated_tag", surface)
-        self.assertNotIn(
-            "Codex/Claude/Hermes",
-            bump_skill,
-        )
         self.assertIn("target-platform-archive-sha256", bump_skill)
         self.assertNotIn("target-linux-amd64-sha256", bump_skill)
         self.assertIn(

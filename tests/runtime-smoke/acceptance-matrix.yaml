@@ -34,7 +34,7 @@ cases:
     mode: deterministic
     fixture_workspace: tests/runtime-smoke/workspaces/basic-repo
     setup: render current product surfaces
-    invocation: verify repository docs placement contract and rendered Codex Claude and Hermes skill files
+    invocation: verify repository docs placement contract and rendered Codex and Claude skill files
     expected_exit_code: 0
     expected_artifacts: rendered skill files
     cleanup: temp-output-only
@@ -101,7 +101,7 @@ cases:
     setup: render current product surfaces
     invocation: verify the reusable direct and codex-cli-supervised execution capsule workflow
     expected_exit_code: 0
-    expected_artifacts: Codex Claude and Hermes rendered skill files with direct supervised and host-access boundaries
+    expected_artifacts: Codex and Claude rendered skill files with direct supervised and host-access boundaries
     cleanup: temp-output-only
     expected_disposition: pass
     skip_policy: none
