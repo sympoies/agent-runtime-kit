@@ -599,10 +599,9 @@ SH
     # shellcheck disable=SC1091
     SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
     SOURCE_ROOT="$no_origin_source_root"
-    is_managed_rendered_home_prompt_target codex \
-      "$lookalike_source_root/build/codex/AGENT_HOME.md"
+    is_managed_runtime_kit_checkout_root "$lookalike_source_root"
   ); then
-    echo "home prompt ownership accepted inherited Git origin configuration" >&2
+    echo "checkout ownership accepted inherited Git origin configuration" >&2
     return 1
   fi
 
@@ -626,10 +625,9 @@ SH
       # shellcheck disable=SC1091
       SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
       SOURCE_ROOT="$no_origin_source_root"
-      is_managed_rendered_home_prompt_target codex \
-        "$lookalike_source_root/build/codex/AGENT_HOME.md"
+      is_managed_runtime_kit_checkout_root "$lookalike_source_root"
     ); then
-      echo "home prompt ownership accepted malformed local origin: $origin_mutation" >&2
+      echo "checkout ownership accepted malformed local origin: $origin_mutation" >&2
       return 1
     fi
   done
