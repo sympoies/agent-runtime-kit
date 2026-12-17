@@ -19,8 +19,9 @@ rather than waiting for the finish line.
 
 ## Trigger
 
-The **Must** half applies in a repository that has `docs/devlog/` or
-`docs/source/devlog/`. In a repository with neither, only the first **Never**
+The **Must** half applies in a repository that has `docs/devlog/README.md` or
+`docs/source/devlog/README.md`. For bare directories see [Detection](#detection).
+In a repository with neither directory, only the first **Never**
 applies: that repository is not missing anything.
 
 - **Must**: search the log before changing a contract, schema, guardrail, or

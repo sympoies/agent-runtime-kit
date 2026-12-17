@@ -27,8 +27,9 @@ class DevlogCapabilityRoutingTests(unittest.TestCase):
             with self.subTest(product=product):
                 home = words(f"tests/golden/{product}/AGENT_HOME.md")
                 self.assertIn(f"`{POLICY}`", home)
-                self.assertIn("`docs/devlog/`", home)
-                self.assertIn("`docs/source/devlog/`", home)
+                for directory in ("docs/devlog", "docs/source/devlog"):
+                    self.assertIn(f"`{directory}/README.md`", home)
+                    self.assertNotIn(f"`{directory}/`", home)
 
     def test_this_kit_source_render_split_log_exists(self) -> None:
         self.assertTrue((REPO_ROOT / "docs/source/devlog/README.md").is_file())

@@ -100,86 +100,13 @@ using this narrow admission path.
 
 ### Adaptive checkout writer lease
 
-- Supported PreToolUse hooks coordinate one writer lease per physical Git
-  checkout. Explicit edit tools participate unconditionally; Bash participates
-  only for conservative high-confidence mutations, recursively recognizing
-  known shell / `agent-run exec` wrappers. Read-only inspection stays available.
-  Cross-repository shell mutations must still run with each target repository
-  as CWD except for explicitly target-aware managed worktree removal and a
-  repo-scoped `semantic-commit … --repo <path>` commit, which the guard
-  evaluates on the resolved target checkout so coupled cross-repository delivery
-  can commit into a second repository's managed worktree without switching CWD.
-  Both carve-outs require the target-aware command to be its command's sole
-  mutation; raw `git -C <path>` / `--git-dir` mutations stay CWD-scoped.
-  Cross-repository staging is a separate tool call: set the tool call's
-  top-level `workdir` to the target checkout and run
-  `git add -- <owned-paths>` there. Do not encode that transition with shell
-  `cd`, raw `git -C`, or nested `agent-run exec --cwd`; if the host cannot
-  attest a target workdir, continue from a managed session rooted at the target
-  checkout.
-- A clean linked worktree can acquire a lease. The primary checkout has a
-  narrow direct-edit exception: it must be clean, on the resolved default
-  branch, outside an existing Git operation, and free of a live foreign lease.
-  This editing exception does not itself authorize a commit or delivery mode.
-  Only the current-request default-branch authorization plus its exact CLI shape
-  can extend it to one commit.
-- Once acquired, the owning session refreshes its lease and may continue after
-  its own edits dirty the checkout, including resolving a Git operation it
-  initiated after acquisition. A live foreign lease, dirty checkout without a
-  matching lease, or pre-existing merge/rebase/cherry-pick/revert/bisect state
-  blocks mutation and routes the agent to a managed worktree.
-- A sole git recovery command (`git rebase|merge|cherry-pick|revert|am
-  --abort`, or `--quit`) is always admitted by the checkout writer lease — even
-  without owning the lease — because aborting restores the clean pre-operation
-  state and authors no content. This lets a checkout that is stuck mid-operation
-  recover in place instead of being discarded; `--continue`/`--skip` advance the
-  operation and stay gated. The carve-out is as narrow as `git-cli worktree add`:
-  one recovery command, no co-resident mutation, and no output redirect.
-- Lease state uses a privacy-safe session digest plus a checkout-instance
-  sentinel stored under the checkout's Git admin directory. Removing and
-  recreating a linked worktree therefore cannot inherit its predecessor's
-  ownership. The default lease lifetime is eight hours and may be tuned with
-  `AGENT_RUNTIME_CHECKOUT_LEASE_TTL_SECONDS`; an expired foreign lease is
-  reclaimable only while the checkout is clean.
-- Missing session identity or unwritable/malformed lease state fails closed for
-  explicit mutations. Stop releases only a clean lease owned by its matching
-  session and prunes stale lease records for physically removed worktrees while
-  retaining stable per-checkout lock inodes; otherwise it reports and retains
-  ownership. Stop never deletes a worktree, branch, commit, or dirty file.
-- Dirty-checkout takeover is available only when the launch environment sets
-  `AGENT_RUNTIME_DIRTY_CHECKOUT_ADOPTION` to `1`. A private
-  `UserPromptSubmit` advisory binds a one-time five-minute challenge to the
-  current session, user turn, checkout instance, and exact `git-cli worktree
-  dirty-snapshot`. Remain read-only for Q&A. Before implementation, present the
-  warned choice and obtain explicit authorization for that exact state; otherwise
-  use `git-cli worktree add`. Never infer authorization from the task or invoke
-  `adopt-dirty` merely because the challenge exists.
-- After authorization, run only the displayed sole adoption command unchanged.
-  Use the hook's launcher to pass the challenge through a file descriptor:
-  `checkout-lease-guard.py adopt-dirty --reason-file <file> <<< <bearer>`.
-  The PreToolUse gate requires the resolved managed executable or the hook's own
-  launcher path and binds challenge consumption to the issuing agent session. The released CLI rechecks the snapshot and competing lease
-  under the lock, consumes the challenge once, and writes matching
-  receipt/lease-v2 provenance. Same-session refresh preserves that embedded
-  provenance. Revoke only through `git-cli worktree revoke-dirty` with the
-  matching receipt and owning session; adoption and revocation never stash,
-  reset, clean, stage, commit, or otherwise change checkout content.
-- Keep the bearer and local adoption evidence
-  private. Provider-visible adoption records may state that governed adoption
-  occurred and cite validation outcomes, but must not contain the challenge, raw
-  prompt, reason text, filenames, paths, diffs, or file contents.
-  Missing/expired/malformed challenges, snapshot drift, foreign ownership,
-  unsupported dirty state, or CLI failure returns to the ordinary fail-closed
-  worktree guidance.
-- A dirty checkout may admit one narrow ref-only operation through the resolved
-  `git` executable without acquiring a lease: selected branch delete/move/copy
-  forms, tag deletion, or lightweight/forced tag creation with explicit
-  `--no-sign`. The command must be the sole mutation with no redirect, dynamic
-  argument, command-local executable/Git retargeting, or executable
-  `reference-transaction` hook. Live foreign ownership, stale/unowned lease
-  state, Git operations, and an off-default primary checkout still block. Any
-  file/index write—also with untracked-only dirt—or compound ref-plus-file command
-  remains blocked. Codex and Claude enforce this hook contract.
+When enforcement is enabled, one writer owns each physical checkout. Work
+from the target checkout. On refusal, stay read-only there and use a clean
+managed worktree. Preserve foreign work and never bypass a lease.
+Read the [lease rules](references/git-delivery.md#adaptive-checkout-writer-lease)
+before any exception, cross-checkout mutation, adoption or recovery. Dirty
+adoption requires explicit approval for the exact snapshot. Keep challenges
+and local evidence private.
 
 ### Terminal local cleanup
 
