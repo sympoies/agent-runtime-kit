@@ -146,6 +146,83 @@ class AgyHomePolicy(unittest.TestCase):
                         self.invoke("--apply", ok=False)
                     self.assertEqual({f.name: f.read_bytes() for f in store.iterdir()}, expected)
 
+    def interrupt(self, action, target, *, fail=False):
+        # Pause at the real namespace operation, after the last ownership read.
+        hook = self.root / "sitecustomize.py"
+        hook.write_text("""
+import os
+import subprocess
+import sys
+
+target = os.environ["INJECT_AT"]
+def audit(event, args):
+    global target
+    if event not in ("os.rename", "os.remove", "os.link") or not target:
+        return
+    if target not in args[:2]:
+        return
+    path, target = target, None
+    if os.environ["FAIL_WRITE"] == "1":
+        if args[1] != path:
+            target = path
+            return
+        raise OSError("injected publication failure")
+    subprocess.run([sys.executable, "-I", "-S", "-c",
+                    "import os, sys; os.replace(sys.argv[1], sys.argv[2])",
+                    os.environ["COMPETITOR"], path], check=True)
+
+sys.addaudithook(audit)
+""")
+        competitor = self.root / "replacement"
+        competitor.write_bytes(b"foreign content")
+        with patch.dict(os.environ, PYTHONPATH=str(self.root), INJECT_AT=str(target),
+                        FAIL_WRITE="1" if fail else "0", COMPETITOR=str(competitor)):
+            self.invoke(action, ok=False)
+
+    def test_replacement_at_final_mutation_is_preserved(self):
+        self.invoke("--apply")
+        original = {path: path.read_bytes() for path in (self.policy, self.receipt)}
+        for action in ("--apply", "--remove"):
+            for target in original:
+                with self.subTest(action=action, target=target.name):
+                    for path, content in original.items():
+                        path.write_bytes(content)
+                    before = target.read_bytes()
+                    self.interrupt(action, target)
+                    self.assertEqual(target.read_bytes(), b"foreign content")
+                    target.write_bytes(before)
+                    self.consume()
+
+    def test_second_write_failure_restores_the_previous_pair(self):
+        with self.subTest(existing=False):
+            self.interrupt("--apply", self.receipt, fail=True)
+            self.assertFalse(self.policy.exists())
+            self.assertFalse(self.receipt.exists())
+
+    def test_second_write_failure_on_refresh_is_recoverable(self):
+        self.invoke("--apply")
+        before = self.policy.read_bytes(), self.receipt.read_bytes()
+        self.template.write_text(self.template.read_text() + "\nUpdated.\n")
+        self.interrupt("--apply", self.receipt, fail=True)
+        self.assertEqual((self.policy.read_bytes(), self.receipt.read_bytes()), before)
+        self.invoke("--apply")
+        self.assertIn("Updated.", self.consume())
+
+    def test_matching_digest_does_not_authorize_malformed_policy(self):
+        self.invoke("--apply")
+        policy = self.policy.read_bytes()
+        record = json.loads(self.receipt.read_bytes())
+        foreign = f"foreign content `{self.guides}/`".encode()
+        for data in (policy[:-500], policy * 2, foreign):
+            record["sha256"] = hashlib.sha256(data).hexdigest()
+            for action in ("--check", "--apply", "--remove"):
+                with self.subTest(length=len(data), action=action):
+                    self.policy.write_bytes(data)
+                    self.receipt.write_text(json.dumps(record))
+                    self.invoke(action, ok=False)
+                    self.assertEqual(self.policy.read_bytes(), data)
+                    self.assertEqual(json.loads(self.receipt.read_text()), record)
+
     def test_failed_render_keeps_the_previous_pair(self):
         self.invoke("--apply")
         original = (self.policy.read_bytes(), self.receipt.read_bytes())
