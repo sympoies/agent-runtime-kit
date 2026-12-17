@@ -115,7 +115,7 @@ copyable prompt in
 
 ## Development workflow
 
-The compact home policy is auto-loaded and names the installed checkout’s
+Codex and Claude auto-load the home policy, which names the installed checkout’s
 `core/policies/` path. Run `bash scripts/sync-runtime-surfaces.sh
 --check-home-policy` to check the installed links and policies directory. Each repository declares its finish-line validation in
 a root `VALIDATION.toml`; the finish-line hooks enforce it.
@@ -140,7 +140,7 @@ render, drift-audit, smoke-test, and coupled `nils-cli` detail.
 
 ```text
 .
-├── AGENT_HOME.md        # shared home-scope policy for Codex and Claude
+├── AGENT_HOME.md        # shared home policy for Codex, Claude and agy
 ├── AGENTS.md            # repo-local policy for this checkout
 ├── DEVELOPMENT.md       # concise contributor principles and finish-line routing
 ├── RELEASING.md         # how the GHCR container image is versioned and cut
@@ -189,6 +189,17 @@ The skill catalog is summarized in [`core/skills/README.md`](core/skills/README.
 
 ## Policy wiring
 
+For agy author sessions, follow the [opt-in home policy instructions](docs/source/development-reference.md#opt-in-agy-author-policy).
+The launcher verifies the installed policy and includes it in the initial
+prompt. The default sync manages only the two linked homes below.
+
+Use a trusted agy state directory with a **single local writer**. Run install,
+refresh, check and removal one at a time. Wait for each to finish before
+editing either file. Concurrent edits can be lost during rollback. The receipt
+detects drift against the recorded digest. Someone who rewrites both the policy
+and the receipt can change the rules while retaining the required markers.
+A successful check therefore cannot establish who approved the policy.
+
 ```text
 AGENT_HOME.md   <- single source of global agent policy
        ^                 ^
@@ -214,5 +225,5 @@ source repo is the active project.
 - [`docs/source/macos-agent-bootstrap-prompt.md`](docs/source/macos-agent-bootstrap-prompt.md):
   copyable macOS agent prompt for clean zsh-kit / agent-runtime-kit setup.
 - [`core/skills/README.md`](core/skills/README.md): skill catalog by category and series.
-- [`AGENT_HOME.md`](AGENT_HOME.md): global agent policy rendered for both products.
+- [`AGENT_HOME.md`](AGENT_HOME.md): shared home policy template.
 - [`AGENTS.md`](AGENTS.md): project-scope policy and current boundaries.

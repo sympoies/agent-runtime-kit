@@ -281,6 +281,7 @@ banner 3 "agent-runtime render --target home-prompt + --product codex"
 agent-runtime render --target home-prompt
 agent-runtime render --target home-prompt --product codex
 agent-runtime render --target home-prompt --product claude
+agent-runtime render --target home-prompt --product agy
 agent-runtime render --product codex
 
 # -----------------------------------------------------------------------------
@@ -303,6 +304,7 @@ agent-runtime render --target home-prompt >/dev/null
 agent-runtime render --target home-prompt --update-golden >/dev/null
 agent-runtime render --target home-prompt --product codex >/dev/null
 agent-runtime render --target home-prompt --product claude >/dev/null
+agent-runtime render --target home-prompt --product agy --update-golden >/dev/null
 agent-runtime render --product codex --update-golden >/dev/null
 agent-runtime render --product claude --update-golden >/dev/null
 agent-runtime render --target support-matrix --update-golden >/dev/null
@@ -502,6 +504,7 @@ python3 tests/ci/test_runtime_python_resolver.py
 # Installed Claude/Codex home policy must outlive disposable build output, and
 # its loss must be detectable by the read-only owner probe (#319).
 python3 tests/ci/test_home_policy_lifetime.py
+python3 tests/ci/test_agy_home_policy.py
 python3 tests/ci/test_sync_pull_reload.py
 python3 tests/ci/test_retired_bootstrap_contract.py
 # Qualify the local formatter contract without depending on the runner's shfmt.

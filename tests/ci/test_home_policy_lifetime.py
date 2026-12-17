@@ -273,6 +273,9 @@ class HomePolicyLifetimeTests(unittest.TestCase):
             ["bash", str(SYNC), "--source-root", str(checkout), "--product", "both", "--check-home-policy"],
             env=env, stdout=subprocess.PIPE, text=True, check=True).stdout)
         self.assertTrue(report["ok"], report)
+        self.assertEqual({item["product"] for item in report["products"]}, set(PRODUCTS))
+        self.assertFalse((home / "state/agent-runtime-kit/agy").exists())
+        self.assertFalse((checkout / "build/agy").exists())
         for link in (home / ".codex/AGENTS.md", home / ".claude/CLAUDE.md"):
             self.assertTrue(link.read_text().strip())
             self.assertNotIn("/build/", os.readlink(link))

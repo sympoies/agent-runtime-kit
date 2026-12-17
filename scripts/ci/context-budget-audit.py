@@ -122,6 +122,13 @@ BUDGETS = [
         "override": None,
     },
     {
+        "id": "rendered-agent-home.agy",
+        "description": "Rendered agy opt-in home policy (AGENT_HOME).",
+        "measure": ("file", "build/agy/AGENT_HOME.md"),
+        "target": HOME_PROMPT_TARGET,
+        "override": None,
+    },
+    {
         "id": "edit-phase-required-reading.project-dev",
         "description": "Edit contract the home policy routes edits to.",
         "measure": ("doc-set", ["core/policies/files-hooks-validation.md"]),
@@ -153,6 +160,7 @@ REQUIRED_MEASURED_IDS = frozenset({
     "rendered-agent-home.codex",
     "rendered-agent-home.claude",
     "rendered-agent-home.neutral",
+    "rendered-agent-home.agy",
     "edit-phase-required-reading.project-dev",
     "delivery-phase-required-reading.project-dev",
 })

@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HOME_PRODUCTS = ("codex", "claude", "neutral")
+HOME_PRODUCTS = ("codex", "claude", "neutral", "agy")
 SHARED_HOME_PRODUCTS = ["codex", "claude"]
 HOME_PRODUCT_EXCEPTIONS = {
     "core/policies/code-review-delegation-codex.md": "codex",
@@ -230,7 +230,8 @@ class PolicySimplificationContractTests(unittest.TestCase):
     def test_decisions_and_review_follow_assignment(self) -> None:
         for product, tool in (("codex", "`request_user_input`"),
                               ("claude", "`AskUserQuestion`"),
-                              ("neutral", "harness question tool")):
+                              ("neutral", "harness question tool"),
+                              ("agy", "harness question tool")):
             with self.subTest(product=product):
                 home = " ".join(read(f"build/{product}/AGENT_HOME.md").split())
                 self.assertIn("Use the repository decision channel", home)
