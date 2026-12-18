@@ -12,7 +12,7 @@ description: >
 
 Prereqs:
 
-- Python 3.11 or newer is available on `PATH` (used by the bundled `topic_radar.py` script, which is stdlib-only).
+- Python 3.9 or newer is available on `PATH` (used by the bundled `topic_radar.py` script, which is stdlib-only).
 - Network access for live lookups.
 - Optional upstreams may rate-limit anonymous requests; the skill must degrade per-source instead of failing the whole digest.
 - Polymarket source support prefers read-only MCP tool output when available; otherwise the bundled `polymarket-readonly` fallback (when the

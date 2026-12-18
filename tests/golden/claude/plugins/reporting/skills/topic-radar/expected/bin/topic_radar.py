@@ -17,7 +17,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -319,7 +319,7 @@ class UnsafeXmlError(ValueError):
 
 
 def now_utc() -> datetime:
-    return datetime.now(UTC)
+    return datetime.now(timezone.utc)
 
 
 def iso_now() -> str:
@@ -335,10 +335,10 @@ def parse_iso_datetime(value: str | None) -> datetime | None:
     try:
         if text.endswith("Z"):
             text = f"{text[:-1]}+00:00"
-        return datetime.fromisoformat(text).astimezone(UTC)
+        return datetime.fromisoformat(text).astimezone(timezone.utc)
     except ValueError:
         try:
-            return parsedate_to_datetime(value).astimezone(UTC)
+            return parsedate_to_datetime(value).astimezone(timezone.utc)
         except (TypeError, ValueError, AttributeError):
             return None
 
@@ -349,7 +349,7 @@ def parse_compact_gdelt_datetime(value: str | None) -> str | None:
     text = value.strip()
     for fmt in ("%Y%m%dT%H%M%SZ", "%Y%m%d%H%M%S"):
         try:
-            return datetime.strptime(text, fmt).replace(tzinfo=UTC).isoformat().replace("+00:00", "Z")
+            return datetime.strptime(text, fmt).replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
         except ValueError:
             continue
     return value
@@ -377,7 +377,7 @@ def parse_month_arg(value: str) -> tuple[date, date]:
 
 
 def utc_midnight(value: date) -> datetime:
-    return datetime(value.year, value.month, value.day, tzinfo=UTC)
+    return datetime(value.year, value.month, value.day, tzinfo=timezone.utc)
 
 
 def end_exclusive(value: date) -> datetime:
@@ -1699,7 +1699,7 @@ def strip_official_categories(value: str) -> str:
 
 def parse_month_date(value: str) -> str:
     try:
-        return datetime.strptime(value, "%b %d, %Y").replace(tzinfo=UTC).isoformat().replace("+00:00", "Z")
+        return datetime.strptime(value, "%b %d, %Y").replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
     except ValueError:
         return value
 

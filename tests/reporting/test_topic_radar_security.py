@@ -11,7 +11,7 @@ import tempfile
 import threading
 import unittest
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -83,7 +83,7 @@ class TopicRadarSecurityTest(unittest.TestCase):
                 self.assertIn("`ai-tech` (default)", (root / "SKILL.md").read_text())
 
     def radar_args(self) -> SimpleNamespace:
-        start = datetime(2026, 6, 19, tzinfo=topic_radar.UTC)
+        start = datetime(2026, 6, 19, tzinfo=timezone.utc)
         return SimpleNamespace(
             cache_context=None,
             cache_dir=None,
