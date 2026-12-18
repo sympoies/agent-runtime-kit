@@ -95,6 +95,11 @@ run_topic_radar_security_probe() {
   PYTHONDONTWRITEBYTECODE=1 python3 "$REPO_ROOT/tests/reporting/test_topic_radar_security.py"
 }
 
+run_topic_radar_python_floor_probe() {
+  require_reporting_bin python3 || return 1
+  PYTHONDONTWRITEBYTECODE=1 python3 "$REPO_ROOT/tests/reporting/test_topic_radar_python_floor.py"
+}
+
 run_reporting_outcome_routing_probe() {
   local daily="$REPO_ROOT/core/skills/reporting/daily-brief/SKILL.md.tera"
   local retro="$REPO_ROOT/core/skills/reporting/project-retro/SKILL.md.tera"
@@ -118,6 +123,7 @@ record_case "reporting.daily-brief" "daily-brief backend topic-radar sample JSON
 record_case "reporting.project-retro" "project-retro repo-retro JSON report passed against temp git workspace" run_project_retro_probe
 record_case "reporting.topic-radar" "topic-radar sample JSON and markdown probes passed without network" run_topic_radar_probe
 record_case "reporting.topic-radar-security" "topic-radar rejects oversized bodies, unsafe XML, and cross-host redirects" run_topic_radar_security_probe
+record_case "reporting.topic-radar-python-floor" "topic-radar source stays within the declared Python 3.9 stdlib floor" run_topic_radar_python_floor_probe
 record_case "reporting.outcome-routing" "report outcomes select collection and artifact bookkeeping internally" run_reporting_outcome_routing_probe
 
 exit "$failures"
