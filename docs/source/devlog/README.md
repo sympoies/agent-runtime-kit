@@ -81,5 +81,7 @@ are optional: omit the whole section rather than leaving a placeholder in it.
 
 <!-- devlog-pending-index -->
 
+- [2026-12-23-guard-environment-dumps](pending/2026-12-23-guard-environment-dumps.md)
+- [2026-12-15-retire-shared-recall-4733](pending/2026-12-15-retire-shared-recall-4733.md)
 - [2026-12-02-route-claude-tool-completion-activity-18ed64d3da7a4d70-156491](pending/2026-12-02-route-claude-tool-completion-activity-18ed64d3da7a4d70-156491.md)
 - [2026-11-06-human-docs-checks](pending/2026-11-06-human-docs-checks.md)

@@ -490,7 +490,8 @@ This skill owns scope judgment and the ordered lifecycle checklist for adding a
 repo-owned skill. It does not hide broad YAML rewrites inside prose. If repeated
 adds require structured mutation, dry-run/apply plans, or reference graph
 output, extract that behavior to released `nils-cli` first and then call it
-from this workflow.
+from this workflow, following
+[Commands for procedures](../../core/policies/commands-and-documents.md).
 
 ### Managed skill removal
 

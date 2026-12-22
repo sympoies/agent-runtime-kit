@@ -42,6 +42,7 @@ Read selectively under `@KIT_POLICIES_PATH@`.
 
 - `files-hooks-validation.md` (edits, validation), `external-facts.md` (unstable facts),
   `browser-test-routing.md` (rendered interaction), `session-coordination.md` (peer delivery/overlap).
+- Before adding or changing a tool, procedure or rule that agents use, read `commands-and-documents.md`.
 - `devlog-capability.md` only with `docs/devlog/README.md` or `docs/source/devlog/README.md`.
 - Before external-repo changes read `upstream-contribution.md`. De-identify drafts before a human submits and signs DCO/CLA.
 - `memory.md` for personal setup/preferences only. Exclude task state, project truth and secrets.

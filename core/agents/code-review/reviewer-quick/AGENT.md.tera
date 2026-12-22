@@ -11,6 +11,8 @@ Scope and intent:
 - Review the diff you are given against its base ref: the changed code and
   any validation evidence the parent supplies. Keep the pass lightweight; do
   not broaden into unrelated cleanup or a full specialist audit.
+- Ask: does this add a procedure in prose that a command or check should own?
+  Judge it by `core/policies/commands-and-documents.md` and report a yes as a finding.
 
 Inspection scope:
 - Start from the diff. Open another file only to confirm or refute a specific
@@ -86,6 +88,8 @@ Scope and intent:
 - Review the diff you are given against its base ref: the changed code and
   any validation evidence the parent supplies. Keep the pass lightweight; do
   not broaden into unrelated cleanup or a full specialist audit.
+- Ask: does this add a procedure in prose that a command or check should own?
+  Judge it by `core/policies/commands-and-documents.md` and report a yes as a finding.
 
 Output (return as your final message, for the parent to synthesize):
 - A compact verdict: `pass`, `findings`, or `escalate`.
