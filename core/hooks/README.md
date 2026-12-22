@@ -64,8 +64,9 @@ value. Other tools, including `grep -c`, are outside this narrow command guard.
 This is not a general shell sandbox: scripts, dynamic shell expressions, remote
 commands and other ways of reading values require the caller's usual care.
 
-By default the path patterns are `*.env`, `*.enc.*`, and `~/.ssh/*` except `config`, `known_hosts` and `*.pub`. A pattern that starts
-with `!` is an exception to the others. Set
+By default the path patterns are `*.env`, `*.enc.*`, and `~/.ssh/*` except
+`config`, `known_hosts` and `*.pub`. A pattern that starts with `!` is an
+exception to the others. Set
 `AGENT_RUNTIME_SENSITIVE_PATH_PATTERNS` in the deployment environment to a
 newline-separated replacement list; patterns use shell-style wildcards against
 absolute paths, and `~` expands to the deployment user's home. An empty list
