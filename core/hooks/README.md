@@ -44,12 +44,17 @@ fails closed. It keeps secret values out of the transcript in two ways:
   `head`, `tail`, `less`, and `bat`) when an argument matches a sensitive path
   pattern. Writing such a file (`cat > sample.env`, `sed -i`) stays allowed.
 - **Environment:** it refuses a listing that shows values (`env`, `printenv`,
-  `set`, `export -p`, `declare -x`, `tmux show-environment`), and printing a
-  variable whose name ends in `_TOKEN` with `echo`, `printf` or `printenv`.
+  `set`, `export -p`, `declare -x`, `tmux show-environment`, or reading
+  `/proc/<pid>/environ`), and printing a variable whose name ends in `_TOKEN`
+  with `echo`, `printf` or `printenv`. Capturing a value with `$(...)` without
+  printing it stays allowed.
+
+Plain `env | cut -d= -f1` is allowed too, but it shows later lines of a
+multi-line value in full. The NUL-separated form below does not.
 
 | To do this | Use |
 | --- | --- |
-| List variable names | `awk 'BEGIN { for (name in ENVIRON) print name }'`, or pipe the listing to `cut -d= -f1` |
+| List variable names | `awk 'BEGIN { for (name in ENVIRON) print name }'` or `env -0 \| cut -z -d= -f1` |
 | Read one ordinary variable | `printenv NAME` |
 | Check that a token is set | `echo "${NAME:+set}"` |
 | Pass a token to a program | Pipe `printf` into it, for example `curl -K -` |
@@ -59,8 +64,7 @@ value. Other tools, including `grep -c`, are outside this narrow command guard.
 This is not a general shell sandbox: scripts, dynamic shell expressions, remote
 commands and other ways of reading values require the caller's usual care.
 
-By default the path patterns are `*.env`, `*.enc.*`, `/proc/*/environ`, and
-`~/.ssh/*` except `config`, `known_hosts` and `*.pub`. A pattern that starts
+By default the path patterns are `*.env`, `*.enc.*`, and `~/.ssh/*` except `config`, `known_hosts` and `*.pub`. A pattern that starts
 with `!` is an exception to the others. Set
 `AGENT_RUNTIME_SENSITIVE_PATH_PATTERNS` in the deployment environment to a
 newline-separated replacement list; patterns use shell-style wildcards against

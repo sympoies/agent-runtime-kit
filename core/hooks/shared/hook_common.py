@@ -3595,6 +3595,8 @@ class SimpleCommand(list[str]):
     """Words of one simple command, linked to the pipeline stage it feeds."""
 
     piped_to: SimpleCommand | None = None
+    # The words are a `case` pattern (`name)`), not a command.
+    case_label = False
 
 
 def _checked_simple_commands(command: str) -> list[list[str]] | None:
@@ -3605,16 +3607,26 @@ def _checked_simple_commands(command: str) -> list[list[str]] | None:
     commands: list[list[str]] = []
     current = SimpleCommand()
     upstream: SimpleCommand | None = None
+    duplicating: SimpleCommand | None = None
+    depth = 0
     for token in [*tokens, ";"]:
         if not is_shell_separator(token):
             current.append(token)
             continue
-        if current:
-            commands.append(current)
-            if upstream is not None:
-                upstream.piped_to = current
-            upstream = current if token in {"|", "|&"} else None
-            current = SimpleCommand()
+        depth += token.count("(") - token.count(")")
+        if depth < 0:
+            current.case_label = True
+            depth = 0
+        if not current:
+            continue
+        commands.append(current)
+        # The tokenizer splits `2>&1`; its tail still belongs to the same stage.
+        stage = duplicating if duplicating is not None else current
+        if upstream is not None:
+            upstream.piped_to = stage
+        duplicating = stage if token == "&" and re.fullmatch(r"\d*[<>]", current[-1]) else None
+        upstream = stage if re.fullmatch(r"\|&?;*", token) else None
+        current = SimpleCommand()
     return commands
 
 

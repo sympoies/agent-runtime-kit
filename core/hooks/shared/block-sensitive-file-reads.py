@@ -12,12 +12,12 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 from hook_common import (
     ALLOW,
-    SimpleCommand,
     command_from,
     effective_workdir,
     emit_block,
     invocation_tokens,
     invocation_without_redirections,
+    is_assignment,
     output_redirect_targets,
     read_payload,
     scoped_simple_commands_with_nested_shells,
@@ -26,12 +26,15 @@ from hook_common import (
 PATTERN_ENV = "AGENT_RUNTIME_SENSITIVE_PATH_PATTERNS"
 # A leading `!` marks an exception to the other patterns.
 DEFAULT_PATTERNS = (
-    "*.env", "*.enc.*", "/proc/*/environ",
-    "~/.ssh/*", "!~/.ssh/config", "!~/.ssh/known_hosts", "!~/.ssh/*.pub",
+    "*.env", "*.enc.*", "~/.ssh/*",
+    "!~/.ssh/config", "!~/.ssh/known_hosts", "!~/.ssh/*.pub",
 )
 READERS = frozenset({"cat", "awk", "sed", "head", "tail", "less", "bat"})
-# Stages that still show a token value piped into them.
-TEXT_FILTERS = READERS | {"tee", "grep", "rg", "cut", "sort", "tr", "fold", "rev", "base64", "xxd", "od"}
+# Stages that still show a value piped into them.
+TEXT_FILTERS = READERS | {
+    "tee", "grep", "rg", "cut", "sort", "uniq", "tr", "fold", "rev", "strings", "base64", "xxd", "od",
+}
+ENVIRON_FILE = re.compile(r"/proc/[^/]+/environ")
 TOKEN_NAME = re.compile(r"\w*_TOKEN")
 # `${NAME:+word}` and `${#NAME}` never expand to the value.
 TOKEN_VALUE = re.compile(r"\$(?:\w*_TOKEN\b|\{\w*_TOKEN(?!:?\+|\w))")
@@ -57,25 +60,43 @@ def matches_path(argument: str, cwd: Path, patterns: tuple[str, ...]) -> bool:
     )
 
 
+def redirected_words(simple: list[str], operator: str) -> list[str]:
+    """Return the words attached to one input redirection operator."""
+    found = []
+    for index, token in enumerate(simple):
+        match = re.fullmatch(rf"\d*{operator}([^<&].*)?", token)
+        if match:
+            found += [match.group(1)] if match.group(1) else simple[index + 1 : index + 2]
+    return found
+
+
+def command_words(simple: list[str]) -> tuple[str, list[str]]:
+    invocation = invocation_tokens(invocation_without_redirections(simple))
+    return (Path(invocation[0]).name, invocation[1:]) if invocation else ("", [])
+
+
 def environment_read(simple: list[str]) -> list[str] | None:
     """Return the names a command prints from an environment; ``[]`` means all."""
     words = invocation_without_redirections(simple)
-    invocation = invocation_tokens(words)
-    if not invocation:
+    name, args = command_words(simple)
+    if any(ENVIRON_FILE.fullmatch(path) for path in [*words, *redirected_words(simple, "<")]):
+        return [] if name in TEXT_FILTERS or Path(words[0]).name == "xargs" else None
+    if not name:
         # The parser resolves `env` without a command to an empty invocation.
-        lists = any(Path(word).name == "env" for word in words)
+        lists = any(Path(word).name == "env" for word in words if not is_assignment(word))
         return [] if lists and not {"-v", "-V", "--version", "--help"} & set(words) else None
-    name, args = Path(invocation[0]).name, invocation[1:]
+    options = "".join(arg for arg in args if arg.startswith("-"))
+    names = [arg for arg in args if not arg.startswith("-")]
     if name == "printenv":
-        return [arg for arg in args if not arg.startswith("-")]
+        return names
     if name == "set" and not args:
         return []
-    if name in {"export", "declare", "typeset"}:
-        names = [arg for arg in args if not re.fullmatch(r"-[px]+", arg)]
-        return names if not names or "-p" in args else None
+    if name in {"export", "declare", "typeset"} and "f" not in options.lower():
+        return names if not names or "p" in options else None
     if name == "tmux":
         for index, arg in enumerate(args):
-            if arg in {"show-environment", "showenv"}:
+            # tmux accepts any unambiguous prefix of a command name.
+            if re.fullmatch(r"showenv|show-e[a-z]*", arg):
                 rest = args[index + 1 :]
                 return [
                     word for position, word in enumerate(rest)
@@ -93,10 +114,7 @@ def writes_to_file(simple: list[str]) -> bool:
 
 def drops_values(simple: list[str]) -> bool:
     """Recognize a filter that keeps only names or counts of ``NAME=value`` lines."""
-    invocation = invocation_tokens(simple)
-    if not invocation:
-        return False
-    name, args = Path(invocation[0]).name, invocation[1:]
+    name, args = command_words(simple)
     if name == "wc":
         return True
     if name == "grep":
@@ -113,46 +131,59 @@ def drops_values(simple: list[str]) -> bool:
     return False
 
 
-def prints_environment_values(simple: list[str]) -> bool:
-    if writes_to_file(simple):
+def pipeline(simple: list[str]) -> list[list[str]]:
+    stages = [simple]
+    while getattr(stages[-1], "piped_to", None) is not None:
+        stages.append(stages[-1].piped_to)
+    return stages
+
+
+def prints_environment_values(simple: list[str], captured: bool) -> bool:
+    """Tell whether the output shows values; ``captured`` ones come from a substitution."""
+    stages = pipeline(simple)
+    if any(getattr(stage, "case_label", False) for stage in stages):
         return False
-    following = simple.piped_to if isinstance(simple, SimpleCommand) else None
     names = environment_read(simple)
-    if names == []:
-        while following is not None:
-            if drops_values(following):
-                return False
-            following = following.piped_to
-        return True
-    if names is None:
-        invocation = invocation_tokens(simple)
-        if not invocation or invocation[0] not in {"echo", "printf", "print"}:
-            return False
-        exposed = any(TOKEN_VALUE.search(arg) for arg in invocation[1:])
-    else:
+    if names:
         exposed = any(TOKEN_NAME.fullmatch(name) for name in names)
-    if not exposed or following is None:
-        return exposed
-    target = invocation_tokens(following)
-    return bool(target) and Path(target[0]).name in TEXT_FILTERS and not drops_values(following)
+    elif names is None:
+        name, args = command_words(simple)
+        text = args if name in {"echo", "printf", "print"} else []
+        if name in TEXT_FILTERS:
+            text = redirected_words(simple, "<<<")
+        exposed = bool(text) and (captured or any(TOKEN_VALUE.search(word) for word in text))
+    else:
+        exposed = True
+    if not exposed or any(writes_to_file(stage) or drops_values(stage) for stage in stages):
+        return False
+    # A program that consumes one token keeps it; a full listing must lose its values first.
+    return names == [] or all(command_words(stage)[0] in TEXT_FILTERS for stage in stages[1:])
 
 
 def main() -> int:
     payload = read_payload()
     cwd_by_scope = {(): effective_workdir(payload)}
     patterns = sensitive_patterns()
-    for simple, scope in scoped_simple_commands_with_nested_shells(command_from(payload), strict=True):
+    captured: set[tuple[int, ...]] = set()
+    for simple, scope in scoped_simple_commands_with_nested_shells(
+        command_from(payload), strict=True, strip_heredocs=True
+    ):
         if scope not in cwd_by_scope:
             cwd_by_scope[scope] = cwd_by_scope.get(scope[:-1], cwd_by_scope[()])
         cwd = cwd_by_scope[scope]
-        if prints_environment_values(simple):
+        inner = {child for child in captured if child[:-1] == scope and child}
+        captured -= inner
+        if prints_environment_values(simple, bool(inner)):
+            if scope:
+                captured.add(scope)
+                continue
             emit_block(
                 "Printing environment values blocked: they would stay in the transcript. "
-                "List names with awk 'BEGIN { for (name in ENVIRON) print name }' or append | cut -d= -f1, "
+                "List names with awk 'BEGIN { for (name in ENVIRON) print name }' or env -0 | cut -z -d= -f1, "
                 "read one ordinary variable with printenv NAME, and test a token with ${NAME:+set}."
             )
             return ALLOW
-        invocation = invocation_tokens(simple)
+        invocation = invocation_tokens(invocation_without_redirections(simple))
         if invocation and invocation[0] == "cd":
             args = invocation[1:]
             while args and args[0] in {"-L", "-P", "-e"}:
@@ -169,12 +200,9 @@ def main() -> int:
             re.match(r"-[nErsz]*i|--in-place", arg) for arg in invocation[1:]
         ):
             continue
-        written = {target for target, _stdout in output_redirect_targets(invocation)}
-        operands = []
+        operands = redirected_words(simple, "<")
         end_options = False
         for arg in invocation[1:]:
-            if arg in written:
-                continue
             if arg == "--" and not end_options:
                 end_options = True
             elif end_options or not arg.startswith("-"):

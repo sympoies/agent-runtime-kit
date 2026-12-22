@@ -918,6 +918,26 @@ capability = {{ id = "runtime-kit.handler.v1", handler_id = "block-sensitive-fil
                     decision = json.loads(result.stdout or "{}").get("decision")
                     self.assertEqual(decision, "block" if denied else None, result.stdout)
 
+    def test_sensitive_read_guard_blocks_when_it_times_out(self) -> None:
+        blocks = POLICY.read_text().split("[[rules]]")
+        for product in ("codex", "claude"):
+            with self.subTest(product=product):
+                rule_id = f"runtime.{product}.pre-tool-use.bash.block-sensitive-file-reads"
+                self.write_policy("[[rules]]" + next(block for block in blocks if f'id = "{rule_id}"' in block))
+                self.install_source_handler(product, "block-sensitive-file-reads.py")
+                hooks = self.root / "codex-home/hooks" if product == "codex" else self.home / ".claude/hooks"
+                for delay, expected in ((0, None), (5, "deny")):
+                    body = f"#!/usr/bin/env python3\nimport sys, time\nsys.stdin.buffer.read()\ntime.sleep({delay})\n"
+                    (hooks / "block-sensitive-file-reads.py").write_text(body, encoding="utf-8")
+                    result = self.run_hook(
+                        "dispatch", "--product", product, "--format", "provider",
+                        payload={"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                 "cwd": str(self.root), "tool_input": {"command": "echo ok"}},
+                        env={**self.env, "AGENT_HOOK_HANDLER_TIMEOUT_MS": "1000"},
+                    )
+                    output = json.loads(result.stdout or "{}").get("hookSpecificOutput", {})
+                    self.assertEqual(output.get("permissionDecision"), expected, result.stdout)
+
     def test_foreground_bash_limit_reaches_provider(self) -> None:
         # Claude-only registration (kit#486): the hook reads the Claude Bash
         # timeout and run_in_background fields. agent-hook must admit the
