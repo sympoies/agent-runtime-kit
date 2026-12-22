@@ -24,7 +24,11 @@ from hook_common import (
 )
 
 PATTERN_ENV = "AGENT_RUNTIME_SENSITIVE_PATH_PATTERNS"
-DEFAULT_PATTERNS = ("*.env", "*.enc.*", "~/.ssh/*", "/proc/*/environ")
+# A leading `!` marks an exception to the other patterns.
+DEFAULT_PATTERNS = (
+    "*.env", "*.enc.*", "/proc/*/environ",
+    "~/.ssh/*", "!~/.ssh/config", "!~/.ssh/known_hosts", "!~/.ssh/*.pub",
+)
 READERS = frozenset({"cat", "awk", "sed", "head", "tail", "less", "bat"})
 # Stages that still show a token value piped into them.
 TEXT_FILTERS = READERS | {"tee", "grep", "rg", "cut", "sort", "tr", "fold", "rev", "base64", "xxd", "od"}
@@ -44,13 +48,13 @@ def matches_path(argument: str, cwd: Path, patterns: tuple[str, ...]) -> bool:
         path = os.path.join(str(cwd), path)
     path = os.path.normpath(path)
     paths = (path, os.path.realpath(path))
-    for pattern in patterns:
-        if not pattern:
-            continue
-        expanded = os.path.expanduser(pattern)
-        if any(fnmatch.fnmatchcase(candidate, expanded) for candidate in paths):
-            return True
-    return False
+    sensitive = [os.path.expanduser(pattern) for pattern in patterns if pattern[:1] not in {"", "!"}]
+    exceptions = [os.path.expanduser(pattern[1:]) for pattern in patterns if pattern.startswith("!")]
+    return any(
+        any(fnmatch.fnmatchcase(candidate, pattern) for pattern in sensitive)
+        and not any(fnmatch.fnmatchcase(candidate, pattern) for pattern in exceptions)
+        for candidate in paths
+    )
 
 
 def environment_read(simple: list[str]) -> list[str] | None:

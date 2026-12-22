@@ -148,10 +148,24 @@ class BlockHooksTests(HookTestCase):
             ),
         )
 
+    def test_sensitive_read_guard_allows_public_ssh_files(self) -> None:
+        self.assert_sensitive_guard(
+            blocked=(
+                "cat ~/.ssh/id_ed25519",
+                "head ~/.ssh/config.d/work",
+                "cat ~/.ssh/config ~/.ssh/id_ed25519",
+            ),
+            allowed=(
+                "cat ~/.ssh/config",
+                "tail ~/.ssh/known_hosts",
+                "cat ~/.ssh/id_ed25519.pub",
+            ),
+        )
+
     def test_sensitive_read_guard_default_patterns_and_nested_shell(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for name in ("sample.env", "sample.enc.txt", ".ssh/config"):
+            for name in ("sample.env", "sample.enc.txt", ".ssh/id_ed25519"):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("VALUE=fake\n", encoding="utf-8")
@@ -170,12 +184,12 @@ class BlockHooksTests(HookTestCase):
             root = Path(tmp)
             protected = root / ".ssh"
             protected.mkdir()
-            (protected / "config").write_text("Key=fake-value\n", encoding="utf-8")
-            (root / "alias").symlink_to(protected / "config")
-            for command in ('cat "$HOME/.ssh/config"',
-                            f"cd {shlex.quote(str(protected))} && cat config",
-                            f"cd -- {shlex.quote(str(protected))} && cat config",
-                            f"cd -P {shlex.quote(str(protected))} && cat config",
+            (protected / "id_ed25519").write_text("Key=fake-value\n", encoding="utf-8")
+            (root / "alias").symlink_to(protected / "id_ed25519")
+            for command in ('cat "$HOME/.ssh/id_ed25519"',
+                            f"cd {shlex.quote(str(protected))} && cat id_ed25519",
+                            f"cd -- {shlex.quote(str(protected))} && cat id_ed25519",
+                            f"cd -P {shlex.quote(str(protected))} && cat id_ed25519",
                             f"cat {shlex.quote(str(root / 'alias'))}"):
                 with self.subTest(command=command):
                     code, decision, stderr = run_hook(
