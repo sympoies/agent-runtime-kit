@@ -212,6 +212,31 @@
       "legacy_handler": "mcp-secret-scan"
     },
     {
+      "id": "runtime.codex.pre-tool-use.bash.block-sensitive-file-reads",
+      "products": [
+        "codex"
+      ],
+      "events": [
+        "PreToolUse"
+      ],
+      "matcher": "Bash",
+      "capability": {
+        "id": "runtime-kit.handler.v1",
+        "handler_id": "block-sensitive-file-reads"
+      },
+      "mode": "enforce",
+      "priority": 175,
+      "failure_posture": "closed",
+      "timeout_posture": "closed",
+      "override_class": "locked",
+      "state_owner": "none",
+      "transformation": "block",
+      "recovery": "exact-capability-only",
+      "docs": "core/hooks/README.md",
+      "test_owner": "tests/hooks/test_shared_hooks.py",
+      "disposition": "typed-capability"
+    },
+    {
       "id": "runtime.codex.pre-tool-use.bash.block-project-memory-write",
       "products": [
         "codex"
@@ -1090,6 +1115,31 @@
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
       "legacy_handler": "mcp-secret-scan"
+    },
+    {
+      "id": "runtime.claude.pre-tool-use.bash.block-sensitive-file-reads",
+      "products": [
+        "claude"
+      ],
+      "events": [
+        "PreToolUse"
+      ],
+      "matcher": "Bash",
+      "capability": {
+        "id": "runtime-kit.handler.v1",
+        "handler_id": "block-sensitive-file-reads"
+      },
+      "mode": "enforce",
+      "priority": 175,
+      "failure_posture": "closed",
+      "timeout_posture": "closed",
+      "override_class": "locked",
+      "state_owner": "none",
+      "transformation": "block",
+      "recovery": "exact-capability-only",
+      "docs": "core/hooks/README.md",
+      "test_owner": "tests/hooks/test_shared_hooks.py",
+      "disposition": "typed-capability"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.block-project-memory-write",

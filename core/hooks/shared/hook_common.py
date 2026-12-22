@@ -3591,22 +3591,30 @@ def _split_simple_commands(command: str) -> list[list[str]]:
     return _checked_simple_commands(command) or []
 
 
+class SimpleCommand(list[str]):
+    """Words of one simple command, linked to the pipeline stage it feeds."""
+
+    piped_to: SimpleCommand | None = None
+
+
 def _checked_simple_commands(command: str) -> list[list[str]] | None:
     """Split into simple commands, or ``None`` when tokenizing fails."""
     tokens = _checked_shell_tokens(normalize_command_separators(command))
     if tokens is None:
         return None
     commands: list[list[str]] = []
-    current: list[str] = []
-    for token in tokens:
-        if is_shell_separator(token):
-            if current:
-                commands.append(current)
-            current = []
+    current = SimpleCommand()
+    upstream: SimpleCommand | None = None
+    for token in [*tokens, ";"]:
+        if not is_shell_separator(token):
+            current.append(token)
             continue
-        current.append(token)
-    if current:
-        commands.append(current)
+        if current:
+            commands.append(current)
+            if upstream is not None:
+                upstream.piped_to = current
+            upstream = current if token in {"|", "|&"} else None
+            current = SimpleCommand()
     return commands
 
 
