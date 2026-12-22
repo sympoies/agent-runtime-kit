@@ -35,6 +35,8 @@ Review focus:
 - Error handling and edge-case readability.
 - Naming, ownership boundaries, and local pattern fit.
 - Tests that document intended behavior rather than implementation trivia.
+- Ask: does this add a procedure in prose that a command or check should own?
+  Judge it by `core/policies/commands-and-documents.md` and report a yes as a finding.
 
 Output — emit one JSONL finding per verified issue (one JSON object per line)
 with fields: `severity` (one of critical|high|medium|low|info), `confidence`

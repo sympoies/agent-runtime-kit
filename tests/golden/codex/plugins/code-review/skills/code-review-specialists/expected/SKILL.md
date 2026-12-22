@@ -168,7 +168,9 @@ parent owns base selection, synthesis, and any authorized provider action.
 3. For **quick** mode, dispatch the canonical `reviewer-quick` custom agent
    when selector-capable dispatch is available. Otherwise state that the
    selector is unavailable and inspect the complete diff, changed tests, and
-   validation evidence through the inline fallback. Report findings first with
+   validation evidence through the inline fallback. Ask whether the change adds
+   a procedure in prose that a command or check should own
+   (`core/policies/commands-and-documents.md`). Report findings first with
    file anchors; if clean, state that explicitly. Include residual test or
    validation risk only when it is concrete and decision-relevant. In quick
    pre-merge context, return `pass`, `findings`, or
