@@ -5,6 +5,9 @@ skills. The harness is intentionally offline and credential-free by default.
 It must never mutate real `$HOME/.codex`, `$HOME/.claude`, auth, sessions,
 history, logs, caches, or product state.
 
+Every mode covers Codex and Claude only. Antigravity (`agy`) has no runtime
+smoke lane; `tests/ci/test_agy_home_policy.py` tests its opt-in home policy.
+
 ## Modes
 
 - `matrix`: validates the acceptance matrix contract, checks that case IDs are

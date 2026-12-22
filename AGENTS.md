@@ -8,7 +8,7 @@
   (both symlinks point at an owner-managed copy of this repo's rendered
   `AGENT_HOME.md` under the product state home, so `build/` cleanup cannot
   orphan them; `sync-runtime-surfaces.sh --check-home-policy` probes them).
-- The [opt-in agy author policy](docs/source/development-reference.md#opt-in-agy-author-policy)
+- The [opt-in Antigravity (`agy`) author policy](docs/source/development-reference.md#opt-in-agy-author-policy)
   uses the same template. Its launcher supplies the verified home text separately
   from the repository rules that agy discovers natively.
 - Codex reads this `AGENTS.md` natively. Claude Code reads it only

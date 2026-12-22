@@ -2,7 +2,8 @@
 
 A single-folder Docker setup that builds a Linux image where **Codex CLI** and
 **Claude Code** both run on top of the shared `agent-runtime-kit` surface
-(skills, hooks, docs, and the `nils-cli` primitives).
+(skills, hooks, docs, and the `nils-cli` primitives). The image does not install
+the Antigravity CLI (`agy`) or its opt-in home policy.
 
 Tracking issue: <https://github.com/graysurf/agent-runtime-kit/issues/77>
 
