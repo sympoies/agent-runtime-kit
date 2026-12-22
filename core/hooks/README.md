@@ -38,19 +38,38 @@ next handler without replaying any request.
 The provider-facing integration is tracked in
 [nils-cli#4214](https://github.com/sympoies/nils-cli/issues/4214).
 
-## Sensitive file inspection
+## Sensitive files and environment values
 
-`block-sensitive-file-reads.py` is a standalone PreToolUse handler. It is not
-registered in the installed policy yet; registration requires an `agent-hook`
-release that recognizes its handler ID. Until then it does not block tool calls.
-The handler refuses common value-printing readers (`cat`, `awk`, `sed`, `head`,
-`tail`, `less`, and `bat`) when an argument matches a sensitive path pattern.
-It does not read file contents or include paths in its diagnostic. Other tools,
-including `grep -c`, are outside this narrow command guard. This is not a
-general shell sandbox: dynamic shell expressions and other ways of reading
-files require the caller's usual care.
+`block-sensitive-file-reads.py` runs before every Codex and Claude Bash call and
+fails closed. It keeps secret values out of the transcript in two ways:
 
-By default the patterns are `*.env`, `*.enc.*`, and `~/.ssh/*`. Set
+- **Files:** it refuses common value-printing readers (`cat`, `awk`, `sed`,
+  `head`, `tail`, `less`, and `bat`) when an argument matches a sensitive path
+  pattern. Writing such a file (`cat > sample.env`, `sed -i`) stays allowed.
+- **Environment:** it refuses a listing that shows values (`env`, `printenv`,
+  `set`, `export -p`, `declare -x`, `tmux show-environment`, or reading
+  `/proc/<pid>/environ`), and printing a variable whose name ends in `_TOKEN`
+  with `echo`, `printf` or `printenv`. Capturing a value with `$(...)` without
+  printing it stays allowed.
+
+Plain `env | cut -d= -f1` is allowed too, but it shows later lines of a
+multi-line value in full. The NUL-separated form below does not.
+
+| To do this | Use |
+| --- | --- |
+| List variable names | `awk 'BEGIN { for (name in ENVIRON) print name }'` or `env -0 \| cut -z -d= -f1` |
+| Read one ordinary variable | `printenv NAME` |
+| Check that a token is set | `echo "${NAME:+set}"` |
+| Pass a token to a program | Pipe `printf` into it, for example `curl -K -` |
+
+The handler does not read file contents, and its diagnostic names no path or
+value. Other tools, including `grep -c`, are outside this narrow command guard.
+This is not a general shell sandbox: scripts, dynamic shell expressions, remote
+commands and other ways of reading values require the caller's usual care.
+
+By default the path patterns are `*.env`, `*.enc.*`, and `~/.ssh/*` except
+`config`, `known_hosts` and `*.pub`. A pattern that starts with `!` is an
+exception to the others. Set
 `AGENT_RUNTIME_SENSITIVE_PATH_PATTERNS` in the deployment environment to a
 newline-separated replacement list; patterns use shell-style wildcards against
 absolute paths, and `~` expands to the deployment user's home. An empty list

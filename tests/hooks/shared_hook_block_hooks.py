@@ -66,10 +66,137 @@ class BlockHooksTests(HookTestCase):
             self.assertNotIn("fake-value", result.stdout + result.stderr)
             self.assertNotIn("fake-private-value", result.stdout + result.stderr)
 
+    def assert_sensitive_guard(self, blocked: tuple[str, ...], allowed: tuple[str, ...]) -> None:
+        for commands, check in ((blocked, self.assert_blocked), (allowed, self.assert_allowed)):
+            for command in commands:
+                with self.subTest(command=command):
+                    code, decision, stderr = run_hook(
+                        "block-sensitive-file-reads.py", command_payload(command),
+                        env={"DEMO_SERVICE_TOKEN": "fake-value"},
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    check(decision, *(("blocked",) if commands is blocked else ()))
+                    self.assertNotIn("fake-value", str(decision))
+
+    def test_sensitive_read_guard_blocks_environment_dumps(self) -> None:
+        self.assert_sensitive_guard(
+            blocked=(
+                "env",
+                "env | grep '^DEMO_'",
+                "cd /tmp && env -u HOME | sort | head",
+                "env 2>/dev/null",
+                "env | tee names.txt",
+                "bash -c 'env | sort'",
+                "printenv",
+                "export -p",
+                "declare -x | grep DEMO",
+                "set",
+                "tmux show-environment -g",
+                "tmux show-env -g",
+                "cat /proc/self/environ",
+                "tr '\\0' '\\n' < /proc/$PPID/environ",
+                "strings /proc/1234/environ",
+                "xargs -0 -n1 < /proc/self/environ",
+                'echo "$(env)"',
+                "bash <<EOF\nenv\nEOF",
+                "env | cut -d= -f2",
+                "env | wc -l; env",
+            ),
+            allowed=(
+                "env | cut -d= -f1",
+                "env | grep '^DEMO_' | cut -d = -f 1 | sort",
+                "env | sed 's/=.*//'",
+                "env | awk -F= '{print $1}'",
+                "env | grep -c DEMO",
+                "env -0 | cut -z -d= -f1",
+                "env | grep -oE '^[A-Z_]+'",
+                "command -v env",
+                "env --version",
+                "env > /tmp/snapshot",
+                "env | sort > /tmp/snapshot",
+                "env 2>&1 | cut -d= -f1",
+                "tr '\\0' '\\n' < /proc/self/environ | cut -d= -f1",
+                "names=$(env)",
+                "VENV=/tmp/env",
+                'D=$PWD/env; mkdir -p "$D"',
+                'case "$1" in prod|env) make ;; esac',
+                'case "$1" in env|prod) make ;; set) make ;; esac',
+                "cat > run.sh <<EOF\nenv\nset\nEOF",
+                "tmux show-environment -g | cut -d= -f1",
+                "awk 'BEGIN { for (name in ENVIRON) print name }'",
+                "env MODE=test make check",
+                "export MODE=test",
+                "set -euo pipefail",
+                "declare -a names",
+                "echo env",
+            ),
+        )
+
+    def test_sensitive_read_guard_blocks_printing_a_token_variable(self) -> None:
+        self.assert_sensitive_guard(
+            blocked=(
+                "echo $DEMO_SERVICE_TOKEN",
+                'printf "%s\\n" "${DEMO_SERVICE_TOKEN:-none}"',
+                'echo "${DEMO_SERVICE_TOKEN:0:4}"',
+                "printenv DEMO_SERVICE_TOKEN",
+                "declare -p DEMO_SERVICE_TOKEN",
+                "declare -px DEMO_SERVICE_TOKEN",
+                "/bin/echo $DEMO_SERVICE_TOKEN",
+                'cat <<< "$DEMO_SERVICE_TOKEN"',
+                'echo "$(printenv DEMO_SERVICE_TOKEN)"',
+                'echo "$DEMO_SERVICE_TOKEN" | cut -c1-4',
+                "tmux show-environment -g DEMO_SERVICE_TOKEN",
+            ),
+            allowed=(
+                'echo "${DEMO_SERVICE_TOKEN:+set}" "${#DEMO_SERVICE_TOKEN}"',
+                '[ -n "$DEMO_SERVICE_TOKEN" ] && echo present',
+                """printf 'header = "authorization: Bearer %s"' "$DEMO_SERVICE_TOKEN" | curl -K - http://127.0.0.1""",
+                'printf "%s" "$DEMO_SERVICE_TOKEN" > /tmp/token',
+                'printf "%s" "$DEMO_SERVICE_TOKEN" 2>&1 | curl -K -',
+                'printf "%s" "$DEMO_SERVICE_TOKEN" |\n docker login --password-stdin',
+                "echo \"$DEMO_SERVICE_TOKEN\" | tr -d '\\n' | docker login --password-stdin",
+                "T=$(printenv DEMO_SERVICE_TOKEN)",
+                '[ -z "$(printenv DEMO_SERVICE_TOKEN)" ]',
+                'curl -H "Authorization: Bearer $(printenv DEMO_SERVICE_TOKEN)" http://127.0.0.1',
+                'AUTH=$(printf "user:%s" "$DEMO_SERVICE_TOKEN" | base64)',
+                "printenv PATH",
+                "tmux show-environment -g PATH",
+                "echo $DEMO_SERVICE_NAME",
+            ),
+        )
+
+    def test_sensitive_read_guard_allows_writing_a_sensitive_path(self) -> None:
+        self.assert_sensitive_guard(
+            blocked=("cat < sample.env", "cat <sample.env", "cat sample.env >copy.txt"),
+            allowed=(
+                "cat > sample.env <<'EOF'\nMODE=test\nEOF",
+                "cat >sample.env <<'EOF'\nMODE=test\nEOF",
+                "cat >>sample.env <<'EOF'\nMODE=test\nEOF",
+                "cat >|sample.env <<'EOF'\nMODE=test\nEOF",
+                "cat a.txt 1>sample.env",
+                "sed 's/a/b/' template >sample.env",
+                "sed -i 's/a/b/' sample.env",
+            ),
+        )
+
+    def test_sensitive_read_guard_allows_public_ssh_files(self) -> None:
+        self.assert_sensitive_guard(
+            blocked=(
+                "cat ~/.ssh/id_ed25519",
+                "head ~/.ssh/config.d/work",
+                "cat ~/.ssh/config ~/.ssh/id_ed25519",
+            ),
+            allowed=(
+                "cat ~/.ssh/config",
+                "tail ~/.ssh/known_hosts",
+                "cat ~/.ssh/id_ed25519.pub",
+            ),
+        )
+
     def test_sensitive_read_guard_default_patterns_and_nested_shell(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for name in ("sample.env", "sample.enc.txt", ".ssh/config"):
+            for name in ("sample.env", "sample.enc.txt", ".ssh/id_ed25519"):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("VALUE=fake\n", encoding="utf-8")
@@ -88,12 +215,12 @@ class BlockHooksTests(HookTestCase):
             root = Path(tmp)
             protected = root / ".ssh"
             protected.mkdir()
-            (protected / "config").write_text("Key=fake-value\n", encoding="utf-8")
-            (root / "alias").symlink_to(protected / "config")
-            for command in ('cat "$HOME/.ssh/config"',
-                            f"cd {shlex.quote(str(protected))} && cat config",
-                            f"cd -- {shlex.quote(str(protected))} && cat config",
-                            f"cd -P {shlex.quote(str(protected))} && cat config",
+            (protected / "id_ed25519").write_text("Key=fake-value\n", encoding="utf-8")
+            (root / "alias").symlink_to(protected / "id_ed25519")
+            for command in ('cat "$HOME/.ssh/id_ed25519"',
+                            f"cd {shlex.quote(str(protected))} && cat id_ed25519",
+                            f"cd -- {shlex.quote(str(protected))} && cat id_ed25519",
+                            f"cd -P {shlex.quote(str(protected))} && cat id_ed25519",
                             f"cat {shlex.quote(str(root / 'alias'))}"):
                 with self.subTest(command=command):
                     code, decision, stderr = run_hook(
