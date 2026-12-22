@@ -220,10 +220,11 @@ copyable clean-reinstall prompt in
 
 ## Opt-in agy author policy
 
-The agy home uses the shared author rules for edits, testing, validation and
-delivery. It uses generic question routing. Codex and Claude remain the only
-full products. Default setup, sync, doctor and the support matrix stay scoped
-to those products.
+The Antigravity (`agy`) home uses the shared author rules for edits, testing,
+validation and delivery. It uses generic question routing. Codex and Claude
+remain the only full products. Default setup, sync and doctor stay scoped to
+those products. The [support matrix](../../SUPPORT_MATRIX.md#antigravity-agy)
+lists the agy status of each surface.
 
 ### How agy loads rules
 
@@ -679,6 +680,12 @@ git diff -- tests/golden/
 ```
 
 Review the generated diff before committing it.
+
+The root `SUPPORT_MATRIX.md` is the rendered matrix followed by a
+hand-maintained [agy section](../../SUPPORT_MATRIX.md#antigravity-agy).
+The `manifests/surfaces.yaml` reader in `agent-runtime` rejects an `agy`
+product, so those rows cannot be generated. When the rendered matrix changes,
+replace only the text above that section and keep the section itself.
 
 ## Historical convergence boundary
 

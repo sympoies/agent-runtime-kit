@@ -6,6 +6,9 @@ runtime-kit rule behavior. The installed dispatcher evaluates the selected,
 digest-pinned bundle under the user's
 `${XDG_CONFIG_HOME:-$HOME/.config}/agent-hook/config.toml`.
 
+This policy does not cover Antigravity (`agy`) sessions: `agent-hook` has
+[no agy product](https://github.com/sympoies/nils-cli/blob/main/crates/agent-hook/src/model.rs).
+
 `runtime-kit-v1.toml` is the first strict policy bundle. Its matching inventory
 is `manifests/hook-rules.yaml`, stored as JSON-compatible YAML so the repository
 can validate it without an additional parser dependency. The inventory records

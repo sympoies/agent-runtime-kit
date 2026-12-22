@@ -5,6 +5,9 @@ shared by **Codex CLI** and **Claude Code**. Skills, hooks,
 policy docs, plugin metadata, manifests, and adapter templates are edited here,
 then rendered into product-specific runtime homes.
 
+**Antigravity** (`agy`) is not a full product here. The kit installs only an
+opt-in home policy for it. See [Antigravity status](#antigravity-status).
+
 Per-surface ship state is tracked in [`SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md).
 
 For repository maintenance, start with [`DEVELOPMENT.md`](DEVELOPMENT.md).
@@ -37,6 +40,23 @@ auth, sessions, logs, caches, generated backups, or secrets.
 Per-skill `nils-cli` floors live in `manifests/skills.yaml` `required_clis`.
 They may document older individual surfaces but cannot exceed the release-wide
 compatibility floor.
+
+The kit sets no `agy` floor. `nils-cli` [requires agy 1.5.32 or newer](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/README.md#start-and-observe-sessions)
+for managed sessions.
+
+## Antigravity status
+
+| Need | Status | Where |
+| --- | --- | --- |
+| Author home policy | Opt-in. The kit installs a verified file. A launcher must put it in the first prompt. | [Install and verify](docs/source/development-reference.md#opt-in-agy-author-policy) |
+| Skills, plugins, hooks, reviewer agents | Not shipped for agy | [`SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md#antigravity-agy) |
+| Default setup, sync and doctor | Codex and Claude only | [`SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md#antigravity-agy) |
+| Managed sessions (`agent-session start --agent agy`) | Owned by `nils-cli` | [`agent-session`](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/README.md#start-and-observe-sessions), [provider design](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md), [capability inventory](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-capability-inventory.md) |
+| Login status, models, usage and account profiles | Owned by `nils-cli` | [`agy-cli`](https://github.com/sympoies/nils-cli/blob/main/crates/agy-cli/README.md) |
+
+Do not rely on follow-up turns. A later prompt or mailbox wake to an idle agy
+session can end without doing any work
+([nils-cli#5044](https://github.com/sympoies/nils-cli/issues/5044), open).
 
 ## Runtime model
 
@@ -174,7 +194,7 @@ render, drift-audit, smoke-test, and coupled `nils-cli` detail.
 
 ## Skills
 
-The manifest-declared skill domains are rendered for Codex and Claude.
+The manifest-declared skill domains are rendered for Codex and Claude, not for agy.
 
 `code-review` · `computer-use` · `conversation` · `dispatch` · `issue` ·
 `media` · `meta` · `pr` · `reporting`

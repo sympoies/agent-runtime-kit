@@ -4,6 +4,9 @@
 Claude. `core/policies/agent-hook/runtime-kit-v1.toml` owns selection and
 ordering; `agent-hook setup` owns the provider-native ingress.
 
+These hooks do not run in Antigravity (`agy`) sessions: `agent-hook` has no agy
+product, so no agy ingress is installed.
+
 The shared scripts accept neutral `AGENT_RUNTIME_*` environment variables. Do
 not fork a hook per product unless the payload protocol or runtime harness
 requires different behavior.

@@ -8,6 +8,9 @@ Admission roles, truthful product exposure, the completed #562 migration,
 and retained retirement history are defined in the
 [skill exposure contract](../../docs/source/skill-exposure-contract.md).
 
+Skills are rendered for Codex and Claude. None are rendered or installed for
+Antigravity (`agy`).
+
 ## Summary
 
 | Category | Skills | Main series |
