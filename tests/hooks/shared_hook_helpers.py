@@ -340,9 +340,11 @@ def gate_env(overrides: dict[str, str] | None = None) -> dict[str, str]:
     gate reads AMBIENT_GATE_ENVS, so an operator who has
     `AGENT_RUNTIME_VALIDATION_WAIVER` set in their shell makes the gate take its
     waiver branch and the assertion fails deterministically -- locally and in
-    every pre-push hook, while CI stays green.
+    every pre-push hook, while CI stays green. A managed runner's session
+    identity is dropped for the same reason: it selects the state the gate reads.
     """
     full_env = dict(os.environ)
+    full_env.pop("AGENT_SESSION_ID", None)
     scrub_ambient_envs(full_env)
     if overrides:
         full_env.update(overrides)

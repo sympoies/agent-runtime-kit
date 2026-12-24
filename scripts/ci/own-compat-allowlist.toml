@@ -65,122 +65,12 @@ expires = "2026-12-31"
 external = "GitLab API v4 / glab 1.x"
 
 [[allow]]
-path = "core/hooks/shared/finish-line-record.py"
-match = "retain the legacy shared marker"
-count = 1
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
-path = "core/hooks/shared/hook_common.py"
-match = "legacy_dirty"
-count = 1
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
 path = "core/hooks/shared/stop-finish-line-gate.py"
 match = "AGENT_DOCS_HOME"
 count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
-path = "core/hooks/shared/stop-finish-line-gate.py"
-match = "cleanup_legacy_dirty"
-count = 4
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
-path = "core/hooks/shared/stop-finish-line-gate.py"
-match = "legacy_dirty"
-count = 7
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
-path = "core/hooks/shared/stop-finish-line-gate.py"
-match = "legacy_dirty_exists"
-count = 3
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
-path = "core/hooks/shared/stop-finish-line-gate.py"
-match = "legacy_dirty_mtime"
-count = 3
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
-path = "core/hooks/shared/stop-finish-line-gate.py"
-match = "legacy_metadata"
-count = 3
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
-path = "core/hooks/shared/stop-finish-line-gate.py"
-match = "legacy_path"
-count = 4
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
-path = "core/hooks/shared/stop-finish-line-gate.py"
-match = "legacy_paths"
-count = 2
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
-path = "core/hooks/shared/stop-finish-line-gate.py"
-match = "raw_legacy_dirty_mtime"
-count = 5
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
-path = "core/hooks/shared/stop-finish-line-gate.py"
-match = "remove_legacy_dirty"
-count = 2
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
 expires = "2026-12-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
 
@@ -818,17 +708,7 @@ extension = "Coordinator one-time extension, decision 2026-11-30: rows expired a
 [[allow]]
 path = "tests/hooks/shared_hook_finish_line.py"
 match = "legacy_decision"
-count = 6
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
-path = "tests/hooks/shared_hook_finish_line.py"
-match = "legacy_dirty"
-count = 9
+count = 2
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
@@ -839,26 +719,6 @@ extension = "Coordinator one-time extension, decision 2026-11-30: rows expired a
 path = "tests/hooks/shared_hook_finish_line.py"
 match = "legacy_validation"
 count = 2
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
-path = "tests/hooks/shared_hook_finish_line.py"
-match = "test_finish_line_identified_session_retires_satisfied_legacy_only_state"
-count = 1
-kind = "scheduled"
-reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
-extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
-
-[[allow]]
-path = "tests/hooks/shared_hook_finish_line.py"
-match = "test_finish_line_legacy_dirty_requires_transition_validation"
-count = 1
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
