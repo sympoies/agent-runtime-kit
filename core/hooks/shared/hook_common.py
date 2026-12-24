@@ -2334,19 +2334,18 @@ _UNQUOTED_REDIRECT_RE = re.compile(r"&>>?\|?|>>?[|&]?|<<<|<<-?|<[&>]?")
 _ZSH_NUMERIC_GLOB_RE = re.compile(r"<\d*-\d*>")
 
 
-def _mark_redirections(text: str, substitutions: dict[str, str]) -> tuple[str, str]:
-    """Turn each unquoted redirection into one word that starts with a marker.
+def _mark_redirections(text: str, marker: str) -> str:
+    """Turn each unquoted redirection into one word that starts with ``marker``.
 
     The tokenizer would otherwise split the command at the ``&`` of ``2>&1``,
     and glue ``>log`` to the word before it. The target stays in the marked
-    word, so a caller can still find a command substitution there. A process
-    substitution target, as in ``> >(tee log)``, joins ``substitutions``.
-    Here-document bodies must be handled before this call.
+    word, so a caller can still find a command substitution there. The body of
+    a process substitution target, as in ``> >(tee log)``, moves in front of its
+    command. Here-document bodies must be handled before this call, and never
+    again after it.
     """
-    marker = "__agent_runtime_redirection__"
-    while marker in text:
-        marker += "_"
     out: list[str] = []
+    command_start = 0
     word_start = 0
     index = 0
 
@@ -2394,18 +2393,19 @@ def _mark_redirections(text: str, substitutions: dict[str, str]) -> tuple[str, s
             end = target
             while end < len(text) and text[end] not in " \t\r\n;&|()<>":
                 end = span_end(end)
-            word = text[target:end]
+            body = ""
             if text.startswith((">(", "<("), target):
                 end = process_substitution_end(target)
-                word = COMMAND_SUBSTITUTION_PLACEHOLDER.format(
-                    next(_command_substitution_ids)
-                )
-                substitutions[word] = text[target + 2 : end - 1]
+                body = _mark_redirections(text[target + 2 : end - 1], marker)
             if end > target:
                 # A file descriptor belongs to the operator, not to the command.
                 if re.fullmatch(r"\d+|\{\w+\}", "".join(out[word_start:])):
                     del out[word_start:]
-                out.append(f" {marker}{word} ")
+                if body:
+                    out.insert(command_start, f" ( {body} ) ; ")
+                    out.append(f" {marker} ")
+                else:
+                    out.append(f" {marker}{text[target:end]} ")
                 word_start = len(out)
                 index = end
                 continue
@@ -2417,8 +2417,10 @@ def _mark_redirections(text: str, substitutions: dict[str, str]) -> tuple[str, s
         out.append(text[index:end])
         if text[index] in " \t\r\n;&|()":
             word_start = len(out)
+            if text[index] not in " \t":
+                command_start = len(out)
         index = end
-    return "".join(out), marker
+    return "".join(out)
 
 
 class _QuotedOutputWord(str):
@@ -5357,7 +5359,10 @@ def scoped_simple_commands_with_nested_shells(
         rewritten = _strip_heredocs_for_parse(rewritten, strip_heredocs)
         marker = ""
         if drop_redirections:
-            rewritten, marker = _mark_redirections(rewritten, substitutions)
+            marker = "__agent_runtime_redirection__"
+            while marker in rewritten:
+                marker += "_"
+            rewritten = _mark_redirections(rewritten, marker)
 
         def expand(words: Iterable[str]) -> None:
             for word in words:
