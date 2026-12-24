@@ -702,8 +702,9 @@ force-with-lease, deletion, wildcard, matching-branch (`:` / `+:`), and implicit
 current-default pushes. It also blocks mutating `semantic-commit commit`,
 `fixup`, and `squash` on the default branch of the repository that invocation
 actually commits in. Ambiguous pushes without an explicit refspec fail closed
-because Git configuration can retarget them. From a checkout that may be on the
-default branch, so does any refspec destination that contains a shell expansion.
+because Git configuration can retarget them. So does any refspec destination
+that contains a shell expansion. The hook drops redirections before it reads a
+command, so they never change a verdict.
 PreToolUse performs no live `ls-remote` or provider probe; implicit, all/mirror,
 delete, matching, wildcard, and missing-cache cases fail closed, while live
 remote truth remains owned by the delivery CLI. It leaves explicit

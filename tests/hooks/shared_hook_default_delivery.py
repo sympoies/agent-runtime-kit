@@ -1,6 +1,8 @@
 """Shared hook tests: default delivery."""
 from __future__ import annotations
 
+import itertools
+
 from shared_hook_helpers import (
     HOOK_DIR,
     HookTestCase,
@@ -1875,12 +1877,12 @@ class DefaultDeliveryTests(HookTestCase):
                 'git push origin HEAD:feat/x "$BRANCH"',
                 'git push origin --delete "$BRANCH"',
             )
-            for command in refused:
-                with self.subTest(refused=command):
+            for cwd, command in itertools.product((primary, feature), refused):
+                with self.subTest(refused=command, cwd=cwd.name):
                     code, decision, stderr = run_hook(
                         "block-unsafe-default-delivery.py",
                         command_payload(command),
-                        cwd=primary,
+                        cwd=cwd,
                     )
                     self.assertEqual(code, 0, stderr)
                     self.assert_blocked(decision, "[default-delivery: unverified]")
@@ -1897,8 +1899,7 @@ class DefaultDeliveryTests(HookTestCase):
                 (primary, 'git push origin HEAD:feat/x 2>"$LOG"'),
                 (primary, 'git push origin HEAD:feat/x >> "$LOG" 2>&1'),
                 (primary, 'git push --dry-run origin "HEAD:$BRANCH"'),
-                # The rule covers only checkouts that may be on the default.
-                (feature, 'git push origin "HEAD:$BRANCH"'),
+                (feature, "git push origin HEAD:feat/x"),
             ):
                 with self.subTest(allowed=command, cwd=cwd.name):
                     code, decision, stderr = run_hook(
@@ -1908,6 +1909,82 @@ class DefaultDeliveryTests(HookTestCase):
                     )
                     self.assertEqual(code, 0, stderr)
                     self.assert_allowed(decision)
+
+
+    def test_default_delivery_reads_the_destination_after_the_last_colon(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary = Path(tmp) / "repo"
+            self._init_checkout_lease_repo(primary)
+            feature = self._add_checkout_lease_worktree(primary, "feat/topic")
+            for cwd in (primary, feature):
+                with self.subTest(cwd=cwd.name):
+                    _code, decision, _stderr = run_hook(
+                        "block-unsafe-default-delivery.py",
+                        command_payload('git push origin "${SRC:-HEAD}:main"'),
+                        cwd=cwd,
+                    )
+                    self.assert_blocked(decision, "[default-delivery: blocked]")
+
+
+    def test_default_delivery_ignores_redirections_in_a_push(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary = Path(tmp) / "repo"
+            self._init_checkout_lease_repo(primary)
+            feature = self._add_checkout_lease_worktree(primary, "feat/topic")
+            # Each redirected push gets the marker of the same push without the
+            # redirection; None means that both are allowed.
+            unverified = "[default-delivery: unverified]"
+            blocked = "[default-delivery: blocked]"
+            for command, marker in (
+                ("git push origin", unverified),
+                ("git push origin > push.log 2>&1", unverified),
+                ("git push origin 2>&1", unverified),
+                ("git push origin &> push.log", unverified),
+                ("git push origin {fd}>push.log", unverified),
+                ("git push origin <<EOF\nbody\nEOF", unverified),
+                ("git push origin > >(tee push.log)", unverified),
+                ("git push origin 2> >(tee push.log) HEAD:main", blocked),
+                ("git push origin 2>&1 HEAD:main", blocked),
+                ("git push origin >&2 HEAD:main", blocked),
+                ("git push origin &>push.log HEAD:main", blocked),
+                ("git push origin HEAD:main>push.log", blocked),
+                ("git 2>&1 push origin HEAD:main", blocked),
+                ("git push origin 2>&1 HEAD:main | cat", blocked),
+                ("bash -c 'git push origin 2>&1 HEAD:main'", blocked),
+                ('git push origin 2>&1 "HEAD:$BRANCH"', unverified),
+                # A quoted operator is an argument, not a redirection.
+                ('git push origin HEAD:feat/x ">" main', blocked),
+                # zsh reads `<1-9>` as a glob, so `main` stays an argument.
+                ("git push origin HEAD:feat/x <1-9> main", blocked),
+                # The target's own substitution still runs.
+                (
+                    'git push origin HEAD:feat/x > "$(git push origin main)"',
+                    blocked,
+                ),
+                (
+                    "git push origin HEAD:feat/x > >(git push origin main)",
+                    blocked,
+                ),
+                ('git push origin HEAD:feat/x>"$LOG"', None),
+                ("git push origin HEAD:feat/x 2> >(tee push.log >&2)", None),
+                ("git push origin 2>&1 HEAD:feat/x", None),
+                ("git push origin HEAD:feat/x 2>&1 | tail -5", None),
+                ("git push --dry-run origin 2>&1 HEAD:main", None),
+            ):
+                for cwd in (primary, feature):
+                    with self.subTest(command=command, cwd=cwd.name):
+                        code, decision, stderr = run_hook(
+                            "block-unsafe-default-delivery.py",
+                            command_payload(command),
+                            cwd=cwd,
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        if marker is None:
+                            self.assert_allowed(decision)
+                        else:
+                            self.assert_blocked(decision, marker)
 
 
     def test_default_delivery_hook_allows_expanded_non_governed_executables(

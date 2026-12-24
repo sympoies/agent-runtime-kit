@@ -2327,6 +2327,100 @@ def _shield_parameter_expansion_operators(command: str) -> str:
     return "".join(out)
 
 
+# `>!` keeps its `!`: zsh reads it as part of the operator, bash as a target.
+_UNQUOTED_REDIRECT_RE = re.compile(r"&>>?\|?|>>?[|&]?|<<<|<<-?|<[&>]?")
+# A zsh numeric glob. In bash the same text is two redirections, so keeping it
+# as an argument is the reading that hides no later word.
+_ZSH_NUMERIC_GLOB_RE = re.compile(r"<\d*-\d*>")
+
+
+def _mark_redirections(text: str, substitutions: dict[str, str]) -> tuple[str, str]:
+    """Turn each unquoted redirection into one word that starts with a marker.
+
+    The tokenizer would otherwise split the command at the ``&`` of ``2>&1``,
+    and glue ``>log`` to the word before it. The target stays in the marked
+    word, so a caller can still find a command substitution there. A process
+    substitution target, as in ``> >(tee log)``, joins ``substitutions``.
+    Here-document bodies must be handled before this call.
+    """
+    marker = "__agent_runtime_redirection__"
+    while marker in text:
+        marker += "_"
+    out: list[str] = []
+    word_start = 0
+    index = 0
+
+    def span_end(start: int) -> int:
+        """Return the end of the quoted, escaped, or expanded span at ``start``."""
+        char = text[start]
+        if char == "\\":
+            return min(start + 2, len(text))
+        if char in "'\"":
+            end = start + 1
+            while end < len(text) and text[end] != char:
+                end += 2 if char == '"' and text[end] == "\\" else 1
+            return min(end + 1, len(text))
+        if text.startswith("${", start):
+            try:
+                end = _parameter_expansion_end(text, start, 0, False)
+            except _SubstitutionTooDeep:
+                end = -1
+            if end >= 0:
+                return end + 1
+        return start + 1
+
+    def process_substitution_end(start: int) -> int:
+        """Return the end of the ``>(...)`` at ``start``, or -1."""
+        depth = 0
+        end = start + 1
+        while end < len(text):
+            depth += (text[end] == "(") - (text[end] == ")")
+            end = span_end(end)
+            if depth == 0:
+                return end
+        return -1
+
+    while index < len(text):
+        glob = _ZSH_NUMERIC_GLOB_RE.match(text, index)
+        if glob:
+            out.append(glob.group())
+            index = glob.end()
+            continue
+        operator = _UNQUOTED_REDIRECT_RE.match(text, index)
+        if operator:
+            target = operator.end()
+            while text[target : target + 1] in {" ", "\t"}:
+                target += 1
+            end = target
+            while end < len(text) and text[end] not in " \t\r\n;&|()<>":
+                end = span_end(end)
+            word = text[target:end]
+            if text.startswith((">(", "<("), target):
+                end = process_substitution_end(target)
+                word = COMMAND_SUBSTITUTION_PLACEHOLDER.format(
+                    next(_command_substitution_ids)
+                )
+                substitutions[word] = text[target + 2 : end - 1]
+            if end > target:
+                # A file descriptor belongs to the operator, not to the command.
+                if re.fullmatch(r"\d+|\{\w+\}", "".join(out[word_start:])):
+                    del out[word_start:]
+                out.append(f" {marker}{word} ")
+                word_start = len(out)
+                index = end
+                continue
+            out.append(operator.group())
+            index = operator.end()
+            word_start = len(out)
+            continue
+        end = span_end(index)
+        out.append(text[index:end])
+        if text[index] in " \t\r\n;&|()":
+            word_start = len(out)
+        index = end
+    return "".join(out), marker
+
+
 class _QuotedOutputWord(str):
     """A word whose leading output operator was quoted or escaped."""
 
@@ -5225,6 +5319,7 @@ def scoped_simple_commands_with_nested_shells(
     strip_heredocs: bool = False,
     max_depth: int = 5,
     strict: bool = False,
+    drop_redirections: bool = False,
 ) -> list[tuple[list[str], tuple[int, ...]]]:
     """Return ``simple_commands_with_nested_shells`` with substitution scopes.
 
@@ -5234,6 +5329,9 @@ def scoped_simple_commands_with_nested_shells(
     subshell, so shell state it changes (aliases, functions, hashes, PATH,
     cwd) reaches later commands in the same scope but never the enclosing
     one. Commands of one scope are contiguous in the returned order.
+
+    ``drop_redirections`` leaves unquoted redirections out of the words, so a
+    command reads the same with and without them.
     """
     commands: list[tuple[list[str], tuple[int, ...]]] = []
     scope_ids = itertools.count()
@@ -5257,6 +5355,9 @@ def scoped_simple_commands_with_nested_shells(
             commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
             return
         rewritten = _strip_heredocs_for_parse(rewritten, strip_heredocs)
+        marker = ""
+        if drop_redirections:
+            rewritten, marker = _mark_redirections(rewritten, substitutions)
 
         def expand(words: Iterable[str]) -> None:
             for word in words:
@@ -5281,6 +5382,10 @@ def scoped_simple_commands_with_nested_shells(
                 for token in tokens
                 for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(token)
             )
+            if marker:
+                tokens[:] = [word for word in tokens if not word.startswith(marker)]
+                if not tokens:
+                    continue
             commands.append((tokens, scope))
             payload = nested_shell_payload(invocation_tokens(tokens))
             if payload:

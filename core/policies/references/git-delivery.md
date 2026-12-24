@@ -61,15 +61,18 @@ outside `refs/heads/` — a tag, a note — cannot move a branch whatever the
 default turns out to be, so it is admitted in every state. An `--all` or
 `--mirror` push moves every branch there is, so it is refused in every state.
 
-From a checkout that may be on the default branch, a push whose refspec
-destination contains a shell expansion (`$VAR`, `${VAR}`, a command
-substitution, backticks, or a brace list) is refused. Literal text around the
-expansion does not help, so `HEAD:feat/$NAME` and `refs/tags/$TAG` are refused
-too: an unquoted value can split into a second refspec, and Git takes the
-destination after the last colon, so `TAG=v1:main` pushes to `main`. The hook
-does not read an assignment earlier in the same command. Write the branch or tag
-name literally, or use the governed default-branch route. An expansion only in
-the source, such as `$SHA:refs/heads/feat/topic`, is not affected.
+In every checkout, a push whose refspec destination contains a shell expansion
+(`$VAR`, `${VAR}`, a command substitution, backticks, or a brace list) is
+refused. Literal text around the expansion does not help, so `HEAD:feat/$NAME`
+and `refs/tags/$TAG` are refused too: an unquoted value can split into a second
+refspec, and Git takes the destination after the last colon, so `TAG=v1:main`
+pushes to `main`. The hook does not read an assignment earlier in the same
+command. Write the branch or tag name literally, or use the governed
+default-branch route. An expansion only in the source, such as
+`"$SHA:refs/heads/feat/topic"`, is not affected.
+
+A redirection never changes the verdict of a push. `git push origin 2>&1` is
+refused because it gives no refspec, like the bare `git push origin`.
 
 A push that cannot be classified names the condition that tripped. "The default
 branch could not be resolved" is not actionable on its own, and steering such a
