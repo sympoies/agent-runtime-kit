@@ -178,7 +178,9 @@ plugin marketplaces from symlink-free state-home copies when the product CLIs
 are available, and runs the skill-surface doctor probes; it is dry-run by
 default and writes only with `--apply`. Because the hook ingress is owned by
 `agent-hook setup`, `agent-runtime install` never writes hook registrations —
-verify hook health with `agent-hook doctor`. Keep
+verify hook health with `agent-hook doctor`. With `--apply`, the sync checks the
+installed `nils-cli` against the pinned minimum before the pull and again after
+it, and a failed check stops the sync before it writes a managed file. Keep
 `scripts/setup.sh` for first-time host bootstrap and CLI tool installation; it
 delegates the same plugin registry and hook activation after bootstrap.
 

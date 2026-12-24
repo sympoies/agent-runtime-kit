@@ -597,6 +597,8 @@ pull_source() {
       log "sync script changed during pull; restarting"
       exec bash "$SCRIPT_DIR/sync-runtime-surfaces.sh" "$@"
     fi
+    # The pull may have raised the minimum: check it before any managed write.
+    verify_nils_cli_version_alignment || return 1
   fi
 }
 
