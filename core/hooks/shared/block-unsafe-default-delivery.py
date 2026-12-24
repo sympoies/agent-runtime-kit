@@ -2729,6 +2729,31 @@ def refspec_destination_is_branch(refspec: str) -> bool | None:
     return None
 
 
+BRACE_EXPANSION_RE = re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}")
+
+
+def refspec_destination_is_expanded(refspec: str) -> bool:
+    """Whether a shell expansion decides any part of a refspec's destination.
+
+    Literal text around the expansion proves nothing, so there is no exception
+    for `feat/$NAME` or `refs/tags/$TAG`. Git takes the destination after the
+    last colon, so `TAG=v1:main` makes the second one push to `main`; unquoted,
+    `NAME="x main"` splits the first into two refspecs. The parsed word no
+    longer says whether it was quoted.
+    """
+    destination = refspec.rsplit(":", 1)[-1]
+    start = len(refspec) - len(destination)
+    return (
+        "$" in destination
+        or "`" in destination
+        # The last colon belongs to the expansion itself, as in `${B:-main}`.
+        or ("${" in refspec and "}" in destination)
+        or any(
+            match.end() > start for match in BRACE_EXPANSION_RE.finditer(refspec)
+        )
+    )
+
+
 def push_shape(arguments: list[str]) -> tuple[bool, bool, bool, bool, str, list[str]]:
     """Return dry-run, all/mirror, delete, tags-only, remote, and refspecs."""
     dry_run = False
@@ -2830,6 +2855,20 @@ def push_classification(
     # default-branch name to be proven bad.
     if all_or_mirror:
         return True, ""
+    # Decided before the non-branch exit below, because an expansion can also
+    # turn a tag destination into a branch. A checkout provably on another
+    # branch keeps its verdict.
+    if any(refspec_destination_is_expanded(refspec) for refspec in refspecs):
+        candidates = resolve_default_branch(
+            probe, cwd, remote, config_arguments
+        ).candidates
+        current = current_branch(probe, cwd, config_arguments)
+        if not candidates or not current or current in candidates:
+            return None, (
+                "a shell expansion decides its refspec destination, so it "
+                "could be the default branch. Write the branch name literally, "
+                "as in `git push origin HEAD:feat/topic`"
+            )
     # A push whose every destination is outside refs/heads/ cannot move a
     # branch, whatever the default branch turns out to be. Deciding this first
     # keeps tag and note pushes classifiable on a remote nothing is known about.
