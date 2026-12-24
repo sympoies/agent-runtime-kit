@@ -2018,8 +2018,19 @@ class DefaultDeliveryTests(HookTestCase):
                 ("case x in (x) git push origin HEAD:main;; esac", blocked),
                 ("for x (a b) git push origin HEAD:main", blocked),
                 ("if (test -f in); then git status; fi", None),
+                ("f() ( cd sub && make ); f", None),
+                ("f () (\n  cd sub\n  make\n)\nf", None),
+                ("function f (true)", None),
+                ("time -p (true)", None),
+                ("ln -fn =(<<<'') $log", None),
+                ("a=(\n  x # note (all)\n  y\n)\necho $a", None),
+                ("a=(\n  x # note > all\n  y\n)", None),
+                ("a=(\n  x # note <(all)\n  y\n)", None),
+                ("case x in (x) (true);; esac", None),
+                ("for x (a b) (true)", None),
                 # A command in a target is read after the command it belongs to.
                 ("source x > >(cat)", unverified),
+                ("git push origin (main|x)", unverified),
                 # In bash, `#` after `>&-` starts a comment.
                 ("git push origin >&-#x HEAD:feat/x", unverified),
                 # After a continued line, zsh passes the digit on.

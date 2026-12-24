@@ -2351,12 +2351,6 @@ def _shells_passing_descriptor(word: str, ampersand: bool) -> str:
     return "zbod"
 
 
-# After these words, a parenthesis starts a subshell or a `case` pattern.
-_GROUP_PREFIXES = frozenset(
-    "! { if elif then else while until do time coproc in".split()
-)
-
-
 def _mark_redirections(text: str, marker: str) -> str:
     """Turn each unquoted redirection into one word that starts with ``marker``.
 
@@ -2376,14 +2370,15 @@ def _mark_redirections(text: str, marker: str) -> str:
     ``marker%`` plus letters shows where only those shells end the command: dash
     at the ``&`` of ``&>file``, and bash at the comment in ``>&-#text``.
 
-    A process substitution or a zsh glob group can also be an argument, as in
-    ``-o <(cat log)`` and ``-o (a|b)``. One word takes its place, so the command
-    goes on after it. ``marker+`` follows a glob group, because a command can
-    also start there, as after the pattern in ``case x in (x) command``.
+    A process substitution can also be an argument, as in ``-o <(cat log)``. One
+    word takes its place, so the command goes on after it. ``marker*`` stands for
+    parentheses after another word, which can be a zsh glob group, as in
+    ``-o (a|b)``, or a subshell or pattern, as in ``f() (command)``.
 
     ``text`` must come from ``normalize_command_separators``, after its
     here-document bodies were handled. Text from an unclosed quote, expansion,
-    or group on is left unchanged, so nothing in it can be dropped.
+    or group on is left unchanged, so nothing in it can be dropped. A comment in
+    a group also hides the end of the group.
     """
     out: list[str] = []
     moved = ""
@@ -2445,19 +2440,22 @@ def _mark_redirections(text: str, marker: str) -> str:
         if text.startswith("\\\n", index):
             index += 2
             continue
-        group = re.compile(r"[<>]?\(").match(text, index)
+        # `=(` at the start of a word is a process substitution in zsh.
+        group = re.compile(r"(?:[<>]|(?<!\S)=)?\(").match(text, index)
         closing = _command_substitution_end(text, group.end()) if group else -1
-        if group and closing >= 0:
+        if group and closing < 0:
+            out.append(text[index:])
+            break
+        if group:
             # A whole group, so its parentheses do not start another command.
             body = _mark_redirections(text[group.end() : closing], marker)
             before = "".join(out[command_start:])
-            words = before.split()
             if len(group.group()) == 2:
                 moved += f" ; ( {body} ) "
                 out.append(text[index])
-            elif words and before[-1] in " \t" and words[-1] not in _GROUP_PREFIXES:
+            elif before.strip() and before[-1] in " \t":
                 moved += f" ; ( {body} ) "
-                out.append(f" * {marker}+ ")
+                out.append(f" {marker}* ")
                 word_start = len(out)
             else:
                 out.append(f"({body})")
@@ -2468,9 +2466,6 @@ def _mark_redirections(text: str, marker: str) -> str:
         operator = _UNQUOTED_REDIRECT_RE.match(text, index)
         if glob:
             end = glob.end()
-        elif text.startswith(("<(", ">("), index):
-            # An unclosed argument, not a redirection.
-            end = index + 1
         elif operator:
             start = skip_blanks(operator.end())
             either = text.startswith(("! ", "!\t"), operator.end())
@@ -2549,9 +2544,15 @@ def _redirection_readings(words: list[str], marker: str) -> list[list[str]]:
                 if shell in tag:
                     commands.append([])
                     current = [commands[-1]]
-            elif tag == "+":
+            elif tag == "*":
+                # The group is one word, or it matches nothing, or a command
+                # starts after it.
+                if len(current) == 1:
+                    commands.append(list(current[0]))
+                    current.append(commands[-1])
+                current[0].append("/dev/null")
                 commands.append([])
-                current = [current[0], commands[-1]]
+                current = [*current[:2], commands[-1]]
             elif tag.isalpha():
                 keep = shell in tag
         readings.extend(c for c in commands if c and c not in readings)
