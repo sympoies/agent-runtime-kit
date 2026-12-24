@@ -212,13 +212,12 @@ addressable namespaces keyed by an opaque hash of that session identifier, so
 unrelated retained state is not scanned on the current session's hot path. An
 editing session still shares its dirty generation across products, but unrelated
 and newly started sessions do not inherit its outstanding session-scoped work.
-Unresolved pre-upgrade legacy state remains transitional authority until an
-identified session completes a newer successful validation. Pending or failed
-transition attempts retain the legacy authority; success clears it or suppresses
-it with the shared success marker. Payloads without a session identifier retain
-the legacy shared marker contract. A newer attempt reduces only its exact
-session and command targets, plus matching legacy targets during that
-transition; it cannot clear another identified session's state.
+Payloads without a session identifier use the shared markers. The shared dirty
+marker gates only those payloads: an identified session's Stop neither reads nor
+removes it. A runtime tombstone without a session identity still binds every
+session until its attempt resolves or a newer successful validation covers its
+targets. A newer attempt otherwise reduces only its exact session and command
+targets; it cannot clear another identified session's state.
 
 The dirty generation counts only the session's own edit-tool calls. With it the
 recorder keeps the pre-edit content hash of every path those calls touched, from

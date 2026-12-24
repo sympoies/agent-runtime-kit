@@ -6,8 +6,8 @@ Reads the repo's declared validation contracts (commands + marker) from its
 VALIDATION.toml. Identified hook sessions use directly addressable, opaque
 session-scoped dirty, command, and recovery state, so an unrelated read-only
 session is not charged for an edit or failure it did not create. Payloads
-without a session identifier retain
-the legacy shared-marker contract. Shared runtime tombstones keep an attempt
+without a session identifier use the shared markers, which never gate an
+identified session. Shared runtime tombstones keep an attempt
 outstanding when its repo-local state becomes unwritable. A waiver requires one
 discovered-defect routing review before release; a host suppress env releases
 immediately.
@@ -129,38 +129,31 @@ def regular_file_mtime(path: str) -> float | None:
 def session_state_is_active(
     state_session_key: str | None, active_session_key: str
 ) -> bool:
-    """Legacy state remains transitional authority for identified sessions."""
+    """Whether a tombstone binds this session: its own, or one without a key."""
     if active_session_key:
         return state_session_key in {None, active_session_key}
     return state_session_key is None
 
 
 def completed_state_snapshot(
-    states: list[tuple[dict[str, str], bool]],
+    states: list[dict[str, str]],
 ) -> tuple[tuple[Any, ...], ...] | None:
     """Capture the exact terminal generation that cleanup may retire."""
-    directory = states[0][0]["dir"]
+    directory = states[0]["dir"]
     snapshot: list[tuple[Any, ...]] = []
     try:
-        try:
-            directory_metadata = os.stat(directory, follow_symlinks=False)
-        except FileNotFoundError:
-            snapshot.append(("session-directory", "missing"))
-            entries = []
-        else:
-            if not stat.S_ISDIR(directory_metadata.st_mode):
-                return None
-            snapshot.append(
-                (
-                    "session-directory",
-                    "present",
-                    directory_metadata.st_mode,
-                    directory_metadata.st_dev,
-                    directory_metadata.st_ino,
-                )
+        directory_metadata = os.stat(directory, follow_symlinks=False)
+        if not stat.S_ISDIR(directory_metadata.st_mode):
+            return None
+        snapshot.append(
+            (
+                "session-directory",
+                directory_metadata.st_mode,
+                directory_metadata.st_dev,
+                directory_metadata.st_ino,
             )
-            entries = list(os.scandir(directory))
-        for entry in entries:
+        )
+        for entry in os.scandir(directory):
             if entry.name == ".agent-runtime-validation.lock":
                 continue
             metadata = entry.stat(follow_symlinks=False)
@@ -168,28 +161,6 @@ def completed_state_snapshot(
                 (
                     "session",
                     entry.name,
-                    metadata.st_mode,
-                    metadata.st_dev,
-                    metadata.st_ino,
-                    metadata.st_size,
-                    metadata.st_mtime_ns,
-                )
-            )
-        legacy_paths = {
-            markers["legacy_dirty"]
-            for markers, remove_legacy in states
-            if remove_legacy
-        }
-        for path in sorted(legacy_paths):
-            try:
-                metadata = os.stat(path, follow_symlinks=False)
-            except FileNotFoundError:
-                snapshot.append(("legacy", path, "missing"))
-                continue
-            snapshot.append(
-                (
-                    "legacy",
-                    path,
                     metadata.st_mode,
                     metadata.st_dev,
                     metadata.st_ino,
@@ -219,12 +190,12 @@ def session_command_state_owners(
 
 
 def cleanup_completed_session_state(
-    states: list[tuple[dict[str, str], bool]],
+    states: list[dict[str, str]],
     *,
     expected_snapshot: tuple[tuple[Any, ...], ...],
 ) -> bool:
     """Atomically retire all terminal owners in one session directory."""
-    markers = states[0][0]
+    markers = states[0]
     if not markers.get("session_key"):
         return True
     directory = markers["dir"]
@@ -234,12 +205,6 @@ def cleanup_completed_session_state(
     descriptor = -1
     remove_directory = False
     try:
-        created_directory = False
-        try:
-            os.mkdir(directory, 0o700)
-            created_directory = True
-        except FileExistsError:
-            pass
         directory_metadata = os.stat(directory, follow_symlinks=False)
         if not stat.S_ISDIR(directory_metadata.st_mode):
             return False
@@ -249,38 +214,17 @@ def cleanup_completed_session_state(
             return False
         fcntl.flock(descriptor, fcntl.LOCK_EX)
 
-        current_snapshot = completed_state_snapshot(states)
-        if current_snapshot is None:
-            return False
-        missing_directory = ("session-directory", "missing")
-        if created_directory and missing_directory in expected_snapshot:
-            current_directory = next(
-                item
-                for item in current_snapshot
-                if item[0] == "session-directory"
-            )
-            expected_snapshot = tuple(
-                sorted(
-                    (
-                        current_directory
-                        if item == missing_directory
-                        else item
-                        for item in expected_snapshot
-                    ),
-                    key=repr,
-                )
-            )
-        if current_snapshot != expected_snapshot:
+        if completed_state_snapshot(states) != expected_snapshot:
             return False
 
         entries = list(os.scandir(directory))
         dirty_names = {
-            os.path.basename(item[0][name])
+            os.path.basename(item[name])
             for item in states
             for name in ("dirty", "edits")
         }
-        contract_stems = {item[0]["stem"] for item in states}
-        products = {item[0]["product"] for item in states}
+        contract_stems = {item["stem"] for item in states}
+        products = {item["product"] for item in states}
 
         foreign_products: set[str] = set()
         unknown_foreign = False
@@ -309,7 +253,7 @@ def cleanup_completed_session_state(
                     return False
             dirty_generation = max(
                 (
-                    regular_file_mtime(item[0]["dirty"]) or 0.0
+                    regular_file_mtime(item["dirty"]) or 0.0
                     for item in states
                 ),
                 default=0.0,
@@ -336,17 +280,6 @@ def cleanup_completed_session_state(
             ):
                 return False
             os.unlink(entry.path)
-        for legacy_path in {
-            item[0]["legacy_dirty"] for item in states if item[1]
-        }:
-            if os.path.lexists(legacy_path):
-                legacy_metadata = os.stat(legacy_path, follow_symlinks=False)
-                if not (
-                    stat.S_ISREG(legacy_metadata.st_mode)
-                    or stat.S_ISLNK(legacy_metadata.st_mode)
-                ):
-                    return False
-                os.unlink(legacy_path)
         remove_directory = True
     except OSError:
         return False
@@ -824,7 +757,7 @@ def main() -> int:
 
     outstanding: list[tuple[str, str, bool, int | None]] = []
     satisfied_markers: list[dict[str, str]] = []
-    terminal_markers: list[tuple[dict[str, str], bool]] = []
+    terminal_markers: list[dict[str, str]] = []
     routing_signals: list[tuple[dict[str, str], float]] = []
     invalid_markers: list[tuple[str, str]] = []
     invalid_state_markers: list[tuple[str, str]] = []
@@ -942,25 +875,8 @@ def main() -> int:
         if dirty_mtime is not None and own_edits_reverted(markers, repo_root):
             dirty_mtime = None
 
-        legacy_dirty_mtime = 0.0
-        cleanup_legacy_dirty = False
-        if active_session_key:
-            legacy_dirty = markers["legacy_dirty"]
-            legacy_dirty_exists = os.path.lexists(legacy_dirty)
-            raw_legacy_dirty_mtime = (
-                regular_file_mtime(legacy_dirty) if legacy_dirty_exists else None
-            )
-            if legacy_dirty_exists and raw_legacy_dirty_mtime is None:
-                invalid_state_markers.append((context, legacy_dirty))
-                continue
-            if raw_legacy_dirty_mtime is not None:
-                cleanup_legacy_dirty = True
-                if ok_mtime is None or ok_mtime < raw_legacy_dirty_mtime:
-                    legacy_dirty_mtime = raw_legacy_dirty_mtime
-
         validation_signal = max(
             dirty_mtime or 0.0,
-            legacy_dirty_mtime,
             max(
                 (
                     int(tombstone["dirty_started_ns"]) / 1_000_000_000
@@ -1004,8 +920,8 @@ def main() -> int:
             routing_signals.append((markers, latest_signal))
         elif validation_signal:
             satisfied_markers.append(markers)
-        if cleanup_legacy_dirty or session_namespace_has_state(markers):
-            terminal_markers.append((markers, cleanup_legacy_dirty))
+        if session_namespace_has_state(markers):
+            terminal_markers.append(markers)
 
     if invalid_tombstones:
         emit_block(unsafe_tombstone_reason(repo_root, invalid_tombstones))
@@ -1031,13 +947,9 @@ def main() -> int:
     if not outstanding:
         for markers in satisfied_markers:
             touch_marker(markers["ok"])
-        grouped_terminal_markers: dict[
-            str, list[tuple[dict[str, str], bool]]
-        ] = {}
-        for markers, remove_legacy_dirty in terminal_markers:
-            grouped_terminal_markers.setdefault(markers["dir"], []).append(
-                (markers, remove_legacy_dirty)
-            )
+        grouped_terminal_markers: dict[str, list[dict[str, str]]] = {}
+        for markers in terminal_markers:
+            grouped_terminal_markers.setdefault(markers["dir"], []).append(markers)
         cleanup_failed = False
         for states in grouped_terminal_markers.values():
             snapshot = completed_state_snapshot(states)

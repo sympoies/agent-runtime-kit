@@ -482,6 +482,71 @@ class ValidationCoordinationTests(HookTestCase):
             )
             self.assert_allowed(decision)
 
+    def test_unidentified_edit_gates_only_unidentified_payloads(self) -> None:
+        """An edit without a session identity is not another session's state."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            session_a = self._session_hook_env(repo, "session-a")
+            unidentified = {**session_a, "AGENT_SESSION_ID": ""}
+            code, _, stderr = run_hook(
+                "finish-line-record.py",
+                write_payload("src/lib.rs", "fn changed() {}\n"),
+                cwd=repo,
+                env=unidentified,
+            )
+            self.assertEqual(code, 0, stderr)
+            shared_dirty = repo / ".cache/agent-validation/project-dev.dirty"
+            self.assertTrue(shared_dirty.is_file())
+
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_allowed(decision)
+            self.assertTrue(shared_dirty.is_file())
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=unidentified
+            )
+            self.assert_blocked(decision, "Outstanding for this edit generation")
+
+    def test_own_edit_is_gated_and_retired_apart_from_an_unidentified_edit(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            session_a = self._session_hook_env(repo, "session-a")
+            unidentified = {**session_a, "AGENT_SESSION_ID": ""}
+            run_hook(
+                "finish-line-record.py",
+                write_payload("src/other.rs", "fn other() {}\n"),
+                cwd=repo,
+                env=unidentified,
+            )
+            shared_dirty = repo / ".cache/agent-validation/project-dev.dirty"
+            older = time.time() - 60
+            os.utime(shared_dirty, (older, older))
+            self._session_edit(repo, "session-a", "src/lib.rs", "fn changed() {}\n")
+
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_blocked(decision, "Outstanding for this edit generation")
+
+            self._run_declared_validation(repo, "bash scripts/ci/all.sh", env=session_a)
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=session_a
+            )
+            self.assert_allowed(decision)
+            # The session retires its own namespace, never the other writer's
+            # marker, so that writer still owes its own validation.
+            self.assertEqual(
+                list(shared_dirty.parent.glob("session-*")), []
+            )
+            self.assertTrue(shared_dirty.is_file())
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", {}, cwd=repo, env=unidentified
+            )
+            self.assert_blocked(decision, "Outstanding for this edit generation")
+
     def test_waiver_from_the_session_shell_survives_other_writers_commits(
         self,
     ) -> None:

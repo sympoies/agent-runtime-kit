@@ -13,7 +13,7 @@ contract has passed since code was last edited:
 - a matching failed-outcome marker containing bounded metadata when the latest
   completed command exits non-zero.
 
-Payloads without a session identifier retain the legacy shared marker names.
+Payloads without a session identifier use the shared marker names.
 Identified repo-local and runtime tombstone state lives in directly addressable
 session directories; one repo-scoped runtime lock serializes state transitions.
 

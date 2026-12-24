@@ -1615,8 +1615,8 @@ def validation_marker_set(
 
     Identified sessions receive an opaque session namespace. Within that
     namespace the dirty marker remains shared across products, while command
-    outcome markers are also product-scoped. Payloads without a session keep
-    the legacy shared paths. Marker paths must be repository-relative and their
+    outcome markers are also product-scoped. Payloads without a session use
+    the shared paths. Marker paths must be repository-relative and their
     directory must remain beneath the real repository root through every
     existing symlink component. Final marker names are atomically replaced
     rather than followed.
@@ -1672,7 +1672,6 @@ def validation_marker_set(
         "ok": resolved_target,
         "dirty": os.path.join(marker_dir, f"{stem}.dirty"),
         "edits": os.path.join(marker_dir, f"{stem}.edits.json"),
-        "legacy_dirty": os.path.join(abs_dir, f"{stem}.dirty"),
         "terminal": os.path.join(
             marker_dir, f".terminal-{product or 'shared'}"
         ),
