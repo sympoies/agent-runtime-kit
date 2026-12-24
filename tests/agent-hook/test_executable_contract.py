@@ -441,10 +441,10 @@ class AgentHookExecutableContractTests(unittest.TestCase):
         )
         self.assertEqual(unmatched.get("shadow", []), [])
 
-    def test_claude_interrupt_is_not_an_admitted_provider_event(self) -> None:
+    def test_claude_post_compact_is_not_an_admitted_provider_event(self) -> None:
         result = self.run_hook(
             "dispatch", "--product", "claude", "--shadow", "--format", "json",
-            payload={"hook_event_name": "Interrupt", "cwd": str(self.root)},
+            payload={"hook_event_name": "PostCompact", "cwd": str(self.root)},
             check=False,
         )
         self.assertEqual(result.returncode, 65)
