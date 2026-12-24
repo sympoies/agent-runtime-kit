@@ -1967,6 +1967,47 @@ class DefaultDeliveryTests(HookTestCase):
                     "git push origin HEAD:feat/x > >(git push origin main)",
                     blocked,
                 ),
+                # A zsh glob group or qualifier belongs to the target.
+                ("git push origin HEAD:feat/x < /etc/hosts(N) HEAD:main", blocked),
+                ("bash < /etc/hosts(N) -c 'git push origin HEAD:main'", blocked),
+                ("git push origin HEAD:feat/x < /etc/hosts(N)", None),
+                # The `)` of a `case` pattern does not end the substitution.
+                (
+                    "cat < <(case a in a) git push origin HEAD:main;; esac)",
+                    blocked,
+                ),
+                # After `>!`, zsh redirects to the next word and bash passes it
+                # on, so the push is refused if either reading is.
+                ("git push origin >! push.log", unverified),
+                ("git push origin >>! push.log", unverified),
+                ("git push origin &>! push.log", unverified),
+                ("git push origin >! HEAD:main", "[default-delivery:"),
+                ("git push origin HEAD:feat/x >! push.log", None),
+                # A process substitution can be the end of the target word.
+                ("git >&!>(cat) push origin HEAD:main", blocked),
+                (
+                    "git push origin HEAD:feat/x >!>(git push origin main)",
+                    blocked,
+                ),
+                # bash 3.2 passes `{fd}` on, so `-o` no longer takes `main`.
+                ("git push origin HEAD:feat/x -o {fd}>push.log main", blocked),
+                ("git push origin {fd}>push.log HEAD:main", blocked),
+                # dash ends the command at the `&` of `&>`.
+                ("git push origin &>push.log HEAD:feat/x", unverified),
+                ("git push origin HEAD:feat/x &>push.log", None),
+                # The target can continue on the next line or contain a blank.
+                ("git push origin > \\\n  push.log", unverified),
+                ("> \\\n  push.log git push origin HEAD:main", blocked),
+                ("git push origin {fd}>\\\n(in|log)", unverified),
+                ("git push origin HEAD:feat/x -o >\\\n(cat) main", blocked),
+                ("echo $'a\\' b'; > \\\n  log git push origin", unverified),
+                ("git push origin > ${LOG:-a b}", unverified),
+                (
+                    f"{'> (' * 3000}a{')' * 3000} git push origin HEAD:main",
+                    unverified,
+                ),
+                ('git push origin &> "${LOG:-"a b"}"', unverified),
+                ("git push origin > $'a\\' b' HEAD:main", blocked),
                 ('git push origin HEAD:feat/x>"$LOG"', None),
                 ("git push origin HEAD:feat/x 2> >(tee push.log >&2)", None),
                 ("git push origin 2>&1 HEAD:feat/x", None),

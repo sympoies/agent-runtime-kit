@@ -71,8 +71,11 @@ command. Write the branch or tag name literally, or use the governed
 default-branch route. An expansion only in the source, such as
 `"$SHA:refs/heads/feat/topic"`, is not affected.
 
-A redirection never changes the verdict of a push. `git push origin 2>&1` is
-refused because it gives no refspec, like the bare `git push origin`.
+A push gets the verdict it would get without its redirections.
+`git push origin 2>&1` is refused because it gives no refspec, like the bare
+`git push origin`. Shells read `>! word`, `{fd}>file` and `&>file` differently,
+so a push with one of them is refused if any shell's reading would be. Put
+`>file 2>&1` at the end instead.
 
 A push that cannot be classified names the condition that tripped. "The default
 branch could not be resolved" is not actionable on its own, and steering such a

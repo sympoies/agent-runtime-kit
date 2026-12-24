@@ -4,8 +4,8 @@
 ### Result
 
 - The delivery hook refuses an expanded refspec destination in every checkout,
-  reads the destination after the last colon, and gives a push the same verdict
-  with and without redirections.
+  reads the destination after the last colon, and drops redirections before it
+  judges a push.
 
 ### Why / context
 
@@ -14,6 +14,9 @@
 - The tokenizer split a command at the `&` of `2>&1`, so `git push origin 2>&1
   HEAD:main` passed. Redirections are now removed before the text is split.
   Only this hook uses that step.
+- Review found targets that ended too early or too late, which hid a later
+  refspec. Shells also disagree on `>! word`, `{fd}>file` and `&>file`, so the
+  hook reads those once per shell and refuses the push if any reading is refused.
 
 ### Evidence
 

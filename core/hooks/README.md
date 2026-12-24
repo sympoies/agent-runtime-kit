@@ -704,7 +704,9 @@ current-default pushes. It also blocks mutating `semantic-commit commit`,
 actually commits in. Ambiguous pushes without an explicit refspec fail closed
 because Git configuration can retarget them. So does any refspec destination
 that contains a shell expansion. The hook drops redirections before it reads a
-command, so they never change a verdict.
+command. zsh, bash, and dash read `>! word`, `{fd}>file`, and `&>file`
+differently, so the hook reads such a command once per shell and refuses it if
+any reading is refused.
 PreToolUse performs no live `ls-remote` or provider probe; implicit, all/mirror,
 delete, matching, wildcard, and missing-cache cases fail closed, while live
 remote truth remains owned by the delivery CLI. It leaves explicit

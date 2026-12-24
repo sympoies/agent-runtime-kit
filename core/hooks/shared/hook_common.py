@@ -2327,8 +2327,7 @@ def _shield_parameter_expansion_operators(command: str) -> str:
     return "".join(out)
 
 
-# `>!` keeps its `!`: zsh reads it as part of the operator, bash as a target.
-_UNQUOTED_REDIRECT_RE = re.compile(r"&>>?\|?|>>?[|&]?|<<<|<<-?|<[&>]?")
+_UNQUOTED_REDIRECT_RE = re.compile(r"(?:&>>?|>>?&?)\|?|<<<|<<-?|<[&>]?")
 # A zsh numeric glob. In bash the same text is two redirections, so keeping it
 # as an argument is the reading that hides no later word.
 _ZSH_NUMERIC_GLOB_RE = re.compile(r"<\d*-\d*>")
@@ -2338,11 +2337,22 @@ def _mark_redirections(text: str, marker: str) -> str:
     """Turn each unquoted redirection into one word that starts with ``marker``.
 
     The tokenizer would otherwise split the command at the ``&`` of ``2>&1``,
-    and glue ``>log`` to the word before it. The target stays in the marked
-    word, so a caller can still find a command substitution there. The body of
-    a process substitution target, as in ``> >(tee log)``, moves in front of its
-    command. Here-document bodies must be handled before this call, and never
-    again after it.
+    and glue ``>log`` to the word before it. The marked word keeps only the
+    command substitutions of the target. The body of a process substitution in
+    the target, as in ``> >(tee log)``, moves in front of its command.
+
+    Shells disagree on three forms, so extra marker words keep them apart for
+    ``_redirection_readings``:
+
+    * ``>! word``: the target is ``word`` in zsh, and ``!`` in bash and dash.
+      ``word`` stays between ``marker!`` and ``marker>``.
+    * ``{fd}>file``: bash 3.2 and dash pass ``{fd}`` as an argument. It stays
+      between ``marker{`` and ``marker>``.
+    * ``&>file``: dash ends the command at the ``&``. ``marker%`` shows where.
+
+    ``text`` must come from ``normalize_command_separators``, after its
+    here-document bodies were handled. Text from an unclosed quote, expansion,
+    or group on is left unchanged, so nothing in it can be dropped.
     """
     out: list[str] = []
     command_start = 0
@@ -2350,77 +2360,135 @@ def _mark_redirections(text: str, marker: str) -> str:
     index = 0
 
     def span_end(start: int) -> int:
-        """Return the end of the quoted, escaped, or expanded span at ``start``."""
+        """Return the end of the quoted, escaped, or expanded span, or -1."""
         char = text[start]
-        if char == "\\":
-            return min(start + 2, len(text))
-        if char in "'\"":
+        if text.startswith("$'", start):
+            end = start + 2
+            while end < len(text) and text[end] != "'":
+                end += 2 if text[end] == "\\" else 1
+            if end >= len(text):
+                return -1
+        elif char == "\\":
             end = start + 1
-            while end < len(text) and text[end] != char:
-                end += 2 if char == '"' and text[end] == "\\" else 1
-            return min(end + 1, len(text))
-        if text.startswith("${", start):
-            try:
-                end = _parameter_expansion_end(text, start, 0, False)
-            except _SubstitutionTooDeep:
-                end = -1
-            if end >= 0:
-                return end + 1
-        return start + 1
+        elif char == "'":
+            end = text.find("'", start + 1)
+        elif char == '"':
+            end = _double_quoted_end(text, start, 0)
+        elif text.startswith("${", start):
+            end = _parameter_expansion_end(text, start, 0, False)
+        else:
+            end = start
+        return min(end + 1, len(text)) if end >= 0 else -1
 
-    def process_substitution_end(start: int) -> int:
-        """Return the end of the ``>(...)`` at ``start``, or -1."""
-        depth = 0
-        end = start + 1
+    def skip_blanks(start: int) -> int:
+        blanks = re.compile(r"(?:[ \t]|\\\n)*").match(text, start)
+        return blanks.end() if blanks else start
+
+    def read_target(start: int) -> tuple[int, str]:
+        """Return the end of the target word, or -1, and the groups in it."""
+        end = start
+        bodies = ""
         while end < len(text):
-            depth += (text[end] == "(") - (text[end] == ")")
-            end = span_end(end)
-            if depth == 0:
-                return end
-        return -1
+            glob = _ZSH_NUMERIC_GLOB_RE.match(text, end)
+            group = re.compile(r"[<>]?\(").match(text, end)
+            if glob:
+                end = glob.end()
+            elif group:
+                # A process substitution, a zsh glob group, or a bash extglob.
+                closing = _command_substitution_end(text, group.end())
+                if closing < 0:
+                    return -1, ""
+                body = _mark_redirections(text[group.end() : closing], marker)
+                bodies += f" ( {body} ) ; "
+                end = closing + 1
+            elif text[end] in " \t\r\n;&|()<>":
+                break
+            else:
+                end = span_end(end)
+                if end < 0:
+                    return -1, ""
+        return end, bodies
 
     while index < len(text):
         glob = _ZSH_NUMERIC_GLOB_RE.match(text, index)
-        if glob:
-            out.append(glob.group())
-            index = glob.end()
-            continue
         operator = _UNQUOTED_REDIRECT_RE.match(text, index)
-        if operator:
-            target = operator.end()
-            while text[target : target + 1] in {" ", "\t"}:
-                target += 1
-            end = target
-            while end < len(text) and text[end] not in " \t\r\n;&|()<>":
-                end = span_end(end)
-            body = ""
-            if text.startswith((">(", "<("), target):
-                end = process_substitution_end(target)
-                body = _mark_redirections(text[target + 2 : end - 1], marker)
-            if end > target:
+        if glob or text.startswith(("<(", ">("), index):
+            # An argument, not a redirection.
+            end = glob.end() if glob else index + 1
+        elif operator:
+            start = skip_blanks(operator.end())
+            either = text.startswith(("! ", "!\t"), operator.end())
+            if either:
+                start = skip_blanks(operator.end() + 1)
+            end, bodies = read_target(start)
+            if end < 0:
+                out.append(text[index:])
+                break
+            if end > start or either:
                 # A file descriptor belongs to the operator, not to the command.
-                if re.fullmatch(r"\d+|\{\w+\}", "".join(out[word_start:])):
+                descriptor = "".join(out[word_start:])
+                if re.fullmatch(r"\d+|\{\w+\}", descriptor):
                     del out[word_start:]
-                if body:
-                    out.insert(command_start, f" ( {body} ) ; ")
-                    out.append(f" {marker} ")
+                    if descriptor.startswith("{"):
+                        out.append(f" {marker}{{ {descriptor} {marker}> ")
+                if operator.group().startswith("&"):
+                    out.append(f" {marker}% ")
+                target = text[start:end]
+                kept = "".join(
+                    match.group()
+                    for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(target)
+                )
+                if bodies:
+                    out.insert(command_start, bodies)
+                    # What the command receives if the shell passes it on.
+                    target = f"/dev/fd/63{kept}"
+                if either and target:
+                    out.append(f" {marker}! {target} {marker}> ")
                 else:
-                    out.append(f" {marker}{text[target:end]} ")
+                    out.append(f" {marker}{kept} ")
                 word_start = len(out)
                 index = end
                 continue
-            out.append(operator.group())
-            index = operator.end()
-            word_start = len(out)
-            continue
-        end = span_end(index)
+            end = operator.end()
+        else:
+            end = span_end(index)
+            if end < 0:
+                out.append(text[index:])
+                break
         out.append(text[index:end])
-        if text[index] in " \t\r\n;&|()":
+        if text[index] in " \t\r\n;&|()<>":
             word_start = len(out)
-            if text[index] not in " \t":
+            if text[index] in "\r\n;&|()":
                 command_start = len(out)
         index = end
     return "".join(out)
+
+
+def _redirection_readings(words: list[str], marker: str) -> list[list[str]]:
+    """Return the commands that zsh, bash, or dash can read in marked ``words``."""
+    readings: list[list[str]] = []
+    for keeps_descriptor, keeps_bang_word, splits in (
+        (False, False, False),  # zsh
+        (False, True, False),  # bash 4.1 and later
+        (True, True, False),  # bash 3.2
+        (True, True, True),  # dash
+    ):
+        commands: list[list[str]] = [[]]
+        keep = True
+        for word in words:
+            if not word.startswith(marker):
+                if keep:
+                    commands[-1].append(word)
+            elif word == f"{marker}!":
+                keep = keeps_bang_word
+            elif word == f"{marker}{{":
+                keep = keeps_descriptor
+            elif word == f"{marker}>":
+                keep = True
+            elif word == f"{marker}%" and splits:
+                commands.append([])
+        readings.extend(c for c in commands if c and c not in readings)
+    return readings
 
 
 class _QuotedOutputWord(str):
@@ -5362,7 +5430,16 @@ def scoped_simple_commands_with_nested_shells(
             marker = "__agent_runtime_redirection__"
             while marker in rewritten:
                 marker += "_"
-            rewritten = _mark_redirections(rewritten, marker)
+            # After a continued line, zsh reads `(` as the target of `>` and
+            # bash reads `>(` as an argument, which is how they read `>! (`.
+            rewritten = re.sub(r"(?<=[<>])(?:\\\n)+(?=\()", "! ", rewritten)
+            try:
+                rewritten = _mark_redirections(
+                    normalize_command_separators(rewritten), marker
+                )
+            except (_SubstitutionTooDeep, RecursionError):
+                commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
+                return
 
         def expand(words: Iterable[str]) -> None:
             for word in words:
@@ -5387,17 +5464,14 @@ def scoped_simple_commands_with_nested_shells(
                 for token in tokens
                 for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(token)
             )
-            if marker:
-                tokens[:] = [word for word in tokens if not word.startswith(marker)]
-                if not tokens:
-                    continue
-            commands.append((tokens, scope))
-            payload = nested_shell_payload(invocation_tokens(tokens))
-            if payload:
-                if depth >= max_depth:
-                    commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
-                else:
-                    visit(payload, depth + 1, scope, nesting)
+            for words in _redirection_readings(tokens, marker) if marker else [tokens]:
+                commands.append((words, scope))
+                payload = nested_shell_payload(invocation_tokens(words))
+                if payload:
+                    if depth >= max_depth:
+                        commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
+                    else:
+                        visit(payload, depth + 1, scope, nesting)
         # A substitution whose word the tokenizer dropped still runs.
         expand(list(substitutions))
 
