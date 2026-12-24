@@ -702,17 +702,19 @@ force-with-lease, deletion, wildcard, matching-branch (`:` / `+:`), and implicit
 current-default pushes. It also blocks mutating `semantic-commit commit`,
 `fixup`, and `squash` on the default branch of the repository that invocation
 actually commits in. Ambiguous pushes without an explicit refspec fail closed
-because Git configuration can retarget them. PreToolUse performs no live
-`ls-remote` or provider probe; implicit, all/mirror, delete, matching, wildcard,
-and missing-cache cases fail closed, while live remote truth remains owned by
-the delivery CLI. It leaves explicit feature-branch pushes, `git push
---dry-run`, `git push --help`, semantic-commit help/dry-run, and the governed
-`forge-cli repo push-default` invocation available. On the checked-out default
-branch it also leaves `git pull --dry-run` (with only value-less flags, since a
-value option could take `--dry-run` as its value and still fast-forward) and a
-`git reset` whose commit is absent or `HEAD`/`@` available, because neither can
-move the branch; a reset to any other commit, a dynamic word, or a merge, pull,
-cherry-pick, or `update-ref` that moves the default branch stays refused.
+because Git configuration can retarget them. From a checkout that may be on the
+default branch, so does any refspec destination that contains a shell expansion.
+PreToolUse performs no live `ls-remote` or provider probe; implicit, all/mirror,
+delete, matching, wildcard, and missing-cache cases fail closed, while live
+remote truth remains owned by the delivery CLI. It leaves explicit
+feature-branch pushes, `git push --dry-run`, `git push --help`, semantic-commit
+help/dry-run, and the governed `forge-cli repo push-default` invocation
+available. On the checked-out default branch it also leaves `git pull --dry-run`
+(with only value-less flags, since a value option could take `--dry-run` as its
+value and still fast-forward) and a `git reset` whose commit is absent or
+`HEAD`/`@` available, because neither can move the branch; a reset to any other
+commit, a dynamic word, or a merge, pull, cherry-pick, or `update-ref` that
+moves the default branch stays refused.
 
 A semantic-commit `--help`, `--dry-run`, or
 `--validate-only` counts only when every word before it is a literal, known

@@ -1850,6 +1850,66 @@ class DefaultDeliveryTests(HookTestCase):
                             self.assert_blocked(decision, expected)
 
 
+    def test_default_delivery_refuses_expanded_push_destinations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary = Path(tmp) / "repo"
+            self._init_checkout_lease_repo(primary)
+            feature = self._add_checkout_lease_worktree(primary, "feat/topic")
+            refused = (
+                'git push origin "HEAD:$BRANCH"',
+                'git push origin HEAD:"${B}"',
+                'git push origin "HEAD:$(cat branch.txt)"',
+                "git push origin HEAD:`cat branch.txt`",
+                # No colon: the expansion names both sides.
+                'git push origin "$BRANCH"',
+                # The last colon sits inside the expansion.
+                'git push origin "${B:-main}"',
+                'git push origin "HEAD:${B:-main}"',
+                'git push origin "HEAD:$BRANCH" > push.log',
+                "git push origin HEAD:{main,feat/x}",
+                "git push origin HEAD:{main,{x}}",
+                # A literal part proves nothing: `N="x main"` splits the first
+                # into two refspecs, and `T=v1:main` retargets the second.
+                "git push origin HEAD:feat/$NAME",
+                'git push origin "refs/tags/$T"',
+                'git push origin HEAD:feat/x "$BRANCH"',
+                'git push origin --delete "$BRANCH"',
+            )
+            for command in refused:
+                with self.subTest(refused=command):
+                    code, decision, stderr = run_hook(
+                        "block-unsafe-default-delivery.py",
+                        command_payload(command),
+                        cwd=primary,
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, "[default-delivery: unverified]")
+                    self.assert_blocked(decision, "Write the branch name literally")
+                    self.assert_blocked(decision, "forge-cli repo push-default")
+
+            for cwd, command in (
+                (primary, "git push origin HEAD:feat/x"),
+                (primary, "git push origin refs/tags/v1.0.0"),
+                (primary, 'git push origin "$SHA:refs/heads/feat/x"'),
+                (primary, 'git push origin "${SRC:-HEAD}:feat/x"'),
+                (primary, "git push origin HEAD^{}:feat/x"),
+                # A redirection target is not a refspec.
+                (primary, 'git push origin HEAD:feat/x 2>"$LOG"'),
+                (primary, 'git push origin HEAD:feat/x >> "$LOG" 2>&1'),
+                (primary, 'git push --dry-run origin "HEAD:$BRANCH"'),
+                # The rule covers only checkouts that may be on the default.
+                (feature, 'git push origin "HEAD:$BRANCH"'),
+            ):
+                with self.subTest(allowed=command, cwd=cwd.name):
+                    code, decision, stderr = run_hook(
+                        "block-unsafe-default-delivery.py",
+                        command_payload(command),
+                        cwd=cwd,
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_allowed(decision)
+
+
     def test_default_delivery_hook_allows_expanded_non_governed_executables(
         self,
     ) -> None:
