@@ -19,6 +19,7 @@ import itertools
 import json
 import os
 import re
+import secrets
 import shlex
 import subprocess
 import sys
@@ -2333,6 +2334,23 @@ _UNQUOTED_REDIRECT_RE = re.compile(r"(?:&>>?|>>?&?)\|?|<<<|<<-?|<[&>]?")
 _ZSH_NUMERIC_GLOB_RE = re.compile(r"<\d*-\d*>")
 
 
+def _shells_passing_descriptor(word: str, ampersand: bool) -> str:
+    """Return the shells that pass the word before a redirection to the command.
+
+    ``z`` is zsh, ``b`` is bash 4.1 and later, ``o`` is bash 3.2, and ``d`` is
+    dash. ``ampersand`` is true for ``&>`` and ``&>>``.
+    """
+    if re.fullmatch(r"[0-9]", word):
+        return "bod" if ampersand else ""
+    if re.fullmatch(r"[0-9]+", word):
+        return "zbod" if ampersand else "zd"
+    if re.fullmatch(r"\{[^\W\d]\w*(?:\[[^]]*\])?\}", word):
+        return "bod" if ampersand else "od"
+    if re.fullmatch(r"\{\w+\}", word):
+        return "bod"
+    return "zbod"
+
+
 def _mark_redirections(text: str, marker: str) -> str:
     """Turn each unquoted redirection into one word that starts with ``marker``.
 
@@ -2341,14 +2359,15 @@ def _mark_redirections(text: str, marker: str) -> str:
     command substitutions of the target. The body of a process substitution in
     the target, as in ``> >(tee log)``, moves in front of its command.
 
-    Shells disagree on three forms, so extra marker words keep them apart for
-    ``_redirection_readings``:
+    Shells disagree on some forms. A word that only some shells pass to the
+    command stays between ``marker`` plus the letters of those shells, as in
+    ``_shells_passing_descriptor``, and ``marker>``:
 
     * ``>! word``: the target is ``word`` in zsh, and ``!`` in bash and dash.
-      ``word`` stays between ``marker!`` and ``marker>``.
-    * ``{fd}>file``: bash 3.2 and dash pass ``{fd}`` as an argument. It stays
-      between ``marker{`` and ``marker>``.
-    * ``&>file``: dash ends the command at the ``&``. ``marker%`` shows where.
+    * ``>&-word``: the target is ``-word`` in zsh, and ``-`` in bash.
+    * ``{fd}>file`` and ``10>file``: some shells pass the descriptor on.
+
+    For ``&>file``, ``marker%`` shows where dash ends the command.
 
     ``text`` must come from ``normalize_command_separators``, after its
     here-document bodies were handled. Text from an unclosed quote, expansion,
@@ -2425,15 +2444,22 @@ def _mark_redirections(text: str, marker: str) -> str:
                 out.append(text[index:])
                 break
             if end > start or either:
-                # A file descriptor belongs to the operator, not to the command.
+                ampersand = operator.group().startswith("&")
                 descriptor = "".join(out[word_start:])
-                if re.fullmatch(r"\d+|\{\w+\}", descriptor):
+                shells = _shells_passing_descriptor(descriptor, ampersand)
+                if shells != "zbod":
                     del out[word_start:]
-                    if descriptor.startswith("{"):
-                        out.append(f" {marker}{{ {descriptor} {marker}> ")
-                if operator.group().startswith("&"):
+                    if shells:
+                        out.append(f" {marker}{shells} {descriptor} {marker}> ")
+                if ampersand:
                     out.append(f" {marker}% ")
                 target = text[start:end]
+                passing = ""
+                if either:
+                    passing = "bod"
+                elif operator.group() in {">&", "<&"} and target.startswith("-"):
+                    target = target[1:]
+                    passing = "bo"
                 kept = "".join(
                     match.group()
                     for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(target)
@@ -2442,8 +2468,8 @@ def _mark_redirections(text: str, marker: str) -> str:
                     out.insert(command_start, bodies)
                     # What the command receives if the shell passes it on.
                     target = f"/dev/fd/63{kept}"
-                if either and target:
-                    out.append(f" {marker}! {target} {marker}> ")
+                if passing and target:
+                    out.append(f" {marker}{passing} {target} {marker}> ")
                 else:
                     out.append(f" {marker}{kept} ")
                 word_start = len(out)
@@ -2465,28 +2491,23 @@ def _mark_redirections(text: str, marker: str) -> str:
 
 
 def _redirection_readings(words: list[str], marker: str) -> list[list[str]]:
-    """Return the commands that zsh, bash, or dash can read in marked ``words``."""
+    """Return the commands that some shell can read in marked ``words``."""
     readings: list[list[str]] = []
-    for keeps_descriptor, keeps_bang_word, splits in (
-        (False, False, False),  # zsh
-        (False, True, False),  # bash 4.1 and later
-        (True, True, False),  # bash 3.2
-        (True, True, True),  # dash
-    ):
+    for shell in "zbod":
         commands: list[list[str]] = [[]]
         keep = True
         for word in words:
-            if not word.startswith(marker):
+            tag = word.removeprefix(marker)
+            if tag == word:
                 if keep:
                     commands[-1].append(word)
-            elif word == f"{marker}!":
-                keep = keeps_bang_word
-            elif word == f"{marker}{{":
-                keep = keeps_descriptor
-            elif word == f"{marker}>":
+            elif tag == ">":
                 keep = True
-            elif word == f"{marker}%" and splits:
-                commands.append([])
+            elif tag == "%":
+                if shell == "d":
+                    commands.append([])
+            elif tag.isalpha():
+                keep = shell in tag
         readings.extend(c for c in commands if c and c not in readings)
     return readings
 
@@ -5427,9 +5448,8 @@ def scoped_simple_commands_with_nested_shells(
         rewritten = _strip_heredocs_for_parse(rewritten, strip_heredocs)
         marker = ""
         if drop_redirections:
-            marker = "__agent_runtime_redirection__"
-            while marker in rewritten:
-                marker += "_"
+            # Unpredictable, so no word of the command can spell it.
+            marker = f"__agent_runtime_redirection_{secrets.token_hex(8)}_"
             # After a continued line, zsh reads `(` as the target of `>` and
             # bash reads `>(` as an argument, which is how they read `>! (`.
             rewritten = re.sub(r"(?<=[<>])(?:\\\n)+(?=\()", "! ", rewritten)

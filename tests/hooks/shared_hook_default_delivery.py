@@ -1992,6 +1992,20 @@ class DefaultDeliveryTests(HookTestCase):
                 # bash 3.2 passes `{fd}` on, so `-o` no longer takes `main`.
                 ("git push origin HEAD:feat/x -o {fd}>push.log main", blocked),
                 ("git push origin {fd}>push.log HEAD:main", blocked),
+                # zsh and dash pass a number with two digits on, and bash passes
+                # any number before `&>` on.
+                ("git push origin HEAD:feat/x -o 10>push.log main", blocked),
+                ("git push origin HEAD:feat/x -o 2&>push.log main", blocked),
+                ("git push origin 10>push.log", unverified),
+                ("git push origin HEAD:feat/x -o topic 2>push.log", None),
+                ("git push origin {refs[0]}>push.log", unverified),
+                # In bash, the word after `>&-` is an argument.
+                ("git push origin HEAD:feat/x 2>&-HEAD:main", blocked),
+                ("git push origin HEAD:feat/x 2>&-", None),
+                (
+                    'git push origin HEAD:feat/x -o __agent_runtime_"redirection"__ main',
+                    blocked,
+                ),
                 # dash ends the command at the `&` of `&>`.
                 ("git push origin &>push.log HEAD:feat/x", unverified),
                 ("git push origin HEAD:feat/x &>push.log", None),

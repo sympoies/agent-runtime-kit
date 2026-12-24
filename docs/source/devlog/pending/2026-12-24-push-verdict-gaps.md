@@ -15,8 +15,9 @@
   HEAD:main` passed. Redirections are now removed before the text is split.
   Only this hook uses that step.
 - Review found targets that ended too early or too late, which hid a later
-  refspec. Shells also disagree on `>! word`, `{fd}>file` and `&>file`, so the
-  hook reads those once per shell and refuses the push if any reading is refused.
+  refspec. Shells also disagree on forms such as `>! word`, `{fd}>file`,
+  `10>file` and `&>file`, so the hook reads those once per shell and refuses the
+  push if any reading is refused.
 
 ### Evidence
 
