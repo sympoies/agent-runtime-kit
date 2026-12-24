@@ -2,6 +2,8 @@
 """Exercise a real fast-forward while sync is running."""
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -84,6 +86,84 @@ class SyncPullReload(unittest.TestCase):
                              [arg.encode() for arg in args] * (1 if change == "none" else 2))
             self.assertEqual(result.stdout.count("sync script changed during pull; restarting"),
                              0 if change == "none" else 1)
+
+    def test_pull_that_raises_minimum_is_blocked_before_managed_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            home = root / "home"
+            home.mkdir()
+            env = {key: value for key, value in os.environ.items()
+                   if key not in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGENT_SESSION_BIN",
+                                  "AGENT_RUNTIME_TRUSTED_CLI_ROOT")}
+            env.update(HOME=str(home), AGENT_HOME=str(home / "agent-home"),
+                       XDG_CONFIG_HOME=str(home / "config"), XDG_DATA_HOME=str(home / "data"),
+                       XDG_STATE_HOME=str(home / "state"), XDG_CACHE_HOME=str(home / "cache"),
+                       GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                       GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.invalid",
+                       GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.invalid")
+
+            def git(cwd, *args):
+                return subprocess.run(["git", *args], cwd=cwd, env=env, check=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      text=True).stdout.strip()
+
+            upstream = root / "upstream"
+            for source in ("scripts/lib", "core/hooks/shared", "core/policies/agent-hook"):
+                shutil.copytree(ROOT / source, upstream / source,
+                                ignore=shutil.ignore_patterns("__pycache__"))
+            # Only the steps up to the policy write matter here: skip the skill
+            # count and stop before product activation.
+            script = (ROOT / "scripts/sync-runtime-surfaces.sh").read_text()
+            guard = 'if [ "${SYNC_RUNTIME_SURFACES_LIB:-0}" != "1" ]; then'
+            self.assertEqual(script.count(guard), 1)
+            (upstream / "scripts/sync-runtime-surfaces.sh").write_text(script.replace(
+                guard, "check_source_counts() { :; }\n"
+                       "preflight_selected_product_activation() { exit 0; }\n" + guard))
+            pin = upstream / "docs/source/nils-cli-pin.yaml"
+            pin.parent.mkdir(parents=True)
+            shutil.copy(ROOT / "docs/source/nils-cli-pin.yaml", pin)
+            git(upstream, "init", "-q")
+            git(upstream, "add", ".")
+            git(upstream, "commit", "-qm", "initial")
+            checkout = root / "checkout"
+            git(root, "clone", "-q", str(upstream), str(checkout))
+
+            def sync(*args):
+                return subprocess.run(
+                    ["bash", str(checkout / "scripts/sync-runtime-surfaces.sh"),
+                     "--apply", "--product", "claude", *args],
+                    env=env, capture_output=True, text=True, timeout=60)
+
+            result = sync("--no-pull")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            policy = home / "data/agent-hook/policies/runtime-kit-v1.toml"
+            config = home / "config/agent-hook/config.toml"
+            installed = policy.read_bytes(), config.read_bytes()
+
+            text, count = re.subn(r'(?m)^(  (?:minimum_supported|validated)_tag: )"[^"]+"$',
+                                  r'\1"v999.0.0"', pin.read_text())
+            self.assertEqual(count, 2)
+            pin.write_text(text)
+            with (upstream / "core/policies/agent-hook/runtime-kit-v1.toml").open("a") as handle:
+                handle.write("\n# Pulled policy.\n")
+            git(upstream, "commit", "-qam", "raise minimum")
+
+            before = git(checkout, "rev-parse", "HEAD")
+            result = sync("--no-pull")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(git(checkout, "rev-parse", "HEAD"), before)
+
+            result = sync()
+            output = result.stdout + result.stderr
+            self.assertEqual(git(checkout, "rev-parse", "HEAD"),
+                             git(upstream, "rev-parse", "HEAD"), output)
+            self.assertEqual((policy.read_bytes(), config.read_bytes()), installed,
+                             "a blocked sync must leave the installed policy in place")
+            self.assertNotEqual(result.returncode, 0, output)
+            self.assertIn("installed nils-cli is below the pinned minimum", output)
+            subprocess.run(["agent-hook", "validate", "--config", str(config),
+                            "--state-dir", str(home / "state/agent-hook")],
+                           env=env, check=True, capture_output=True)
 
 
 if __name__ == "__main__":
