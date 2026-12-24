@@ -2006,6 +2006,25 @@ class DefaultDeliveryTests(HookTestCase):
                     'git push origin HEAD:feat/x -o __agent_runtime_"redirection"__ main',
                     blocked,
                 ),
+                # A glob group in an argument does not start a new command.
+                ("git push origin HEAD:feat/x in(N) HEAD:main > >(cat)", blocked),
+                ("git push origin HEAD:feat/x in(N) HEAD:main < in(N)", blocked),
+                ("git push origin HEAD:feat/x -o in(N) main 2> >(cat >&2)", blocked),
+                # The command goes on after an argument in parentheses.
+                ("git push origin HEAD:feat/x -o <(cat in) main", blocked),
+                ("git push origin <(cat in) >>in(N) HEAD:main", blocked),
+                ("git push origin HEAD:feat/x -o (a|b) >push.log main", blocked),
+                ("git push origin HEAD:feat/x -o <(cat in)", None),
+                ("case x in (x) git push origin HEAD:main;; esac", blocked),
+                ("for x (a b) git push origin HEAD:main", blocked),
+                ("if (test -f in); then git status; fi", None),
+                # A command in a target is read after the command it belongs to.
+                ("source x > >(cat)", unverified),
+                # In bash, `#` after `>&-` starts a comment.
+                ("git push origin >&-#x HEAD:feat/x", unverified),
+                # After a continued line, zsh passes the digit on.
+                ("git push origin HEAD:feat/x -o 2\\\n>push.log main", blocked),
+                ("git push origin > $'a\\' b' \\\n2>push.log", unverified),
                 # dash ends the command at the `&` of `&>`.
                 ("git push origin &>push.log HEAD:feat/x", unverified),
                 ("git push origin HEAD:feat/x &>push.log", None),

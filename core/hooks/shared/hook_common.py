@@ -2351,13 +2351,19 @@ def _shells_passing_descriptor(word: str, ampersand: bool) -> str:
     return "zbod"
 
 
+# After these words, a parenthesis starts a subshell or a `case` pattern.
+_GROUP_PREFIXES = frozenset(
+    "! { if elif then else while until do time coproc in".split()
+)
+
+
 def _mark_redirections(text: str, marker: str) -> str:
     """Turn each unquoted redirection into one word that starts with ``marker``.
 
     The tokenizer would otherwise split the command at the ``&`` of ``2>&1``,
     and glue ``>log`` to the word before it. The marked word keeps only the
     command substitutions of the target. The body of a process substitution in
-    the target, as in ``> >(tee log)``, moves in front of its command.
+    the target, as in ``> >(tee log)``, moves behind its command.
 
     Shells disagree on some forms. A word that only some shells pass to the
     command stays between ``marker`` plus the letters of those shells, as in
@@ -2367,13 +2373,20 @@ def _mark_redirections(text: str, marker: str) -> str:
     * ``>&-word``: the target is ``-word`` in zsh, and ``-`` in bash.
     * ``{fd}>file`` and ``10>file``: some shells pass the descriptor on.
 
-    For ``&>file``, ``marker%`` shows where dash ends the command.
+    ``marker%`` plus letters shows where only those shells end the command: dash
+    at the ``&`` of ``&>file``, and bash at the comment in ``>&-#text``.
+
+    A process substitution or a zsh glob group can also be an argument, as in
+    ``-o <(cat log)`` and ``-o (a|b)``. One word takes its place, so the command
+    goes on after it. ``marker+`` follows a glob group, because a command can
+    also start there, as after the pattern in ``case x in (x) command``.
 
     ``text`` must come from ``normalize_command_separators``, after its
     here-document bodies were handled. Text from an unclosed quote, expansion,
     or group on is left unchanged, so nothing in it can be dropped.
     """
     out: list[str] = []
+    moved = ""
     command_start = 0
     word_start = 0
     index = 0
@@ -2418,7 +2431,7 @@ def _mark_redirections(text: str, marker: str) -> str:
                 if closing < 0:
                     return -1, ""
                 body = _mark_redirections(text[group.end() : closing], marker)
-                bodies += f" ( {body} ) ; "
+                bodies += f" ; ( {body} ) "
                 end = closing + 1
             elif text[end] in " \t\r\n;&|()<>":
                 break
@@ -2429,11 +2442,35 @@ def _mark_redirections(text: str, marker: str) -> str:
         return end, bodies
 
     while index < len(text):
+        if text.startswith("\\\n", index):
+            index += 2
+            continue
+        group = re.compile(r"[<>]?\(").match(text, index)
+        closing = _command_substitution_end(text, group.end()) if group else -1
+        if group and closing >= 0:
+            # A whole group, so its parentheses do not start another command.
+            body = _mark_redirections(text[group.end() : closing], marker)
+            before = "".join(out[command_start:])
+            words = before.split()
+            if len(group.group()) == 2:
+                moved += f" ; ( {body} ) "
+                out.append(text[index])
+            elif words and before[-1] in " \t" and words[-1] not in _GROUP_PREFIXES:
+                moved += f" ; ( {body} ) "
+                out.append(f" * {marker}+ ")
+                word_start = len(out)
+            else:
+                out.append(f"({body})")
+                word_start = len(out)
+            index = closing + 1
+            continue
         glob = _ZSH_NUMERIC_GLOB_RE.match(text, index)
         operator = _UNQUOTED_REDIRECT_RE.match(text, index)
-        if glob or text.startswith(("<(", ">("), index):
-            # An argument, not a redirection.
-            end = glob.end() if glob else index + 1
+        if glob:
+            end = glob.end()
+        elif text.startswith(("<(", ">("), index):
+            # An unclosed argument, not a redirection.
+            end = index + 1
         elif operator:
             start = skip_blanks(operator.end())
             either = text.startswith(("! ", "!\t"), operator.end())
@@ -2452,20 +2489,20 @@ def _mark_redirections(text: str, marker: str) -> str:
                     if shells:
                         out.append(f" {marker}{shells} {descriptor} {marker}> ")
                 if ampersand:
-                    out.append(f" {marker}% ")
+                    out.append(f" {marker}%d ")
                 target = text[start:end]
                 passing = ""
                 if either:
                     passing = "bod"
                 elif operator.group() in {">&", "<&"} and target.startswith("-"):
                     target = target[1:]
-                    passing = "bo"
+                    passing = "%bo" if target.startswith("#") else "bo"
                 kept = "".join(
                     match.group()
                     for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(target)
                 )
                 if bodies:
-                    out.insert(command_start, bodies)
+                    moved += bodies
                     # What the command receives if the shell passes it on.
                     target = f"/dev/fd/63{kept}"
                 if passing and target:
@@ -2481,12 +2518,15 @@ def _mark_redirections(text: str, marker: str) -> str:
             if end < 0:
                 out.append(text[index:])
                 break
+        if text[index] in "\r\n;&|()":
+            out.append(moved)
+            moved = ""
+            command_start = len(out) + 1
         out.append(text[index:end])
         if text[index] in " \t\r\n;&|()<>":
             word_start = len(out)
-            if text[index] in "\r\n;&|()":
-                command_start = len(out)
         index = end
+    out.append(moved)
     return "".join(out)
 
 
@@ -2495,17 +2535,23 @@ def _redirection_readings(words: list[str], marker: str) -> list[list[str]]:
     readings: list[list[str]] = []
     for shell in "zbod":
         commands: list[list[str]] = [[]]
+        current = [commands[0]]
         keep = True
         for word in words:
             tag = word.removeprefix(marker)
             if tag == word:
                 if keep:
-                    commands[-1].append(word)
+                    for command in current:
+                        command.append(word)
             elif tag == ">":
                 keep = True
-            elif tag == "%":
-                if shell == "d":
+            elif tag.startswith("%"):
+                if shell in tag:
                     commands.append([])
+                    current = [commands[-1]]
+            elif tag == "+":
+                commands.append([])
+                current = [current[0], commands[-1]]
             elif tag.isalpha():
                 keep = shell in tag
         readings.extend(c for c in commands if c and c not in readings)
@@ -5453,6 +5499,11 @@ def scoped_simple_commands_with_nested_shells(
             # After a continued line, zsh reads `(` as the target of `>` and
             # bash reads `>(` as an argument, which is how they read `>! (`.
             rewritten = re.sub(r"(?<=[<>])(?:\\\n)+(?=\()", "! ", rewritten)
+            # Before a continued line, zsh passes a digit on, as it does with a
+            # longer number.
+            rewritten = re.sub(
+                r"(?<![^\s;&|()])([0-9])(?=(?:\\\n)+[<>&])", r"0\1", rewritten
+            )
             try:
                 rewritten = _mark_redirections(
                     normalize_command_separators(rewritten), marker
