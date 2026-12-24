@@ -1,6 +1,8 @@
 """Shared hook tests: default delivery."""
 from __future__ import annotations
 
+import itertools
+
 from shared_hook_helpers import (
     HOOK_DIR,
     HookTestCase,
@@ -1875,12 +1877,12 @@ class DefaultDeliveryTests(HookTestCase):
                 'git push origin HEAD:feat/x "$BRANCH"',
                 'git push origin --delete "$BRANCH"',
             )
-            for command in refused:
-                with self.subTest(refused=command):
+            for cwd, command in itertools.product((primary, feature), refused):
+                with self.subTest(refused=command, cwd=cwd.name):
                     code, decision, stderr = run_hook(
                         "block-unsafe-default-delivery.py",
                         command_payload(command),
-                        cwd=primary,
+                        cwd=cwd,
                     )
                     self.assertEqual(code, 0, stderr)
                     self.assert_blocked(decision, "[default-delivery: unverified]")
@@ -1897,8 +1899,7 @@ class DefaultDeliveryTests(HookTestCase):
                 (primary, 'git push origin HEAD:feat/x 2>"$LOG"'),
                 (primary, 'git push origin HEAD:feat/x >> "$LOG" 2>&1'),
                 (primary, 'git push --dry-run origin "HEAD:$BRANCH"'),
-                # The rule covers only checkouts that may be on the default.
-                (feature, 'git push origin "HEAD:$BRANCH"'),
+                (feature, "git push origin HEAD:feat/x"),
             ):
                 with self.subTest(allowed=command, cwd=cwd.name):
                     code, decision, stderr = run_hook(
@@ -1908,6 +1909,167 @@ class DefaultDeliveryTests(HookTestCase):
                     )
                     self.assertEqual(code, 0, stderr)
                     self.assert_allowed(decision)
+
+
+    def test_default_delivery_reads_the_destination_after_the_last_colon(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary = Path(tmp) / "repo"
+            self._init_checkout_lease_repo(primary)
+            feature = self._add_checkout_lease_worktree(primary, "feat/topic")
+            for cwd in (primary, feature):
+                with self.subTest(cwd=cwd.name):
+                    _code, decision, _stderr = run_hook(
+                        "block-unsafe-default-delivery.py",
+                        command_payload('git push origin "${SRC:-HEAD}:main"'),
+                        cwd=cwd,
+                    )
+                    self.assert_blocked(decision, "[default-delivery: blocked]")
+
+
+    def test_default_delivery_ignores_redirections_in_a_push(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary = Path(tmp) / "repo"
+            self._init_checkout_lease_repo(primary)
+            feature = self._add_checkout_lease_worktree(primary, "feat/topic")
+            # Each redirected push gets the marker of the same push without the
+            # redirection; None means that both are allowed.
+            unverified = "[default-delivery: unverified]"
+            blocked = "[default-delivery: blocked]"
+            for command, marker in (
+                ("git push origin", unverified),
+                ("git push origin > push.log 2>&1", unverified),
+                ("git push origin 2>&1", unverified),
+                ("git push origin &> push.log", unverified),
+                ("git push origin {fd}>push.log", unverified),
+                ("git push origin <<EOF\nbody\nEOF", unverified),
+                ("git push origin > >(tee push.log)", unverified),
+                ("git push origin 2> >(tee push.log) HEAD:main", blocked),
+                ("git push origin 2>&1 HEAD:main", blocked),
+                ("git push origin >&2 HEAD:main", blocked),
+                ("git push origin &>push.log HEAD:main", blocked),
+                ("git push origin HEAD:main>push.log", blocked),
+                ("git 2>&1 push origin HEAD:main", blocked),
+                ("git push origin 2>&1 HEAD:main | cat", blocked),
+                ("bash -c 'git push origin 2>&1 HEAD:main'", blocked),
+                ('git push origin 2>&1 "HEAD:$BRANCH"', unverified),
+                # A quoted operator is an argument, not a redirection.
+                ('git push origin HEAD:feat/x ">" main', blocked),
+                # zsh reads `<1-9>` as a glob, so `main` stays an argument.
+                ("git push origin HEAD:feat/x <1-9> main", blocked),
+                # The target's own substitution still runs.
+                (
+                    'git push origin HEAD:feat/x > "$(git push origin main)"',
+                    blocked,
+                ),
+                (
+                    "git push origin HEAD:feat/x > >(git push origin main)",
+                    blocked,
+                ),
+                # A zsh glob group or qualifier belongs to the target.
+                ("git push origin HEAD:feat/x < /etc/hosts(N) HEAD:main", blocked),
+                ("bash < /etc/hosts(N) -c 'git push origin HEAD:main'", blocked),
+                ("git push origin HEAD:feat/x < /etc/hosts(N)", None),
+                # The `)` of a `case` pattern does not end the substitution.
+                (
+                    "cat < <(case a in a) git push origin HEAD:main;; esac)",
+                    blocked,
+                ),
+                # After `>!`, zsh redirects to the next word and bash passes it
+                # on, so the push is refused if either reading is.
+                ("git push origin >! push.log", unverified),
+                ("git push origin >>! push.log", unverified),
+                ("git push origin &>! push.log", unverified),
+                ("git push origin >! HEAD:main", "[default-delivery:"),
+                ("git push origin HEAD:feat/x >! push.log", None),
+                # A process substitution can be the end of the target word.
+                ("git >&!>(cat) push origin HEAD:main", blocked),
+                (
+                    "git push origin HEAD:feat/x >!>(git push origin main)",
+                    blocked,
+                ),
+                # bash 3.2 passes `{fd}` on, so `-o` no longer takes `main`.
+                ("git push origin HEAD:feat/x -o {fd}>push.log main", blocked),
+                ("git push origin {fd}>push.log HEAD:main", blocked),
+                # zsh and dash pass a number with two digits on, and bash passes
+                # any number before `&>` on.
+                ("git push origin HEAD:feat/x -o 10>push.log main", blocked),
+                ("git push origin HEAD:feat/x -o 2&>push.log main", blocked),
+                ("git push origin 10>push.log", unverified),
+                ("git push origin HEAD:feat/x -o topic 2>push.log", None),
+                ("git push origin {refs[0]}>push.log", unverified),
+                # In bash, the word after `>&-` is an argument.
+                ("git push origin HEAD:feat/x 2>&-HEAD:main", blocked),
+                ("git push origin HEAD:feat/x 2>&-", None),
+                (
+                    'git push origin HEAD:feat/x -o __agent_runtime_"redirection"__ main',
+                    blocked,
+                ),
+                # A glob group in an argument does not start a new command.
+                ("git push origin HEAD:feat/x in(N) HEAD:main > >(cat)", blocked),
+                ("git push origin HEAD:feat/x in(N) HEAD:main < in(N)", blocked),
+                ("git push origin HEAD:feat/x -o in(N) main 2> >(cat >&2)", blocked),
+                # The command goes on after an argument in parentheses.
+                ("git push origin HEAD:feat/x -o <(cat in) main", blocked),
+                ("git push origin <(cat in) >>in(N) HEAD:main", blocked),
+                ("git push origin HEAD:feat/x -o (a|b) >push.log main", blocked),
+                ("git push origin HEAD:feat/x -o <(cat in)", None),
+                ("case x in (x) git push origin HEAD:main;; esac", blocked),
+                ("for x (a b) git push origin HEAD:main", blocked),
+                ("if (test -f in); then git status; fi", None),
+                ("f() ( cd sub && make ); f", None),
+                ("f () (\n  cd sub\n  make\n)\nf", None),
+                ("function f (true)", None),
+                ("time -p (true)", None),
+                ("ln -fn =(<<<'') $log", None),
+                ("a=(\n  x # note (all)\n  y\n)\necho $a", None),
+                ("a=(\n  x # note > all\n  y\n)", None),
+                ("a=(\n  x # note <(all)\n  y\n)", None),
+                ("case x in (x) (true);; esac", None),
+                ("for x (a b) (true)", None),
+                # A command in a target is read after the command it belongs to.
+                ("source x > >(cat)", unverified),
+                ("git push origin (main|x)", unverified),
+                # In bash, `#` after `>&-` starts a comment.
+                ("git push origin >&-#x HEAD:feat/x", unverified),
+                # After a continued line, zsh passes the digit on.
+                ("git push origin HEAD:feat/x -o 2\\\n>push.log main", blocked),
+                ("git push origin > $'a\\' b' \\\n2>push.log", unverified),
+                # dash ends the command at the `&` of `&>`.
+                ("git push origin &>push.log HEAD:feat/x", unverified),
+                ("git push origin HEAD:feat/x &>push.log", None),
+                # The target can continue on the next line or contain a blank.
+                ("git push origin > \\\n  push.log", unverified),
+                ("> \\\n  push.log git push origin HEAD:main", blocked),
+                ("git push origin {fd}>\\\n(in|log)", unverified),
+                ("git push origin HEAD:feat/x -o >\\\n(cat) main", blocked),
+                ("echo $'a\\' b'; > \\\n  log git push origin", unverified),
+                ("git push origin > ${LOG:-a b}", unverified),
+                (
+                    f"{'> (' * 3000}a{')' * 3000} git push origin HEAD:main",
+                    unverified,
+                ),
+                ('git push origin &> "${LOG:-"a b"}"', unverified),
+                ("git push origin > $'a\\' b' HEAD:main", blocked),
+                ('git push origin HEAD:feat/x>"$LOG"', None),
+                ("git push origin HEAD:feat/x 2> >(tee push.log >&2)", None),
+                ("git push origin 2>&1 HEAD:feat/x", None),
+                ("git push origin HEAD:feat/x 2>&1 | tail -5", None),
+                ("git push --dry-run origin 2>&1 HEAD:main", None),
+            ):
+                for cwd in (primary, feature):
+                    with self.subTest(command=command, cwd=cwd.name):
+                        code, decision, stderr = run_hook(
+                            "block-unsafe-default-delivery.py",
+                            command_payload(command),
+                            cwd=cwd,
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        if marker is None:
+                            self.assert_allowed(decision)
+                        else:
+                            self.assert_blocked(decision, marker)
 
 
     def test_default_delivery_hook_allows_expanded_non_governed_executables(

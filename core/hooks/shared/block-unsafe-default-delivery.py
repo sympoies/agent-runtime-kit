@@ -2680,7 +2680,8 @@ def refspec_targets_default(refspec: str, default: str, current: str) -> bool:
     if refspec == ":":
         return True
     if ":" in refspec:
-        source, destination = refspec.split(":", 1)
+        # Git reads the destination after the last colon.
+        source, destination = refspec.rsplit(":", 1)
         target = normalized_branch(destination, current)
     else:
         source = refspec
@@ -2710,10 +2711,10 @@ def refspec_destination_is_branch(refspec: str) -> bool | None:
     # Git's matching refspec pushes every same-named branch.
     if value == ":":
         return True
-    destination = value.split(":", 1)[1] if ":" in value else value
+    destination = value.rsplit(":", 1)[-1]
     if not destination:
         # A delete refspec (`:name`) names its target on the other side.
-        source = value.split(":", 1)[0]
+        source = value.rsplit(":", 1)[0]
         return refspec_destination_is_branch(source) if source else None
     if destination in {"HEAD", "@"}:
         return True
@@ -2855,22 +2856,13 @@ def push_classification(
     if all_or_mirror:
         return True, ""
     # Decided before the non-branch exit below, because an expansion can also
-    # turn a tag destination into a branch. A checkout provably on another
-    # branch keeps its verdict. A redirection target is not a refspec.
-    if any(
-        refspec_destination_is_expanded(refspec)
-        for refspec in push_shape(invocation_without_redirections(arguments))[-1]
-    ):
-        candidates = resolve_default_branch(
-            probe, cwd, remote, config_arguments
-        ).candidates
-        current = current_branch(probe, cwd, config_arguments)
-        if not candidates or not current or current in candidates:
-            return None, (
-                "a shell expansion decides its refspec destination, so it "
-                "could be the default branch. Write the branch name literally, "
-                "as in `git push origin HEAD:feat/topic`"
-            )
+    # turn a tag destination into a branch.
+    if any(refspec_destination_is_expanded(refspec) for refspec in refspecs):
+        return None, (
+            "a shell expansion decides its refspec destination, so it could be "
+            "the default branch. Write the branch name literally, as in `git "
+            "push origin HEAD:feat/topic`"
+        )
     # A push whose every destination is outside refs/heads/ cannot move a
     # branch, whatever the default branch turns out to be. Deciding this first
     # keeps tag and note pushes classifiable on a remote nothing is known about.
@@ -3237,7 +3229,9 @@ def command_block_reason(
     static_tokens = static_shell_tokens(source) if "&&" in source or "case" in source else []
     classified_source = delivery_control_source(source, static_tokens)
     scoped_commands = scoped_simple_commands_with_nested_shells(
-        classified_source if classified_source != source else command, strict=True
+        classified_source if classified_source != source else command,
+        strict=True,
+        drop_redirections=True,
     )
     literal_commit_edge = (
         not inherited_environment_commands
