@@ -1865,7 +1865,9 @@ class DefaultDeliveryTests(HookTestCase):
                 # The last colon sits inside the expansion.
                 'git push origin "${B:-main}"',
                 'git push origin "HEAD:${B:-main}"',
+                'git push origin "HEAD:$BRANCH" > push.log',
                 "git push origin HEAD:{main,feat/x}",
+                "git push origin HEAD:{main,{x}}",
                 # A literal part proves nothing: `N="x main"` splits the first
                 # into two refspecs, and `T=v1:main` retargets the second.
                 "git push origin HEAD:feat/$NAME",
@@ -1890,6 +1892,10 @@ class DefaultDeliveryTests(HookTestCase):
                 (primary, "git push origin refs/tags/v1.0.0"),
                 (primary, 'git push origin "$SHA:refs/heads/feat/x"'),
                 (primary, 'git push origin "${SRC:-HEAD}:feat/x"'),
+                (primary, "git push origin HEAD^{}:feat/x"),
+                # A redirection target is not a refspec.
+                (primary, 'git push origin HEAD:feat/x 2>"$LOG"'),
+                (primary, 'git push origin HEAD:feat/x >> "$LOG" 2>&1'),
                 (primary, 'git push --dry-run origin "HEAD:$BRANCH"'),
                 # The rule covers only checkouts that may be on the default.
                 (feature, 'git push origin "HEAD:$BRANCH"'),

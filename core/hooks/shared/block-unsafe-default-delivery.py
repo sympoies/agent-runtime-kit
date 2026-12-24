@@ -2729,7 +2729,8 @@ def refspec_destination_is_branch(refspec: str) -> bool | None:
     return None
 
 
-BRACE_EXPANSION_RE = re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}")
+# Greedy, so that a brace nested in the list does not hide the list around it.
+BRACE_EXPANSION_RE = re.compile(r"\{.*(?:,|\.\.).*\}")
 
 
 def refspec_destination_is_expanded(refspec: str) -> bool:
@@ -2742,15 +2743,13 @@ def refspec_destination_is_expanded(refspec: str) -> bool:
     longer says whether it was quoted.
     """
     destination = refspec.rsplit(":", 1)[-1]
-    start = len(refspec) - len(destination)
+    braces = BRACE_EXPANSION_RE.search(refspec)
     return (
         "$" in destination
         or "`" in destination
         # The last colon belongs to the expansion itself, as in `${B:-main}`.
         or ("${" in refspec and "}" in destination)
-        or any(
-            match.end() > start for match in BRACE_EXPANSION_RE.finditer(refspec)
-        )
+        or bool(braces and braces.end() > len(refspec) - len(destination))
     )
 
 
@@ -2857,8 +2856,11 @@ def push_classification(
         return True, ""
     # Decided before the non-branch exit below, because an expansion can also
     # turn a tag destination into a branch. A checkout provably on another
-    # branch keeps its verdict.
-    if any(refspec_destination_is_expanded(refspec) for refspec in refspecs):
+    # branch keeps its verdict. A redirection target is not a refspec.
+    if any(
+        refspec_destination_is_expanded(refspec)
+        for refspec in push_shape(invocation_without_redirections(arguments))[-1]
+    ):
         candidates = resolve_default_branch(
             probe, cwd, remote, config_arguments
         ).candidates
