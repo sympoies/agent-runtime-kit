@@ -196,12 +196,32 @@ shared runtime state (`AGENT_RUNTIME_VALIDATION_STATE_HOME`, then
 repo-local state cannot persist; if either side cannot register before launch,
 the matching validation command is blocked and can be retried after repair.
 
+An edit belongs to the innermost checkout with a `VALIDATION.toml` that contains
+the edited file, whatever the session's current directory is. The recorder marks
+that checkout dirty and, for an identified session, writes one record under
+`validation-sessions/session-<key>/` in shared runtime state that holds the
+checkout's root. Stop evaluates the current checkout and then each recorded one,
+so it finds a session's edits without scanning worktrees, and it names a checkout
+outside the current directory by its full path. The record is dropped once the
+session has no state left in that checkout, or when the checkout was removed. A
+checkout that git no longer resolves is skipped. An unreadable record blocks
+Stop. A session can have at most 32 checkouts recorded, so that Stop stays inside
+the handler deadline; a further edit is refused before it starts. The host keeps
+records for the 512 sessions that edited most recently, and an older session is
+then gated only on its current checkout. Payloads without a session identifier
+have no record, so they are gated only on their current checkout.
+
+A tool call that cannot start in the other checkout can validate it with
+`validation-recovery.py run --repo <checkout>`; the block text gives the exact
+command. A `cd` into the checkout in the same command as the declared validation
+is not credited.
+
 Code-edit hooks are also fail-closed before the edit starts when shared dirty
 state cannot be registered, preventing an unwritable marker directory from
-hiding a later real edit. Multi-contract edits acquire every marker-directory
-lock in stable order and roll back provisional markers if any write fails;
-generation checks preserve a newer marker from a concurrent edit. A repo-scoped
-runtime-state lock serializes edit, validation-outcome, Stop, and
+hiding a later real edit. Multi-contract and multi-checkout edits acquire every
+marker-directory lock in stable order and roll back provisional markers if any
+write fails; generation checks preserve a newer marker from a concurrent edit. A
+repo-scoped runtime-state lock serializes edit, validation-outcome, Stop, and
 terminal-cleanup transitions; cleanup also compares the exact satisfied state
 snapshot after taking the local namespace lock and fails closed on change.
 

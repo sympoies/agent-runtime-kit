@@ -1,6 +1,7 @@
 """Shared hook tests: validation coordination."""
 from __future__ import annotations
 
+import shutil
 import signal
 
 from shared_hook_helpers import (
@@ -703,6 +704,239 @@ class ValidationCoordinationTests(HookTestCase):
             self.assert_allowed(
                 self._stop_decision(repo, self._session_hook_env(repo, "session-b"))
             )
+
+    # An edit belongs to the checkout that contains the file, wherever the
+    # session's current directory is (#545).
+    def _linked_worktree(self, tmp: str) -> tuple[Path, Path, dict[str, str]]:
+        """A primary checkout, one linked worktree, and session A's hook env."""
+        root = Path(tmp).resolve()
+        (root / "primary").mkdir()
+        primary = self._shared_checkout(str(root / "primary"))
+        worktree = root / "linked"
+        subprocess.run(
+            ["git", "worktree", "add", "-q", "-b", "topic", str(worktree)],
+            cwd=primary, check=True,
+        )
+        env = {
+            **self._session_hook_env(primary, "session-a"),
+            "AGENT_RUNTIME_STATE_HOME": str(root / "state"),
+        }
+        return primary, worktree, env
+
+    def _edit_from(self, cwd: Path, env: dict[str, str], *targets: Path) -> None:
+        """Edit absolute paths in one tool call made from another directory."""
+        patch = "".join(f"*** Update File: {target}\n" for target in targets)
+        code, decision, stderr = run_hook(
+            "finish-line-record.py",
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "apply_patch",
+                "tool_input": {"input": patch},
+            },
+            cwd=cwd,
+            env=env,
+        )
+        self.assertEqual(code, 0, stderr)
+        self.assert_allowed(decision)
+        for target in targets:
+            with target.open("a", encoding="utf-8") as handle:
+                handle.write("fn changed() {}\n")
+
+    def test_linked_worktree_edit_is_recorded_in_that_worktree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary, worktree, env = self._linked_worktree(tmp)
+            self._edit_from(primary, env, worktree / "src" / "lib.rs")
+
+            key = hashlib.sha256(b"session-a").hexdigest()
+            self.assertEqual(
+                [
+                    str(path.relative_to(worktree))
+                    for path in worktree.rglob("*.dirty")
+                ],
+                [f".cache/agent-validation/session-{key}/project-dev.dirty"],
+            )
+            self.assertEqual(list(primary.rglob("*.dirty")), [])
+
+    def test_linked_worktree_edit_gates_stop_from_another_directory(self) -> None:
+        def validate(worktree: Path, env: dict[str, str]) -> None:
+            self._run_declared_validation(
+                worktree, "bash scripts/ci/all.sh", env=env
+            )
+
+        def recover(worktree: Path, env: dict[str, str]) -> None:
+            script = worktree / "scripts" / "ci" / "all.sh"
+            script.parent.mkdir(parents=True)
+            script.write_text("exit 0\n", encoding="utf-8")
+            ran = run_controller(["run", "--repo", str(worktree)], env=env)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+
+        def waive(worktree: Path, env: dict[str, str]) -> None:
+            waived = run_controller(
+                ["waive", "--repo", str(worktree), "--reason", "bounded failure"],
+                env=env,
+            )
+            self.assertEqual(waived.returncode, 0, waived.stderr)
+            self.assert_blocked(
+                self._stop_decision(worktree.parent / "primary", env),
+                "routing review required",
+            )
+
+        for clear in (validate, recover, waive):
+            with self.subTest(clear=clear.__name__), (
+                tempfile.TemporaryDirectory()
+            ) as tmp:
+                primary, worktree, env = self._linked_worktree(tmp)
+                outside = Path(tmp) / "outside"
+                outside.mkdir()
+                self._edit_from(primary, env, worktree / "src" / "lib.rs")
+
+                for cwd in (primary, outside):
+                    decision = self._stop_decision(cwd, env)
+                    self.assert_blocked(decision, str(worktree))
+                    self.assert_blocked(decision, "bash scripts/ci/all.sh")
+                # Another session made no edit, so the marker is not its own.
+                self.assert_allowed(
+                    self._stop_decision(
+                        primary, {**env, "AGENT_SESSION_ID": "session-b"}
+                    )
+                )
+
+                clear(worktree, env)
+                self.assert_allowed(self._stop_decision(primary, env))
+
+                self._edit_from(primary, env, worktree / "src" / "lib.rs")
+                self.assert_blocked(
+                    self._stop_decision(primary, env), str(worktree)
+                )
+
+    def test_unmanaged_session_is_told_its_own_recovery_command(self) -> None:
+        """Without AGENT_SESSION_ID the lane cannot find the session by itself."""
+        with tempfile.TemporaryDirectory() as tmp:
+            primary, worktree, env = self._linked_worktree(tmp)
+            env["AGENT_SESSION_ID"] = ""
+            identity = {"session_id": "provider session"}
+            target = worktree / "src" / "lib.rs"
+            run_hook(
+                "finish-line-record.py",
+                {**write_payload(str(target), "fn changed() {}\n"), **identity},
+                cwd=primary,
+                env=env,
+            )
+            target.write_text("fn changed() {}\n", encoding="utf-8")
+
+            _, decision, _ = run_hook(
+                "stop-finish-line-gate.py", identity, cwd=primary, env=env
+            )
+            self.assert_blocked(
+                decision, f"run --repo {worktree} --session 'provider session'"
+            )
+
+    def test_edit_across_checkouts_gates_each_until_it_is_validated(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary, worktree, env = self._linked_worktree(tmp)
+            self._edit_from(
+                primary, env, primary / "src" / "lib.rs", worktree / "src" / "lib.rs"
+            )
+
+            decision = self._stop_decision(primary, env)
+            self.assert_blocked(decision, "Code was edited in primary")
+            self.assert_blocked(decision, str(worktree))
+
+            self._run_declared_validation(primary, "bash scripts/ci/all.sh", env=env)
+            decision = self._stop_decision(primary, env)
+            self.assert_blocked(decision, str(worktree))
+            assert decision is not None
+            self.assertNotIn("Code was edited in primary", str(decision["reason"]))
+
+            self._run_declared_validation(worktree, "bash scripts/ci/all.sh", env=env)
+            self.assert_allowed(self._stop_decision(primary, env))
+
+    def test_edit_outside_declared_checkouts_stays_a_noop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary, _worktree, env = self._linked_worktree(tmp)
+            undeclared = Path(tmp).resolve() / "undeclared"
+            undeclared.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=undeclared, check=True)
+            loose = Path(tmp).resolve() / "loose"
+            loose.mkdir()
+
+            self._edit_from(primary, env, undeclared / "a.py", loose / "a.py")
+
+            self.assertEqual(list(Path(tmp).rglob("*.dirty")), [])
+            self.assertFalse((Path(tmp) / "state").exists())
+            self.assert_allowed(self._stop_decision(primary, env))
+
+    def test_edit_in_nested_undeclared_repository_gates_the_enclosing_checkout(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary, _worktree, env = self._linked_worktree(tmp)
+            nested = primary / "vendor" / "library"
+            nested.mkdir(parents=True)
+            subprocess.run(["git", "init", "-q"], cwd=nested, check=True)
+
+            self._edit_from(primary, env, nested / "a.py")
+
+            self.assert_blocked(
+                self._stop_decision(primary, env), "Code was edited in primary"
+            )
+
+    def test_removed_worktree_does_not_block_stop(self) -> None:
+        def remove(primary: Path, worktree: Path) -> None:
+            subprocess.run(
+                ["git", "worktree", "remove", "--force", str(worktree)],
+                cwd=primary, check=True,
+            )
+
+        def lose_git_metadata(primary: Path, _worktree: Path) -> None:
+            shutil.rmtree(primary / ".git" / "worktrees")
+
+        for retire in (remove, lose_git_metadata):
+            with self.subTest(retire=retire.__name__), (
+                tempfile.TemporaryDirectory()
+            ) as tmp:
+                primary, worktree, env = self._linked_worktree(tmp)
+                self._edit_from(primary, env, worktree / "src" / "lib.rs")
+                retire(primary, worktree)
+                self.assert_allowed(self._stop_decision(primary, env))
+
+    def test_session_checkout_records_stay_bounded(self) -> None:
+        recorder = self._load("bounded_recorder", "finish-line-record.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            primary, worktree, env = self._linked_worktree(tmp)
+            root = Path(tmp).resolve()
+            sessions = root / "state" / "validation-sessions"
+            for index in range(recorder.SESSION_RECORDS_MAX):
+                idle = sessions / f"session-{index:064x}"
+                idle.mkdir(parents=True)
+                os.utime(idle, (1000 + index, 1000 + index))
+
+            self._edit_from(primary, env, primary / "src" / "lib.rs")
+            self.assertEqual(
+                len(list(sessions.iterdir())), recorder.SESSION_RECORDS_MAX
+            )
+            self.assertFalse((sessions / f"session-{0:064x}").exists())
+
+            others = [
+                root / "others" / str(index)
+                for index in range(recorder.SESSION_CHECKOUTS_MAX - 1)
+            ]
+            key = hashlib.sha256(b"session-a").hexdigest()
+            with mock.patch.dict(os.environ, env):
+                for other in others:
+                    (other / ".git").mkdir(parents=True)
+                    self.assertTrue(recorder.record_session_checkout(str(other), key))
+            _, decision, _ = run_hook(
+                "finish-line-record.py",
+                write_payload(str(worktree / "src" / "lib.rs"), "fn changed() {}\n"),
+                cwd=primary,
+                env=env,
+            )
+            self.assert_blocked(decision, "The edit was not started")
+            self.assertEqual(list(worktree.rglob("*.dirty")), [])
+            # A removed checkout frees its place.
+            shutil.rmtree(others[0])
+            self._edit_from(primary, env, worktree / "src" / "lib.rs")
 
     def test_waiver_from_the_session_shell_survives_other_writers_commits(
         self,

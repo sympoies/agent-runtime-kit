@@ -2,7 +2,9 @@
 """Stop hook: block finishing when code was edited but declared validation has
 not run since.
 
-Reads the repo's declared validation contracts (commands + marker) from its
+Evaluates the current checkout, then every other checkout that the recorder
+noted this session edited; no worktree is scanned to find them. For each it
+reads the declared validation contracts (commands + marker) from its
 VALIDATION.toml. Identified hook sessions use directly addressable, opaque
 session-scoped dirty, command, and recovery state, so an unrelated read-only
 session is not charged for an edit or failure it did not create. Payloads
@@ -23,6 +25,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import stat
 import sys
 from collections.abc import Iterable
@@ -39,10 +42,15 @@ from hook_common import (
     command_ran_marker,
     command_ran_marker_candidates,
     emit_block,
+    forget_session_checkout,
     git_toplevel,
+    is_checkout_root,
     read_payload,
     read_validation_waiver,
     routing_review_marker,
+    session_checkout_record,
+    session_checkouts,
+    session_id_from_payload,
     session_marker_key,
     touch_marker,
     validation_command_target_key,
@@ -333,6 +341,14 @@ def state_lock_failure_reason(repo_root: str) -> str:
     )
 
 
+def unreadable_checkouts_reason(active_session_key: str) -> str:
+    directory = os.path.dirname(session_checkout_record("/", active_session_key))
+    return (
+        "The list of checkouts this session edited is unreadable, so their "
+        f"validation state is unknown. Repair {directory} and retry Stop."
+    )
+
+
 def external_tombstones(
     repo_root: str, active_session_key: str,
 ) -> tuple[list[dict[str, Any]], list[str]]:
@@ -476,6 +492,7 @@ def reason(
     repo_root: str,
     contracts: list[dict[str, Any]],
     outstanding: list[tuple[str, str, bool, int | None]],
+    lane_session: str,
 ) -> str:
     name = os.path.basename(os.path.abspath(repo_root))
     full = " && ".join(
@@ -515,6 +532,7 @@ def reason(
             "artifact still requires the user's decision."
         )
     lane = recovery_lane()
+    target = f"--repo {shlex.quote(repo_root)}{lane_session}"
     return (
         f"Code was edited in {name} but its declared validation has "
         "not passed since the last edit.\n"
@@ -525,15 +543,16 @@ def reason(
         "identity). After all current outcomes are satisfied, Stop consolidates "
         f"the contract into {markers}, removes completed session state when "
         "present, and releases this gate.\n"
-        "Run the outstanding declared command shape before finishing. Submit it "
-        "as its own tool call with no preceding shell state, or use an absolute "
-        "interpreter when the environment requires one; an `export`, `source`, "
-        "or other setup command in the same shell payload can make executable "
-        "resolution fail closed.\n"
-        "If the shell itself is blocked, the recovery lane is out-of-band and "
-        f"does not need it: `{lane} run --repo <path>` "
+        "Run the outstanding declared command shape in that checkout before "
+        "finishing. Submit it as its own tool call with no preceding shell "
+        "state, or use an absolute interpreter when the environment requires "
+        "one; an `export`, `source`, or other setup command in the same shell "
+        "payload can make executable resolution fail closed.\n"
+        "If the shell itself is blocked, or cannot start a tool call in that "
+        "checkout, the recovery lane is out-of-band: "
+        f"`{lane} run {target}` "
         "executes only the declared command shape, and "
-        f"`{lane} waive --repo <path> --reason <text>` "
+        f"`{lane} waive {target} --reason <text>` "
         "records a structured waiver bound to this edit generation. Setting "
         "AGENT_RUNTIME_VALIDATION_WAIVER=1 with a stated reason remains "
         f"supported.{failure_guidance}"
@@ -711,24 +730,17 @@ def unmatched_target_reason(
     )
 
 
-def main() -> int:
-    payload = read_payload()
-    active_session_key = session_marker_key(payload)
-    if env_enabled(SUPPRESS_ENVS):
-        return ALLOW
-
-    repo_root = git_toplevel()
-    if not repo_root:
-        return ALLOW
+def checkout_block_reason(
+    repo_root: str, active_session_key: str, lane_session: str
+) -> str | None:
+    """Why this session may not finish on this checkout, or None."""
     contracts, invalid_declarations = load_validation_contracts(repo_root)
     if invalid_declarations:
-        emit_block(invalid_declaration_reason(repo_root, invalid_declarations))
-        return ALLOW
+        return invalid_declaration_reason(repo_root, invalid_declarations)
     try:
         state_lock = acquire_validation_state_lock(repo_root)
     except OSError:
-        emit_block(state_lock_failure_reason(repo_root))
-        return ALLOW
+        return state_lock_failure_reason(repo_root)
     tombstones, invalid_tombstones = external_tombstones(
         repo_root, active_session_key
     )
@@ -744,10 +756,10 @@ def main() -> int:
     ]
     if not contracts:
         if invalid_tombstones:
-            emit_block(unsafe_tombstone_reason(repo_root, invalid_tombstones))
-        elif active_tombstones:
-            emit_block(unmatched_tombstone_reason(repo_root, active_tombstones))
-        return ALLOW
+            return unsafe_tombstone_reason(repo_root, invalid_tombstones)
+        if active_tombstones:
+            return unmatched_tombstone_reason(repo_root, active_tombstones)
+        return None
     tombstones_by_contract: dict[str, list[dict[str, Any]]] = {}
     for tombstone in tombstones:
         if not tombstone_binds_session(tombstone, active_session_key):
@@ -757,6 +769,7 @@ def main() -> int:
         ).append(tombstone)
 
     outstanding: list[tuple[str, str, bool, int | None]] = []
+    contract_markers: list[dict[str, str]] = []
     satisfied_markers: list[dict[str, str]] = []
     terminal_markers: list[dict[str, str]] = []
     routing_signals: list[tuple[dict[str, str], float]] = []
@@ -789,6 +802,7 @@ def main() -> int:
                 )
             )
             continue
+        contract_markers.append(markers)
         matched_contract_keys.add(markers["contract_key"])
         context = str(contract.get("context") or "validation")
         dirty = markers["dirty"]
@@ -925,25 +939,20 @@ def main() -> int:
             terminal_markers.append(markers)
 
     if invalid_tombstones:
-        emit_block(unsafe_tombstone_reason(repo_root, invalid_tombstones))
-        return ALLOW
+        return unsafe_tombstone_reason(repo_root, invalid_tombstones)
     if invalid_markers:
-        emit_block(unsafe_marker_reason(repo_root, invalid_markers))
-        return ALLOW
+        return unsafe_marker_reason(repo_root, invalid_markers)
     unmatched_tombstones = [
         tombstone
         for tombstone in active_tombstones
         if tombstone["contract_key"] not in matched_contract_keys
     ]
     if unmatched_tombstones:
-        emit_block(unmatched_tombstone_reason(repo_root, unmatched_tombstones))
-        return ALLOW
+        return unmatched_tombstone_reason(repo_root, unmatched_tombstones)
     if unmatched_targets:
-        emit_block(unmatched_target_reason(repo_root, unmatched_targets))
-        return ALLOW
+        return unmatched_target_reason(repo_root, unmatched_targets)
     if invalid_state_markers:
-        emit_block(unsafe_state_reason(repo_root, invalid_state_markers))
-        return ALLOW
+        return unsafe_state_reason(repo_root, invalid_state_markers)
 
     if not outstanding:
         for markers in satisfied_markers:
@@ -959,8 +968,13 @@ def main() -> int:
             ):
                 cleanup_failed = True
         if cleanup_failed:
-            emit_block(cleanup_failure_reason(repo_root))
-        return ALLOW
+            return cleanup_failure_reason(repo_root)
+        # Another product can still owe validation for this session's edits.
+        if active_session_key and not any(
+            session_namespace_has_state(markers) for markers in contract_markers
+        ):
+            forget_session_checkout(repo_root, active_session_key)
+        return None
 
     # A structured waiver is authorized out-of-band by a controller, so it stays
     # reachable from a session whose `PreToolUse` is failing closed — the exact
@@ -984,14 +998,48 @@ def main() -> int:
             if not touch_marker(reviewed):
                 persistence_failed = True
         if needs_review:
-            emit_block(
-                routing_review_reason(
-                    repo_root, persistence_failed=persistence_failed
-                )
+            return routing_review_reason(
+                repo_root, persistence_failed=persistence_failed
             )
+        return None
+
+    return reason(repo_root, contracts, outstanding, lane_session)
+
+
+def main() -> int:
+    payload = read_payload()
+    active_session_key = session_marker_key(payload)
+    if env_enabled(SUPPRESS_ENVS):
         return ALLOW
 
-    emit_block(reason(repo_root, contracts, outstanding))
+    # The recovery lane finds the session by itself only in a managed launch.
+    lane_session = ""
+    if active_session_key and not os.environ.get("AGENT_SESSION_ID", "").strip():
+        lane_session = f" --session {shlex.quote(session_id_from_payload(payload))}"
+    reasons: list[str] = []
+    current = git_toplevel()
+    if current:
+        blocked = checkout_block_reason(current, active_session_key, lane_session)
+        if blocked:
+            reasons.append(blocked)
+        current = os.path.realpath(current)
+    checkouts: list[str] = []
+    if active_session_key:
+        try:
+            checkouts = session_checkouts(active_session_key)
+        except (OSError, ValueError):
+            reasons.append(unreadable_checkouts_reason(active_session_key))
+    for checkout in checkouts:
+        # A checkout git no longer resolves cannot run its validation.
+        if checkout == current or not is_checkout_root(checkout):
+            continue
+        blocked = checkout_block_reason(checkout, active_session_key, lane_session)
+        if blocked:
+            reasons.append(
+                f"Checkout outside the current directory: {checkout}\n{blocked}"
+            )
+    if reasons:
+        emit_block("\n\n".join(reasons))
     return ALLOW
 
 
