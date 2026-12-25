@@ -929,3 +929,12 @@ stripped reason is appended to a best-effort JSONL audit file under
 denied like an empty one. The hook is registered for Claude only: it reads the
 Claude Bash timeout and `run_in_background` fields, which the Codex hook
 surface does not expose.
+
+The same hook denies a command with a zsh parameter expansion flag, such as
+`${(f)name}`, in the foreground or background. Claude Code (observed on 2.1.354)
+cannot parse the flag and opens its dangerous-removal dialog even in bypass
+mode, so an unattended session would wait. No hook or allow rule can answer that
+dialog. The denial suggests syntax that bash and zsh both read, such as
+`while IFS= read -r`. Text the shell keeps literal is not denied: single quotes,
+escapes, comments, and a here-document with a quoted delimiter. The hook never
+approves a call, so the dialog still covers real dangerous removals.

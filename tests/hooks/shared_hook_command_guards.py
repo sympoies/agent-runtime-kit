@@ -4870,3 +4870,53 @@ class CommandGuardsTests(HookTestCase):
                     self.assert_blocked(decision, "Foreground limit is 3 min")
             audit = Path(tmp) / "foreground-bash-limit" / "exceptions.jsonl"
             self.assertFalse(audit.exists())
+
+    def test_zsh_expansion_flags_are_denied_with_a_rewrite_hint(self) -> None:
+        # Each of these opened the permission dialog in bypass mode on Claude
+        # Code 2.1.354 (kit#542).
+        cases = [
+            'for l in ${(f)F}; do echo "$l"; done',
+            "print -l -- ${(f)T}",
+            'echo "${(f)T}"',
+            "echo \"'${(U)T}'\"",
+            'for l in ${(@f)"$(printf x)"}; do echo "$l"; done',
+            "echo `echo ${(U)T}`",
+            'echo "$(echo ${(U)T})"',
+            "echo $(( ${(U)x} + 1 ))",
+            'zsh -c "echo ${(U)T}"',
+            "cat <<E\nit's ${(U)HOME}\nE",
+            "cat <<'E'\nbody\nE\necho ${(U)T}",
+            "echo ok # it's fine\necho ${(U)T}",
+        ]
+        for command in cases:
+            for extra in ({}, {"run_in_background": True}):
+                with self.subTest(command=command, extra=extra):
+                    code, decision, stderr = run_hook(
+                        "foreground-bash-limit.py", command_payload(command, **extra)
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, "${(...)...}")
+                    self.assertIn("while IFS= read -r", str(decision))
+
+    def test_text_that_is_not_a_live_zsh_expansion_flag_is_allowed(self) -> None:
+        cases = [
+            "echo $(echo hi) ${var:-x}",
+            'echo "${arr[@]}" ${T:-(x)}',
+            "echo '${(f)T}'",
+            "echo $'it\\'s ${(f)T}'",
+            'echo "\\${(f)T}"',
+            "echo hi # ${(f)T}",
+            "echo \"$(echo '${(f)T}')\"",
+            "cat <<'E'\nit's ${(f)T}\nE",
+            "zsh <<'E'\necho ${(U)T}\nE",
+            "cat <<-\"E\"\n\t${(f)T}\n\tE\necho ok",
+            "echo \"$(cat <<'E'\nit's ${(f)T}\nE\n)\"",
+            "zsh -c 'echo ${(U)T}'",
+        ]
+        for command in cases:
+            with self.subTest(command=command):
+                code, decision, stderr = run_hook(
+                    "foreground-bash-limit.py", command_payload(command)
+                )
+                self.assertEqual(code, 0, stderr)
+                self.assert_allowed(decision)
