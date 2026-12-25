@@ -27,16 +27,35 @@ registers that guard, and `v1.47.16` rejects the whole policy with
 `handler-id-unsupported`, so the minimum and the `agent-hook` floor move
 together. No other per-binary floor moves. CI exercises both roles in one job.
 
+Claude Code sends `Interrupt` from 2.1.335. On an older version the applied
+settings open a Settings Warning dialog at each interactive start, and the
+session waits for an answer (observed on 2.1.334). The other hooks still work
+after it. Upgrade Claude Code before applying this policy to a host.
+
 Upgrade nils-cli before refreshing the kit. For rollback, restore the previous
 kit revision and apply its hook setup before downgrading nils-cli.
+
+## Previous validated release: v1.47.15
+
+[`v1.47.15`](https://github.com/sympoies/nils-cli/releases/tag/v1.47.15) was the
+minimum and validated release until `v1.47.17`. It is the first release whose `agent-hook`
+accepts the Claude `Interrupt` event
+([nils-cli #5099](https://github.com/sympoies/nils-cli/pull/5099)). In
+`agent-session` the event clears a pending approval of the same turn. It does not
+complete the turn: only a Claude `Stop` can, and a denied tool call stays recorded
+as open. A send that requires an idle session can still be refused until a later
+completion.
+The kit registers that event, and `v1.47.14` rejects the whole policy with
+`policy-event-unsupported`, so the minimum and the `agent-hook` floor moved
+together. No other per-binary floor moved.
 
 ## Previous validated release: v1.47.1
 
 [`v1.47.1`](https://github.com/sympoies/nils-cli/releases/tag/v1.47.1) was the
-minimum and validated release until `v1.47.17`. Its [two-product reader](https://github.com/sympoies/nils-cli/pull/4670)
+minimum and validated release until `v1.47.15`. Its [two-product reader](https://github.com/sympoies/nils-cli/pull/4670)
 loads the Codex and Claude manifests without an additional required product.
 Earlier readers reject the capability and root manifests before rendering.
-Only the `agent-runtime` binary floor moves. CI exercises both roles in one job.
+Only the `agent-runtime` binary floor moved.
 
 For rollback, restore the previous kit revision (`539e8e98`) together with
 its pinned `nils-cli v1.46.14`. Regenerate that revision’s outputs, preview
@@ -82,7 +101,7 @@ identify that exact release. CI retains both role labels in one equal-tag lane.
 
 The old minimum `v1.31.1` reproduces `policy-event-unsupported` against this
 bundle, including ordinary dispatch. Exact `v1.36.21` validates and evaluates the
-Codex registration; Claude Interrupt remains an unsupported provider event.
+Codex registration. Claude Interrupt stayed unsupported until `v1.47.15`.
 No live runtime activation is part of this adoption.
 
 The source inventory now contains 41 crates: `agent-docs` and `main-agent` were
@@ -1817,7 +1836,7 @@ runbooks by name.
 Notes on derivation:
 
 - The **Crate** column lists every directory under
-  `crates/` at the source tag in the header (42 entries).
+  `crates/` at the source tag in the header (44 entries).
 - The **Binary** column lists every binary the crate produces. Library
   crates show `(library only)`. Crates that ship more than one binary
   enumerate them comma-separated.
@@ -1833,11 +1852,13 @@ The consumption links below preserve this kit’s release-specific context.
 | Crate | Binary | Purpose and references |
 | --- | --- | --- |
 | `agent-hook` | `agent-hook` | Shared hook policy, provider ingress and coordination. [README][source-agent-hook]; [kit consumption](#agent-hook-consumption) |
+| `agent-memory` | (library only) | Write, read and import the managed-session conversation archive. [README][source-agent-memory] |
 | `agent-out` | `agent-out` | Allocate and audit workflow artifact paths. [README][source-agent-out]; [kit consumption](#agent-out-consumption) |
 | `agent-runtime` | `agent-runtime` | Render, install, diagnose and maintain runtime-kit surfaces. [README][source-agent-runtime]; [kit consumption](#agent-runtime-consumption) |
 | `agent-scope-lock` | `agent-scope-lock` | Workspace scope-lock helper. [README][source-agent-scope-lock] |
 | `agent-session` | `agent-session` | Manage tmux-backed provider sessions and coordination. [README][source-agent-session]; [kit consumption](#agent-session-consumption) |
 | `agent-workflow-primitives` | `agent-run`, `browser-session`, `canary-check`, `docs-impact`, `heuristic-inbox`, `model-cross-check`, `review-evidence`, `review-specialists`, `repo-retro`, `skill-usage`, `test-first-evidence` | Workflow record helpers; pin individual binaries, not the crate. [README][source-agent-workflow-primitives]; [kit consumption](#agent-workflow-primitives-consumption) |
+| `agy-cli` | `agy-cli` | Antigravity companion for status, usage and account profiles. [README][source-agy-cli] |
 | `api-gql` | `api-gql` | GraphQL API testing CLI. [README][source-api-gql] |
 | `api-grpc` | `api-grpc` | gRPC API testing CLI. [README][source-api-grpc] |
 | `api-rest` | `api-rest` | REST API testing CLI. [README][source-api-rest] |
@@ -1866,6 +1887,7 @@ The consumption links below preserve this kit’s release-specific context.
 | `nils-scrub` | (library only) | Shared secret-scrub library; never a required CLI. [README][source-nils-scrub]; [kit consumption](#nils-scrub-consumption) |
 | `nils-term` | (library only) | Terminal / TTY helpers; never appears in `required_clis`. [README][source-nils-term] |
 | `nils-test-support` | (library only) | Integration-test harness; test-only, never appears in `required_clis`. [README][source-nils-test-support] |
+| `remote-cli` | `remote-cli` | Run commands on remote hosts with structured results. [README][source-remote-cli] |
 | `research-cli` | `research-cli` | Research CLI. [README][source-research-cli] |
 | `screen-record` | `screen-record` | Record a window or display on macOS or Linux. [README][source-screen-record] |
 | `secrets` | `secrets` | Pull and push repository environment files through a SOPS store. [README][source-secrets]; [kit consumption](#secrets-consumption) |
@@ -2175,3 +2197,6 @@ When `sympoies/nils-cli` cuts a new release that consumers should pin against:
 
 [source-research-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.17/crates/research-cli/README.md
 [source-speech-test-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.17/crates/speech-test-cli/README.md
+[source-agent-memory]: https://github.com/sympoies/nils-cli/blob/v1.47.17/crates/agent-memory/README.md
+[source-agy-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.17/crates/agy-cli/README.md
+[source-remote-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.17/crates/remote-cli/README.md

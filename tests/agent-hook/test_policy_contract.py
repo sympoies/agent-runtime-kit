@@ -94,7 +94,7 @@ LOCKED_CAPABILITIES = {
 
 COORDINATION_CAPABILITY_COUNTS = Counter(
     {
-        "agent-session.activity.v1": 15,
+        "agent-session.activity.v1": 16,
         "agent-session.semantic-conflict.v1": 6,
         "agent-session.owner-liveness.v1": 5,
         "agent-session.coordination.v1": 8,
@@ -141,6 +141,7 @@ TERMINAL_COORDINATION_GROUPS = {
 
 ACTIVITY_INGRESS_GROUPS = {
     ("codex", "Interrupt", ""),
+    ("claude", "Interrupt", ""),
     ("claude", "PermissionDenied", ""),
 }
 
@@ -539,7 +540,11 @@ class AgentHookPolicyContractTests(unittest.TestCase):
 
     def test_codex_interrupt_activity_ingress_is_required_and_product_scoped(self) -> None:
         inventory = load_inventory()
-        rules = [rule for rule in inventory["rules"] if rule["events"] == ["Interrupt"]]
+        rules = [
+            rule
+            for rule in inventory["rules"]
+            if rule["events"] == ["Interrupt"] and "codex" in rule["products"]
+        ]
         self.assertEqual(len(rules), 1)
         rule = rules[0]
         self.assertEqual(rule["id"], "coord.codex.interrupt.activity")
@@ -567,6 +572,29 @@ class AgentHookPolicyContractTests(unittest.TestCase):
         )
         self.assertEqual(prompt_stop["products"], ["codex", "claude"])
         self.assertEqual(prompt_stop["events"], ["UserPromptSubmit", "Stop"])
+
+    def test_claude_interrupt_activity_ingress_is_required(self) -> None:
+        matching = [
+            rule
+            for rule in load_inventory()["rules"]
+            if "Interrupt" in rule["events"] and "claude" in rule["products"]
+        ]
+        self.assertEqual(len(matching), 1)
+        rule = matching[0]
+        self.assertEqual(rule["id"], "coord.claude.interrupt.activity")
+        self.assertEqual(rule["products"], ["claude"])
+        self.assertEqual(rule["events"], ["Interrupt"])
+        # Every interrupt source and reason ends the turn, so none is filtered.
+        self.assertIsNone(rule["matcher"])
+        self.assertEqual(
+            rule["capability"],
+            {"id": "agent-session.activity.v1", "reason_code": "agent-activity"},
+        )
+        self.assertEqual(rule["mode"], "enforce")
+        self.assertEqual(rule["priority"], 10)
+        self.assertEqual(rule["failure_posture"], "warn")
+        self.assertEqual(rule["timeout_posture"], "warn")
+        self.assertEqual(rule["override_class"], "downgrade-only")
 
     def test_claude_notification_activity_ingress_is_required(self) -> None:
         matching = [

@@ -80,6 +80,12 @@
       "matcher": null
     },
     {
+      "product": "claude",
+      "event": "Interrupt",
+      "matcher_field": null,
+      "matcher": null
+    },
+    {
       "product": "codex",
       "event": "PostToolUse",
       "matcher_field": "tool_name",

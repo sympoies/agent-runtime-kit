@@ -1009,6 +1009,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "foreground-bash-limi
         env = {**self.env, "PATH": str(helper_dir) + os.pathsep + os.defpath,
                "AGENT_SESSION_BIN": str(helper), "AGENT_HOOK_HANDLER_TIMEOUT_MS": "100"}
         events = (("Notification", "notification", {"notification_type": "idle_prompt"}),
+                  ("Interrupt", "interrupt", {"source": "user", "reason": "permission_denied"}),
                   ("PermissionRequest", "permission-request", {"tool_name": "Bash"}),
                   ("PreToolUse", "pre-tool-use.ask-user-question", {"tool_name": "AskUserQuestion"}),
                   ("PostToolUse", "post-tool.ask-user-question", {"tool_name": "AskUserQuestion"}),

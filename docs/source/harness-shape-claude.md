@@ -275,6 +275,9 @@ a uniform shape:
   validates custom hook preservation, retired managed hook removal,
   setup-owned insertion, and idempotency. Agent-hook migration tests enforce
   one dispatcher per event/matcher group.
+- Claude version: the block names `Interrupt`, which Claude Code knows from
+  2.1.335. An older version opens a Settings Warning dialog at each interactive
+  start and waits for an answer. Upgrade Claude Code before applying the block.
 - Support today: **shipped** through `agent-hook setup`; other
   `settings.json` surfaces such as `statusLine` remain not shipped.
 

@@ -19,8 +19,8 @@ schema_version: 2
 nils_cli:
   # Oldest released surface allowed to run this repository's behavior gates.
   #
-  # Earlier readers require a third product in capabilities and runtime roots
-  # and reject this kit before rendering (sympoies/nils-cli#4670).
+  # Earlier agent-hook releases reject the whole policy bundle because it
+  # registers the Claude Interrupt event (sympoies/nils-cli#5099).
   minimum_supported_tag: "v1.47.17"
   # Exact surface used by blocking validated CI and all packaged artifacts.
   validated_tag: "v1.47.17"
@@ -39,7 +39,7 @@ nils_cli:
 # consumed surface each binary must satisfy. Values track the
 # surface-introduction versions recorded in docs/source/nils-cli-surface.md.
 required_clis:
-  - bin: agent-hook       # strict shared policy/config control plane + setup-owned exact provider ingress + native aggregate-context preservation + typed post-allow agent-session coordination transaction + execution.read-only.v1 shadow evaluation + Codex Interrupt normalization and metadata-only activity
+  - bin: agent-hook       # strict shared policy/config control plane + setup-owned exact provider ingress + native aggregate-context preservation + typed post-allow agent-session coordination transaction + execution.read-only.v1 shadow evaluation + Codex and Claude Interrupt normalization and metadata-only activity
     min: "1.47.17"
   - bin: agent-out        # canonical agent artifact allocator, including path-for compatibility for rendered state_out(...) skill instructions and reviewed cleanup plan/apply
     min: "1.19.3"

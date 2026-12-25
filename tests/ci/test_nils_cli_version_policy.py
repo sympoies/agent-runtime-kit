@@ -375,6 +375,7 @@ class NilsCliVersionPolicyTest(unittest.TestCase):
                 )
         for candidate in (
             "v1.47.16",
+            "v1.47.14",
             "v1.47.0",
             "v1.42.8",
             "v1.40.5",
