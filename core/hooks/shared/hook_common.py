@@ -4368,20 +4368,33 @@ def strip_heredoc_bodies(
 
 
 def simple_commands(
-    command: str, *, strip_heredocs: bool = False, by_line: bool | None = None
+    command: str,
+    *,
+    strip_heredocs: bool = False,
+    by_line: bool | None = None,
+    strip_comments: bool | None = None,
 ) -> list[list[str]]:
     # Inert here-doc bodies (quoted delimiter, not shell-executed) are pure
     # data by shell semantics and must never be classified as commands;
     # `strip_heredocs=True` additionally drops expandable bodies for callers
     # that only credit, never block (see strip_heredoc_bodies).
-    # The default joins both readings; ``by_line`` selects one of them.
+    # The default joins both here-document and comment readings, except for
+    # those callers; ``by_line`` and ``strip_comments`` each select one reading.
+    if strip_comments is True:
+        command = strip_shell_comments(command)
     commands = _split_simple_commands(
         _strip_heredocs_for_parse(command, strip_heredocs, bool(by_line))
     )
-    if by_line is not None:
-        return commands
-    if not strip_heredocs and by_line_reading_differs(command, inert_only=True):
-        commands += _split_simple_commands(_strip_heredocs_for_parse(command, False, True))
+    if by_line is None and not strip_heredocs and by_line_reading_differs(
+        command, inert_only=True
+    ):
+        commands += _split_simple_commands(
+            _strip_heredocs_for_parse(command, False, True)
+        )
+    if strip_comments is None and not strip_heredocs and "#" in command:
+        stripped = strip_shell_comments(command)
+        if stripped != command:
+            commands += simple_commands(stripped, by_line=by_line, strip_comments=False)
     return commands
 
 
@@ -4581,6 +4594,315 @@ def _comment_starts_at(text: str, index: int, start: int = 0) -> bool:
         backslashes += 1
         cursor -= 1
     return backslashes % 2 == 0
+
+
+# Words after which a command, and so a group, can start.
+_COMMAND_PREFIX_WORDS = frozenset(
+    {"!", "do", "elif", "else", "if", "then", "time", "until", "while", "{"}
+)
+_EMPTY_PARENTHESES_RE = re.compile(r"\([ \t]*\)")
+_LINE_PARENTHESIS_RE = re.compile(r"[()\n]")
+_TEXT_PARENTHESIS_RE = re.compile(
+    r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])\#[^\n]*|[()]""", re.DOTALL
+)
+_SHELL_WORD_RE = re.compile(
+    rf"(?<![\w.-])(?:{'|'.join(sorted(SHELL_HEREDOC_EXECUTORS))})(?![\w.-])"
+)
+
+
+class _CommentStripper:
+    """Copy shell text without its comments. See ``strip_shell_comments``.
+
+    Each method starts at ``index``, moves it past the construct it reads and
+    returns the text to keep. A construct that never closes ends with the text.
+    """
+
+    def __init__(self, text: str, nesting: int, expanding: bool = False) -> None:
+        if nesting > COMMAND_SUBSTITUTION_NESTING_LIMIT:
+            raise _SubstitutionTooDeep
+        self.text = text
+        self.nesting = nesting
+        # An outer shell expands this text before a shell reads it as commands.
+        self.expanding = expanding
+        self.index = 0
+
+    def take(self, end: int) -> str:
+        """Return the text up to ``end``, or all of it if ``end`` is negative."""
+        start = self.index
+        self.index = len(self.text) if end < 0 else min(end, len(self.text))
+        return self.text[start : self.index]
+
+    def nested(self, text: str, expanding: bool = False) -> _CommentStripper:
+        return _CommentStripper(text, self.nesting + 1, expanding)
+
+    def quoted(self, in_double_quotes: bool = False) -> str:
+        """Read an escape, a quoted string, or an expansion, if one starts here."""
+        text, index = self.text, self.index
+        char = text[index]
+        if char == "\\":
+            return self.take(index + 2)
+        if char == '"':
+            return self.double_quoted()
+        if char == "'" and not in_double_quotes:
+            return self.take(text.find("'", index + 1) + 1 or -1)
+        if char == "$" and text.startswith("'", index + 1) and not in_double_quotes:
+            end = index + 2
+            while end < len(text) and text[end] != "'":
+                end += 2 if text[end] == "\\" else 1
+            return self.take(end + 1)
+        return self.expansion(in_double_quotes)
+
+    def expansion(self, in_double_quotes: bool = False) -> str:
+        """Read the substitution or parameter expansion that starts here, if any."""
+        text, index = self.text, self.index
+        if text.startswith("$((", index) and self.arithmetic(index + 1):
+            return self.take(index + 1) + self.balanced(in_double_quotes)
+        if text.startswith("$(", index):
+            self.nesting += 1
+            if self.nesting > COMMAND_SUBSTITUTION_NESTING_LIMIT:
+                raise _SubstitutionTooDeep
+            body = self.take(index + 2) + self.commands(substitution=True)
+            self.nesting -= 1
+            return body
+        if text.startswith("${", index):
+            out = [self.take(index + 2)]
+            while self.index < len(text):
+                if text[self.index] == "}":
+                    out.append(self.take(self.index + 1))
+                    break
+                out.append(self.quoted(in_double_quotes))
+            return "".join(out)
+        end = _backtick_end(text, index) if text[index] == "`" else -1
+        if end < 0:
+            return self.take(index + 1)
+        body = _backtick_body(text[index + 1 : end], in_double_quotes)
+        kept = self.nested(body).commands()
+        raw = self.take(end + 1)
+        if kept == body:
+            return raw
+        # Put back the backslashes that ``_backtick_body`` removes.
+        kept = re.sub(r"\\(?=[$`\\]|$)|`", r"\\\g<0>", kept)
+        return "`" + (kept.replace('"', '\\"') if in_double_quotes else kept) + "`"
+
+    def double_quoted(self) -> str:
+        out = [self.take(self.index + 1)]
+        while self.index < len(self.text):
+            if self.text[self.index] == '"':
+                out.append(self.take(self.index + 1))
+                break
+            out.append(self.quoted(in_double_quotes=True))
+        return "".join(out)
+
+    @functools.cached_property
+    def pairs(self) -> dict[int, int]:
+        """The ``)`` for each ``(``: the one on its line, or else a later one.
+
+        On one line no comment can hide it. The search over lines leaves out
+        quoted text and what looks like a comment.
+        """
+        found: dict[int, int] = {}
+        opened: list[int] = []
+        for pattern in (_LINE_PARENTHESIS_RE, _TEXT_PARENTHESIS_RE):
+            opened.clear()
+            for match in pattern.finditer(self.text):
+                token = match.group()
+                if token == "(":
+                    opened.append(match.start())
+                elif token == ")" and opened:
+                    found.setdefault(opened.pop(), match.start())
+                elif token == "\n":
+                    opened.clear()
+        return found
+
+    def closes_on_line(self, index: int) -> bool:
+        end = self.pairs.get(index, -1)
+        return end >= 0 and self.text.find("\n", index, end) < 0
+
+    def arithmetic(self, index: int) -> bool:
+        """Whether the ``((`` at ``index`` is not two groups, as in ``((a); b)``."""
+        end = self.pairs.get(index + 1, -1)
+        return end >= 0 and self.text.startswith(")", end + 1)
+
+    def balanced(self, in_double_quotes: bool = False) -> str:
+        """Read a pattern or arithmetic in parentheses, which has no comments."""
+        out: list[str] = []
+        depth = 0
+        while self.index < len(self.text):
+            char = self.text[self.index]
+            depth += (char == "(") - (char == ")")
+            out.append(self.quoted(in_double_quotes))
+            if not depth:
+                break
+        return "".join(out)
+
+    def comment(self) -> str:
+        """Skip a comment. Expansion by an outer shell also happens inside it."""
+        kept: list[str] = []
+        while self.index < len(self.text) and self.text[self.index] != "\n":
+            char = self.text[self.index]
+            if self.expanding and char == "\\":
+                self.take(self.index + 2)
+            elif self.expanding and (char == "`" or self.text.startswith("$(", self.index)):
+                kept.append(self.expansion())
+            else:
+                self.index += 1
+        return " ".join(kept)
+
+    def heredoc_body(
+        self, delimiter: str, strip_tabs: bool, executed: bool, quoted: bool
+    ) -> str:
+        start = end = self.index
+        closing = ""
+        while end < len(self.text):
+            line = self.text[end : self.text.find("\n", end) + 1 or len(self.text)]
+            if (line.lstrip("\t") if strip_tabs else line).rstrip("\r\n") == delimiter:
+                closing = line
+                break
+            end += len(line)
+        self.index = end + len(closing)
+        body = self.text[start:end]
+        if executed:
+            body = self.nested(body, expanding=not quoted).commands()
+        elif not quoted:
+            data = self.nested(body)
+            kept: list[str] = []
+            while data.index < len(body):
+                kept.append(
+                    data.take(data.index + 2)
+                    if body[data.index] == "\\"
+                    else data.expansion()
+                )
+            body = "".join(kept)
+        return body + closing
+
+    def commands(self, substitution: bool = False) -> str:
+        """Read command text, up to its ``)`` in a ``substitution``."""
+        text = self.text
+        out: list[str] = []
+        # The line that can hold here-document operators. An expansion in it is
+        # one `_`.
+        line: list[str] = []
+        # The word before ``index``. It is empty where a word, and so a comment,
+        # can start.
+        word = previous = ""
+        command_position = True
+        in_test = False
+        # For each open group: whether a word ends at its `)`, and the number of
+        # open `case` commands, whose patterns have a `)` of their own.
+        groups: list[list[int]] = [[0, 0]]
+
+        def keep(piece: str, in_word: str = "", in_line: str = "") -> None:
+            nonlocal word
+            out.append(piece)
+            word += in_word
+            line.append(in_line or piece)
+
+        def end_word() -> None:
+            nonlocal word, previous, command_position, in_test
+            if not word:
+                return
+            if word == "case" and command_position:
+                groups[-1][1] += 1
+            elif word == "esac" and groups[-1][1] and (
+                command_position or previous == "in"
+            ):
+                groups[-1][1] -= 1
+            in_test = word != "]]" and (in_test or word == "[[" and command_position)
+            command_position = command_position and word in _COMMAND_PREFIX_WORDS
+            word, previous = "", word
+
+        while self.index < len(text):
+            index = self.index
+            char = text[index]
+            if text.startswith("\\\n", index):
+                out.append(self.take(index + 2))
+            elif char == "#" and not word:
+                out.append(self.comment())
+            elif char == "\n":
+                end_word()
+                out.append(self.take(index + 1))
+                logical_line = "".join(line).rstrip("\r")
+                line.clear()
+                for delimiter, strip_tabs, executed, quoted, _start in (
+                    _heredoc_delimiters_on_line(logical_line)
+                    if "<<" in logical_line
+                    else ()
+                ):
+                    # Another command on the line can pass the text to a shell.
+                    executed = executed or quoted and bool(
+                        _SHELL_WORD_RE.search(logical_line)
+                    )
+                    out.append(
+                        self.heredoc_body(delimiter, strip_tabs, executed, quoted)
+                    )
+                command_position, previous = True, ""
+            elif char == "(":
+                prefix = command_position and word in _COMMAND_PREFIX_WORDS
+                ends_word = 1
+                if word and not prefix:
+                    # `a=(b)` and `f()` hold words and nothing. `@(a)` and
+                    # `x(a)` are patterns.
+                    group = word.endswith("=") or _EMPTY_PARENTHESES_RE.match(text, index)
+                else:
+                    end_word()
+                    ends_word = text[index - 1 : index] not in ("<", ">")
+                    # `ls (a|b)` is a zsh pattern. `case x in (a)` is not.
+                    group = not (
+                        in_test and previous in {"=", "==", "!=", "=~"}
+                        or not (command_position or in_test or previous == "in")
+                        and ends_word
+                        and self.closes_on_line(index)
+                    )
+                    if text.startswith("((", index) and self.arithmetic(index):
+                        keep(self.balanced())
+                        continue
+                if group:
+                    keep(self.take(index + 1))
+                    groups.append([ends_word, 0])
+                    word, previous, command_position = "", "", True
+                else:
+                    keep(self.balanced(), "_")
+            elif char == ")":
+                end_word()
+                keep(self.take(index + 1))
+                command_position = True
+                if groups[-1][1]:
+                    continue  # the end of a `case` pattern
+                if len(groups) > 1:
+                    word = "" if groups.pop()[0] else "_"
+                elif substitution:
+                    break
+            elif char in " \t;&|<>":
+                end_word()
+                keep(self.take(index + 1))
+                if char in ";&|":
+                    command_position, previous = True, ""
+            else:
+                piece = self.quoted()
+                nested = "$(" in piece or "`" in piece
+                keep(piece, piece if len(piece) == 1 else "_", "_" if nested else "")
+        return "".join(out)
+
+
+def strip_shell_comments(command: str) -> str:
+    """Return ``command`` without what a shell reads as a comment.
+
+    A ``#`` starts a comment wherever a word can start, as in bash and zsh:
+    also after a parenthesis, a pipe, or a continued line, in ``[[ ... ]]``, in
+    a substitution, and in a here-document that a shell runs. It does not in
+    quotes, in a word, in a pattern in parentheses, in arithmetic, or in the
+    text of any other here-document.
+
+    Only for a reading that a guard adds to the original one. Where shells or
+    their options disagree, this can drop text that runs, so a guard with a
+    single reading must not use it.
+    """
+    if "#" not in command:
+        return command
+    try:
+        return _CommentStripper(command, 0).commands()
+    except (_SubstitutionTooDeep, RecursionError):
+        return command
 
 
 def _double_bracket_delta(text: str, index: int, start: int = 0) -> int:
@@ -6382,6 +6704,7 @@ def simple_commands_with_nested_shells(
     max_depth: int = 5,
     strict: bool = False,
     by_line: bool | None = None,
+    strip_comments: bool | None = None,
 ) -> list[list[str]]:
     """Return simple commands, recursively descending into shell command strings.
 
@@ -6402,8 +6725,10 @@ def simple_commands_with_nested_shells(
     tokenizing, and a source the tokenizer cannot parse yields an
     ``OPAQUE_NESTED_SHELL_COMMAND`` marker instead of no commands.
 
-    ``by_line`` selects one here-document reading. The default joins both, so a
-    caller that counts commands must select one: a command can be in both.
+    ``by_line`` selects one here-document reading and ``strip_comments``
+    selects one comment reading when ``strict`` is false. The default joins
+    both, so a caller that counts commands must select one: a command can be
+    in both.
     """
     return [
         tokens
@@ -6413,6 +6738,7 @@ def simple_commands_with_nested_shells(
             max_depth=max_depth,
             strict=strict,
             by_line=by_line,
+            strip_comments=strip_comments,
         )
     ]
 
@@ -6425,6 +6751,7 @@ def scoped_simple_commands_with_nested_shells(
     strict: bool = False,
     drop_redirections: bool = False,
     by_line: bool | None = None,
+    strip_comments: bool | None = None,
 ) -> list[tuple[list[str], tuple[int, ...]]]:
     """Return ``simple_commands_with_nested_shells`` with substitution scopes.
 
@@ -6444,6 +6771,7 @@ def scoped_simple_commands_with_nested_shells(
     commands: list[tuple[list[str], tuple[int, ...]]] = []
     scope_ids = itertools.count()
     join_readings = by_line is None
+    join_comment_readings = not strict and strip_comments is None
 
     def visit(
         source: str,
@@ -6452,6 +6780,7 @@ def scoped_simple_commands_with_nested_shells(
         nesting: int = 0,
         with_comments: bool = False,
         by_line: bool = False,
+        drop_comments: bool = False,
     ) -> None:
         # No textual deduplication: identical text at another position is a
         # distinct execution under different inherited shell state. Recursion
@@ -6468,9 +6797,19 @@ def scoped_simple_commands_with_nested_shells(
                     # in it keep their comments too, so the readings do not
                     # multiply with each level.
                     inner = (*scope, next(scope_ids))
-                    visit(typed_source, depth, inner, nesting, True, by_line)
+                    visit(
+                        typed_source,
+                        depth,
+                        inner,
+                        nesting,
+                        True,
+                        by_line,
+                        drop_comments,
+                    )
         # Extraction reads here-document bodies itself (inert bodies stay
         # verbatim), so the inert strip runs on the rewritten text.
+        if drop_comments:
+            source = strip_shell_comments(source)
         try:
             rewritten, substitutions = extract_command_substitutions(
                 source, drop_comments=strict
@@ -6478,12 +6817,23 @@ def scoped_simple_commands_with_nested_shells(
         except _SubstitutionTooDeep:
             commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
             return
+        if (
+            join_comment_readings
+            and not drop_comments
+            and "#" in source
+            and strip_shell_comments(source) != source
+        ):
+            # One more reading without comments, whose shell state stays its own.
+            inner = (*scope, next(scope_ids))
+            visit(source, depth, inner, nesting, with_comments, by_line, True)
         if join_readings and not by_line and by_line_reading_differs(
             rewritten, inert_only=not strip_heredocs
         ):
             # One more reading, whose shell state stays its own.
             inner = (*scope, next(scope_ids))
-            visit(source, depth, inner, nesting, with_comments, True)
+            visit(
+                source, depth, inner, nesting, with_comments, True, drop_comments
+            )
         rewritten = _strip_heredocs_for_parse(rewritten, strip_heredocs, by_line)
         typed = dict(substitutions)
 
@@ -6530,7 +6880,9 @@ def scoped_simple_commands_with_nested_shells(
                     commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
                     continue
                 inner = (*scope, next(scope_ids))
-                visit(body, depth, inner, nesting + 1, with_comments, by_line)
+                visit(
+                    body, depth, inner, nesting + 1, with_comments, by_line, drop_comments
+                )
 
         notes.spellings = [as_typed(text) for text in notes.spellings]
         parsed = _checked_simple_commands(rewritten)
@@ -6564,9 +6916,23 @@ def scoped_simple_commands_with_nested_shells(
                             # One more reading, whose shell state stays its own.
                             inner = (*scope, next(scope_ids))
                             visit(
-                                received, depth + 1, inner, nesting, with_comments, by_line
+                                received,
+                                depth + 1,
+                                inner,
+                                nesting,
+                                with_comments,
+                                by_line,
+                                drop_comments,
                             )
-                        visit(payload, depth + 1, scope, nesting, with_comments, by_line)
+                        visit(
+                            payload,
+                            depth + 1,
+                            scope,
+                            nesting,
+                            with_comments,
+                            by_line,
+                            drop_comments,
+                        )
         # A substitution whose word the tokenizer dropped still runs.
         expand(list(substitutions))
         if (
@@ -6579,7 +6945,8 @@ def scoped_simple_commands_with_nested_shells(
         if boundary:
             commands.append(([UNREADABLE_PUSH_COMMAND, boundary], scope))
 
-    visit(command, 0, by_line=bool(by_line))
+    drop_comments = bool(strip_comments) and not strict
+    visit(command, 0, by_line=bool(by_line), drop_comments=drop_comments)
     return commands
 
 
@@ -6842,7 +7209,11 @@ def _touch_targets_from_invocation(invocation: list[str], cwd: str = "") -> list
 
 
 def bash_path_creation_targets(
-    command: str, *, directories_only: bool = False, by_line: bool = False
+    command: str,
+    *,
+    directories_only: bool = False,
+    by_line: bool = False,
+    strip_comments: bool = False,
 ) -> list[str]:
     """Return paths a command brings into existence without writing content.
 
@@ -6852,10 +7223,28 @@ def bash_path_creation_targets(
     point for a guard that owns *where a directory may exist* rather than what
     lands inside it.
     """
+    if strip_comments:
+        command = strip_shell_comments(command)
     targets: list[str] = []
+    if not strip_comments and "#" in command:
+        stripped = strip_shell_comments(command)
+        if stripped != command:
+            targets.extend(
+                bash_path_creation_targets(
+                    stripped,
+                    directories_only=directories_only,
+                    by_line=by_line,
+                    strip_comments=True,
+                )
+            )
     if not by_line and by_line_reading_differs(command):
-        targets = bash_path_creation_targets(
-            command, directories_only=directories_only, by_line=True
+        targets.extend(
+            bash_path_creation_targets(
+                command,
+                directories_only=directories_only,
+                by_line=True,
+                strip_comments=strip_comments,
+            )
         )
     cwd = ""
     current: list[str] = []
@@ -6870,8 +7259,14 @@ def bash_path_creation_targets(
             targets.extend(_touch_targets_from_invocation(invocation, cwd))
         payload = nested_shell_payload(invocation)
         if payload:
-            targets.extend(bash_path_creation_targets(
-                payload, directories_only=directories_only, by_line=by_line))
+            targets.extend(
+                bash_path_creation_targets(
+                    payload,
+                    directories_only=directories_only,
+                    by_line=by_line,
+                    strip_comments=strip_comments,
+                )
+            )
         if separator in {";", "&&"}:
             cwd = _cd_target_from_invocation(invocation, cwd) or cwd
         current = []
@@ -6891,11 +7286,30 @@ def bash_copy_style_write_targets(
     *,
     non_regular_source_root: Path | None = None,
     by_line: bool = False,
+    strip_comments: bool = False,
 ) -> list[str]:
+    if strip_comments:
+        command = strip_shell_comments(command)
     targets: list[str] = []
+    if not strip_comments and "#" in command:
+        stripped = strip_shell_comments(command)
+        if stripped != command:
+            targets.extend(
+                bash_copy_style_write_targets(
+                    stripped,
+                    non_regular_source_root=non_regular_source_root,
+                    by_line=by_line,
+                    strip_comments=True,
+                )
+            )
     if not by_line and by_line_reading_differs(command):
-        targets = bash_copy_style_write_targets(
-            command, non_regular_source_root=non_regular_source_root, by_line=True
+        targets.extend(
+            bash_copy_style_write_targets(
+                command,
+                non_regular_source_root=non_regular_source_root,
+                by_line=True,
+                strip_comments=strip_comments,
+            )
         )
     known_dirs: set[str] = set()
     cwd = ""
@@ -6916,11 +7330,14 @@ def bash_copy_style_write_targets(
         )
         payload = nested_shell_payload(invocation)
         if payload:
-            targets.extend(bash_copy_style_write_targets(
-                payload,
-                non_regular_source_root=non_regular_source_root,
-                by_line=by_line,
-            ))
+            targets.extend(
+                bash_copy_style_write_targets(
+                    payload,
+                    non_regular_source_root=non_regular_source_root,
+                    by_line=by_line,
+                    strip_comments=strip_comments,
+                )
+            )
         if separator in {";", "&&"}:
             known_dirs.update(_mkdir_created_dirs_from_invocation(invocation, cwd))
             cwd = _cd_target_from_invocation(invocation, cwd) or cwd
@@ -7124,14 +7541,33 @@ def _record_heredoc_bash_writes(command: str, depth: int) -> list[tuple[str, str
 
 
 def _bash_write_operations(
-    command: str, *, depth: int = 0, max_depth: int = 5, by_line: bool = False
+    command: str,
+    *,
+    depth: int = 0,
+    max_depth: int = 5,
+    by_line: bool = False,
+    strip_comments: bool = False,
 ) -> list[tuple[str, str]]:
     if depth > max_depth:
         return []
+    if strip_comments:
+        command = strip_shell_comments(command)
     writes: list[tuple[str, str]] = []
+    if not strip_comments and "#" in command:
+        stripped = strip_shell_comments(command)
+        if stripped != command:
+            writes.extend(
+                _bash_write_operations(
+                    stripped, depth=depth, by_line=by_line, strip_comments=True
+                )
+            )
     scan_text = command
     if not by_line and by_line_reading_differs(command):
-        writes = _bash_write_operations(command, depth=depth, by_line=True)
+        writes.extend(
+            _bash_write_operations(
+                command, depth=depth, by_line=True, strip_comments=strip_comments
+            )
+        )
         scan_text = _hide_quoted_heredoc_operators(command)
     writes.extend(_record_heredoc_bash_writes(scan_text, depth))
     writes.extend(_record_literal_bash_writes(command, by_line))
@@ -7140,7 +7576,12 @@ def _bash_write_operations(
         payload = nested_shell_payload(invocation_tokens(tokens))
         if payload:
             writes.extend(
-                _bash_write_operations(payload, depth=depth + 1, by_line=by_line)
+                _bash_write_operations(
+                    payload,
+                    depth=depth + 1,
+                    by_line=by_line,
+                    strip_comments=strip_comments,
+                )
             )
     return writes
 

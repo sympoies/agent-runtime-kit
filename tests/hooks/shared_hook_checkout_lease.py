@@ -2239,6 +2239,62 @@ class CheckoutLeaseTests(HookTestCase):
                     else:
                         self.assert_allowed(decision)
 
+    def test_checkout_lease_reads_past_odd_quote_in_subshell_comment(self) -> None:
+        # Issue #576: an odd quote in a subshell comment must not hide a
+        # registered-worktree deletion, and single commands with comments must
+        # not be double-counted across readings.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            primary = root / "primary"
+            self._init_checkout_lease_repo(primary)
+            linked = self._add_checkout_lease_worktree(primary, "feature/sub")
+            target = shlex.quote(str(linked))
+            env = {"AGENT_RUNTIME_STATE_HOME": str(root / "state")}
+
+            def run(payload: dict[str, Any]) -> dict[str, object] | None:
+                code, decision, stderr = run_enforced_hook(
+                    "checkout-lease-guard.py", payload, cwd=primary, env=env
+                )
+                self.assertEqual(code, 0, stderr)
+                return decision
+
+            self.assert_allowed(
+                run(self._checkout_lease_payload("owner", primary / "README.md"))
+            )
+
+            for label, command in (
+                ("subshell", f"( ls # don't\nrm -rf {target} )"),
+                ("nested-subshell", f"( ( ls # don't\nrm -rf {target} ) )"),
+                ("after-and", f"true && ( ls # don't\nrm -rf {target} )"),
+                ("if-subshell", f"if ( ls # don't\nrm -rf {target} ); then :; fi"),
+                ("while-subshell", f"while ( ls # don't\nrm -rf {target} ); do break; done"),
+                ("until-subshell", f"until ( ls # don't\nrm -rf {target} ); do break; done"),
+                ("func-subshell", f"f() ( ls # don't\nrm -rf {target} )\nf"),
+                ("case-subshell", f"case a in a) ( ls # don't\nrm -rf {target} ) ;; esac"),
+                ("procsub-inside", f"cat <(ls # don't\nrm -rf {target})"),
+                ("procsub-after", f"cat <(ls # don't\n)\nrm -rf {target}"),
+                ("array-after", f"a=( x # don't\ny )\nrm -rf {target}"),
+            ):
+                with self.subTest(label=label, command=command):
+                    decision = run(
+                        self._checkout_lease_payload(
+                            "owner", primary, tool_name="Bash", command=command
+                        )
+                    )
+                    self.assert_blocked(decision, "registered worktree")
+
+            for label, command in (
+                ("single-commit-comment", f"semantic-commit commit --repo {target} -m x # note"),
+                ("single-add-comment", "git-cli worktree add ../lane # don't"),
+            ):
+                with self.subTest(label=label, command=command):
+                    decision = run(
+                        self._checkout_lease_payload(
+                            "foreign", primary, tool_name="Bash", command=command
+                        )
+                    )
+                    self.assert_allowed(decision)
+
     def test_checkout_lease_removal_refusals_pin_exact_bodies(self) -> None:
         # Issue #459 (F7): every reachable managed-removal refusal must pin its
         # FULL message body, so neither the condition sentence nor the shared
