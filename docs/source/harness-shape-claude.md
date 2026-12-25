@@ -32,8 +32,8 @@ Scope rules:
   `min_version_effective_from`: **2026-09-19**; probe: `claude --version`
   (`manifests/runtime-roots.yaml`).
 - `agent-runtime` orchestration binary (renders / installs the Claude surface)
-  ships inside nils-cli; minimum supported **v1.47.1**; validated snapshot
-  **v1.47.1**
+  ships inside nils-cli; minimum supported **v1.47.15**; validated snapshot
+  **v1.47.15**
   (`docs/source/nils-cli-surface.md`, `docs/source/nils-cli-pin.yaml`).
   Released subcommands consumed today: `render`, `install`, `uninstall`,
   `doctor`, `audit-drift`, `gc-backups`, `restore-backups`,
@@ -275,6 +275,9 @@ a uniform shape:
   validates custom hook preservation, retired managed hook removal,
   setup-owned insertion, and idempotency. Agent-hook migration tests enforce
   one dispatcher per event/matcher group.
+- Claude version: the block names `Interrupt`, which Claude Code knows from
+  2.1.335. An older version opens a Settings Warning dialog at each interactive
+  start and waits for an answer. Upgrade Claude Code before applying the block.
 - Support today: **shipped** through `agent-hook setup`; other
   `settings.json` surfaces such as `statusLine` remain not shipped.
 

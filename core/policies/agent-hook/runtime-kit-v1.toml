@@ -776,6 +776,20 @@ override_class = "locked"
 capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" }
 
 [[rules]]
+id = "coord.claude.interrupt.activity"
+# Claude Code (2.1.335 or later) ignores Interrupt output and exit codes, so a
+# closed posture could not stop anything. Losing an observation is preferable.
+# inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_interrupt_activity_ingress_is_required","disposition":"added-coordination"}
+products = ["claude"]
+events = ["Interrupt"]
+priority = 10
+mode = "enforce"
+failure_posture = "warn"
+timeout_posture = "warn"
+override_class = "downgrade-only"
+capability = { id = "agent-session.activity.v1", reason_code = "agent-activity" }
+
+[[rules]]
 id = "coord.claude.stop-failure.activity"
 # inventory: {"state_owner":"agent-session.coordination","transformation":"activity","recovery":"exact-capability-only","docs":"core/policies/session-coordination.md","test_owner":"tests/agent-hook/test_policy_contract.py::test_claude_stop_failure_activity_ingress_is_required","disposition":"added-coordination"}
 products = ["claude"]
