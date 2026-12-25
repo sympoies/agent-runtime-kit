@@ -126,13 +126,18 @@ def regular_file_mtime(path: str) -> float | None:
     return metadata.st_mtime
 
 
-def session_state_is_active(
-    state_session_key: str | None, active_session_key: str
+def tombstone_binds_session(
+    tombstone: dict[str, Any], active_session_key: str
 ) -> bool:
-    """Whether a tombstone binds this session: its own, or one without a key."""
-    if active_session_key:
-        return state_session_key in {None, active_session_key}
-    return state_session_key is None
+    """Whether a tombstone binds this session.
+
+    An attempt without an outcome binds only the session, or the payloads
+    without an identity, that started it: a killed validation never records one.
+    A completed attempt without a key binds every session.
+    """
+    if tombstone["session_key"] == (active_session_key or None):
+        return True
+    return tombstone["session_key"] is None and tombstone["status"] == "completed"
 
 
 def completed_state_snapshot(
@@ -735,9 +740,7 @@ def main() -> int:
         tombstone
         for tombstone in tombstones
         if tombstone["product"] == active_product
-        and session_state_is_active(
-            tombstone["session_key"], active_session_key
-        )
+        and tombstone_binds_session(tombstone, active_session_key)
     ]
     if not contracts:
         if invalid_tombstones:
@@ -747,9 +750,7 @@ def main() -> int:
         return ALLOW
     tombstones_by_contract: dict[str, list[dict[str, Any]]] = {}
     for tombstone in tombstones:
-        if not session_state_is_active(
-            tombstone["session_key"], active_session_key
-        ):
+        if not tombstone_binds_session(tombstone, active_session_key):
             continue
         tombstones_by_contract.setdefault(
             tombstone["contract_key"], []
