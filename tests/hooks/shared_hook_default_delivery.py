@@ -1,6 +1,7 @@
 """Shared hook tests: default delivery."""
 from __future__ import annotations
 
+import contextlib
 import itertools
 
 from shared_hook_helpers import (
@@ -2084,13 +2085,11 @@ class DefaultDeliveryTests(HookTestCase):
                             self.assert_blocked(decision, marker)
 
 
-    def _assert_delivery_verdicts(
-        self, rows: tuple[tuple[str, str | None], ...]
-    ) -> None:
-        """Check each command from the primary checkout and a feature worktree.
+    @contextlib.contextmanager
+    def _delivery_classifier(self):
+        """Load the hook in this process, and give it with a primary checkout.
 
-        The classifier runs in this process, because a new process for each row
-        would take most of the time.
+        A new process for each row of a table would take most of the time.
         """
         import importlib.util
 
@@ -2108,6 +2107,14 @@ class DefaultDeliveryTests(HookTestCase):
             spec.loader.exec_module(module)
             primary = Path(tmp) / "repo"
             self._init_checkout_lease_repo(primary)
+            yield module, primary
+
+
+    def _assert_delivery_verdicts(
+        self, rows: tuple[tuple[str, str | None], ...]
+    ) -> None:
+        """Check each command from the primary checkout and a feature worktree."""
+        with self._delivery_classifier() as (module, primary):
             feature = self._add_checkout_lease_worktree(primary, "feat/topic")
             for (command, marker), cwd in itertools.product(rows, (primary, feature)):
                 with self.subTest(command=command, cwd=cwd.name):
@@ -2190,12 +2197,66 @@ class DefaultDeliveryTests(HookTestCase):
             ('args=( "$@" )', unverified),
             ("x=(a b)git push origin main", unverified),
             ("ls in(a)(b) $X", unverified),
-            ("(\n  # note\n  git push origin HEAD:feat/x\n)", unverified),
             # A comment in parentheses does not hide the redirections after it.
-            ("(ls # note\ngit push origin > $LOG HEAD:main)", blocked),
-            ("(ls # note\ngit push origin main > $LOG)", blocked),
+            ("(ls # note\ngit push origin > $LOG HEAD:main)", refused),
+            ("(ls # note\ngit push origin main > $LOG)", refused),
             ("(ls # note\ngit push origin $BRANCH > $LOG)", unverified),
-            ("(ls # note\nexec 9>&-\ngit push origin HEAD:main)", blocked),
+            ("(ls # note\nexec 9>&-\ngit push origin HEAD:main)", refused),
+            ("(\n  # note\n  git push origin HEAD:main\n)", blocked),
+            # Refused before because of the comment, and still refused.
+            ("(ls # note\ngit push origin feat/x > $LOG)", unverified),
+            ("(ls # note\nexec 9>&-\ngit push origin HEAD:feat/x)", unverified),
+            ("(\n  # git push origin main\n  git push origin HEAD:feat/x\n)", refused),
+            ("(\n  # note\n  ls\n)\ngit push origin HEAD:feat/x", unverified),
+            ("(\n  # note\n  ls\n  git push origin HEAD:feat/x\n)", unverified),
+            # The words of a comment are neither arguments nor operators.
+            ("(git push origin main 2>&1 # --dry-run\n)", blocked),
+            ("(\n  git push origin main >log 2>&1  # no --dry-run here\n)", blocked),
+            ("(git push origin main # -n\n)", blocked),
+            ("(git push origin main # HEAD:feat/x\n)", blocked),
+            ("(git push origin # note\n)", unverified),
+            ("(cat f # <<E\ngit push origin main\n)", blocked),
+            ("(python3 x.py # <<E\ngit push origin main\n)", blocked),
+            ("echo $( (cat f # <<E\ngit push origin main\n) )", blocked),
+            ("echo `(cat f # <<E\ngit push origin main\n)`", blocked),
+            ('bash -c "(git push origin main # -n\n)"', blocked),
+            ("git push origin main \\\n# --dry-run", blocked),
+            ("(git push origin main \\\n# --dry-run\n)", blocked),
+            ("ls \\\n# \\\ngit push origin main", blocked),
+            ("(cat f |# <<E\ngit push origin main\n)", refused),
+            # In zsh, this `#` is part of the arithmetic, and the push runs.
+            ("(echo $[ 1 + #a ]; git push origin main\n)", refused),
+            ("(echo $[ 1 +\n #a ]; git push origin main\n)", refused),
+            ("(git -c x=$[ 1 + #a ] push origin main\n)", refused),
+            # A comment line and a glued word do not hide a `case`.
+            (
+                "echo $(if case a\n# c\nin a) git push origin main;; esac; "
+                "then :; fi)",
+                refused,
+            ),
+            ("cat <(f()case a in a) git push origin main;; esac; f)", refused),
+            ("echo $((case a; in a) git push origin main;; esac\n))", refused),
+            # The text after a push can hide the end of the group around it.
+            (
+                'echo "$(\n(git push origin main ||# < in\nls \\\n# << E\n\n))"',
+                refused,
+            ),
+            # zsh runs text that is not valid arithmetic as commands.
+            ("echo $((ls [; git push origin main\n))", refused),
+            ('echo "$((ls [; git push origin main\n))"', refused),
+            ("echo $((ls [; git push origin main\n # it's\n))", refused),
+            # bash ends a here-document in parentheses at `E)`.
+            ("echo $(cat <<'E'\nx\nE)\ngit push origin main", refused),
+            ("cat <(cat <<'E'\nx\nE)\ngit push origin main\n)", refused),
+            # The end of one here-document does not hide the text after it.
+            (
+                "echo $(cat <<E\nx\nE\n)\n"
+                "echo $(case a in a) git push origin main;; esac)",
+                refused,
+            ),
+            # bash drops the first line of this text and runs the last one.
+            ("x=(a && cat <<E\nx\nE # x\ngit push origin main\n)", refused),
+            ("x=(a># x\ngit push origin main\n)", refused),
             # A word can follow `>&-`, also where the bounds are uncertain.
             ("cat <(if case a in a) git 2>&-push origin main;; esac)", refused),
             # A finding survives each wrapper.
@@ -2238,9 +2299,7 @@ class DefaultDeliveryTests(HookTestCase):
                 'out=$(git push origin HEAD:feat/x 2>&1); echo "$out"',
                 "if git push origin HEAD:feat/x; then echo ok; fi",
                 "(\n  ls # note\n  git push origin HEAD:feat/x\n)",
-                "(ls # note\ngit push origin feat/x > $LOG)",
                 "(ls # note\ngit push origin HEAD:feat/x 2>&1)",
-                "(ls # note\nexec 9>&-\ngit push origin HEAD:feat/x)",
                 'bash -c "git push origin HEAD:feat/x; echo \\$?"',
                 'bash -c "git push origin HEAD:feat/x; cd \\$DIR"',
                 "git push origin v1.2.3",
@@ -2276,8 +2335,14 @@ class DefaultDeliveryTests(HookTestCase):
                 "echo $(cat <<'EOF'\n# it's a (case in point\nEOF\n)\n"
                 "git push origin HEAD:feat/x",
                 "a=(\n  x # note\n)\ngit push origin HEAD:feat/x",
+                'a=(\n  x # note\n  "$y"\n)\ngit push origin HEAD:feat/x',
+                "a=(\n  x\n  # note\n)\ngit push origin HEAD:feat/x",
                 "deploy() {\n  git push origin HEAD:feat/x\n}",
                 "x=$(\n  # note\n  ls\n)\ngit push origin HEAD:feat/x",
+                "(\n  # note\n  git push origin HEAD:feat/x\n)",
+                "(\n  git push origin HEAD:feat/x  # see [docs] <<E\n)",
+                "echo $((1 + 2)); git push origin HEAD:feat/x",
+                "(git push origin HEAD:feat/x); echo $((1 + 2))",
                 "ls *(.om[1])",
                 "x=(-S '')",
                 "x=($^y/(a|b)(N:t))",
@@ -2286,43 +2351,48 @@ class DefaultDeliveryTests(HookTestCase):
         ))
 
 
-    def test_default_delivery_comment_in_a_subshell_keeps_the_verdict(self) -> None:
-        """A harmless comment in parentheses never makes a command pass."""
-        with tempfile.TemporaryDirectory() as tmp:
-            primary = Path(tmp) / "repo"
-            self._init_checkout_lease_repo(primary)
-            verdicts = set()
-            for command in (
-                "git push origin HEAD:feat/x",
-                "git push origin feat/x > $LOG 2>&1",
-                "exec 9>&-\ngit push origin HEAD:feat/x",
-                "cat <&$fd; git push origin HEAD:feat/x",
-                "git push origin",
-                "git push origin 2>&1",
-                "git push origin 2>&1 HEAD:main",
-                "git push origin > $LOG HEAD:main",
-                "exec 9>&-\ngit push origin HEAD:main",
-                "git push origin $BRANCH > $LOG",
-                "git push origin $SRC:refs/heads/feat/x",
-                "git push origin HEAD:feat/x >! push.log",
-                "git push origin HEAD:feat/x -o (a|b) main",
-                "$tool > $LOG; git push origin HEAD:feat/x",
-                "cd sub > $LOG; git push origin HEAD:feat/x",
+    def test_default_delivery_comment_in_a_subshell_never_helps_a_push(self) -> None:
+        """No text of a comment in parentheses makes a refused command pass."""
+        with self._delivery_classifier() as (module, primary):
+            for command, comment in itertools.product(
+                (
+                    "git push origin main",
+                    "git push origin main 2>&1",
+                    "git push origin",
+                    "git push origin 2>&1 HEAD:main",
+                    "git push origin > $LOG HEAD:main",
+                    "exec 9>&-\ngit push origin HEAD:main",
+                    "git push origin $BRANCH > $LOG",
+                    "git push origin $SRC:refs/heads/feat/x",
+                    "git push origin HEAD:feat/x >! push.log",
+                    "git push origin HEAD:feat/x -o (a|b) main",
+                    "cd sub > $LOG; git push origin HEAD:feat/x",
+                ),
+                (
+                    "# note",
+                    "# no --dry-run here",
+                    "# -n",
+                    "# HEAD:feat/x",
+                    "# <<E",
+                    "# > log",
+                    "# ; true",
+                    "# a ] b",
+                    "# case a in",
+                    "# it's",
+                    "# \\",
+                ),
             ):
-                with self.subTest(command=command):
-                    markers = []
-                    for first in ("ls # note", "ls"):
-                        code, decision, stderr = run_hook(
-                            "block-unsafe-default-delivery.py",
-                            command_payload(f"({first}\n{command}\n)"),
-                            cwd=primary,
-                        )
-                        self.assertEqual(code, 0, stderr)
-                        reason = str((decision or {}).get("reason", "allowed"))
-                        markers.append(reason.split("]")[0])
-                    self.assertEqual(*markers)
-                    verdicts.add(markers[0])
-            self.assertEqual(len(verdicts), 3)
+                for text in (
+                    f"({command} {comment}\n)",
+                    f"(cat f {comment}\n{command}\n)",
+                    f"(python3 x.py {comment}\n{command}\n)",
+                    f"(\n{comment}\n{command}\n)",
+                    f"({command} \\\n{comment}\n)",
+                ):
+                    with self.subTest(text=text):
+                        hook_common.reset_handler_state()
+                        reason = module.command_block_reason(text, primary)
+                        self.assertIn("[default-delivery:", reason)
 
 
     def test_default_delivery_names_the_unreadable_word(self) -> None:

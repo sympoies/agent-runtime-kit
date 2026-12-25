@@ -15,9 +15,10 @@
 - A `case` inside parentheses, or a comment there with a quote, parenthesis or
   `$`, now makes a push in the same command unverified. The push then needs its
   own tool call.
-- After a harmless comment inside parentheses, a command gets the verdict that
-  it had without the comment, plus the new rules. A few such commands were
-  refused before.
+- A comment inside parentheses never makes a refused command pass. The hook
+  reads such a command without the comment and also as typed, and keeps the
+  stricter verdict. The one exception is a subshell that holds only a comment
+  line and a literal push.
 
 ### Evidence
 

@@ -2587,7 +2587,7 @@ def _mark_redirections(
             # the command at the next one, so that split is one more reading.
             splits = in_a_word and not in_word and word[-1] in ")<>"
             body = mark_group(raw, in_word or in_a_word and not splits)
-            before = "".join(out[command_start:])
+            after_blank = len(out) > command_start and out[-1].endswith((" ", "\t"))
             if len(group.group()) == 2:
                 moved += f" ; ( {body} ) "
                 mark_word()
@@ -2607,7 +2607,9 @@ def _mark_redirections(
             elif in_a_word:
                 mark_word()
                 out.append(f"({body})")
-            elif before.strip() and before[-1] in " \t":
+            elif after_blank and any(
+                piece.strip() for piece in itertools.islice(out, command_start, None)
+            ):
                 moved += f" ; ( {body} ) "
                 rest = re.compile(r"[^\s;&|()<>'\"\\$`]*").match(text, closing + 1)
                 spelling = note(index, rest.end() if rest else closing + 1)
@@ -2712,7 +2714,7 @@ def _mark_redirections(
 
 # Commands that can start after one of the groups in a command. The last start
 # is always read; a push with more groups than this is refused.
-_GROUP_START_LIMIT = 16
+_GROUP_START_LIMIT = 4
 
 
 def _redirection_readings(
@@ -2752,7 +2754,7 @@ def _redirection_readings(
         def start(*words_after: str) -> None:
             """Let another command start here, and keep reading the others."""
             nonlocal current
-            if len(current) > _GROUP_START_LIMIT:
+            if len(current) > _GROUP_START_LIMIT and not notes.unclosed:
                 notes.leave_unclosed("(", " ".join(words))
             commands.append(SimpleCommand(words_after))
             current = [*current[:_GROUP_START_LIMIT], commands[-1]]
@@ -4392,9 +4394,10 @@ class _OpenGroup:
         # `(`, `"`, `{` for `${`, or `<` for a here-document body.
         self.kind = kind
         self.start = start
-        # In `$(...)`, which is parsed on its own.
-        self.substituted = False
+        self.body = body
         self.command_start = body
+        # The current line, without the groups in it, up to ``line_start``.
+        self.line = ""
         self.line_start = body
         self.word_start = body
         self.after_case = ""
@@ -4403,35 +4406,56 @@ class _OpenGroup:
         self.delimiters: list[tuple[str, bool]] = []
 
 
-def _unreadable_boundary(source: str) -> tuple[str, str]:
-    """Return ``source`` with comments in parentheses escaped, and what hides a push.
+_LITERAL_PUSH_LINE_RE = re.compile(r"\n[ \t]*git push [\w./: -]+\n[ \t]*\)")
 
-    The second value is empty if every group around or before a push has a
+
+def _unreadable_boundary(source: str) -> tuple[str, str, str]:
+    """Return ``source`` without its comments, with them, and what hides a push.
+
+    The second value is empty unless a comment in parentheses, or one after a
+    continued line, was removed. Those comments used to be read as words, and a
+    command that was refused for that reason stays refused. The exception is a
+    subshell that holds only a comment line and one literal push. There the
+    comment follows a ``:``, so that its ``#`` is not read as a command.
+
+    The third value is empty if every group around or before a push has a
     certain end. Otherwise it is the text that makes an end uncertain: a
     ``case`` in parentheses, whose patterns hold unbalanced parentheses, a
-    comment in parentheses that could hide a quote or parenthesis, a continued
-    line inside an operator, or a group that never closes. The scan does not
-    try to find that end. It only asks whether ``git`` and then ``push`` occur
-    from there on, or in a command around it.
+    comment in parentheses that could hide a quote or parenthesis, a ``#`` that
+    may not start a comment, a continued line inside an operator, a push in
+    ``$((...))``, or a group that never closes. The scan does not try to find
+    that end. It only asks whether ``git`` and then ``push`` occur from there
+    on, or in a command around it.
     """
     if not _mentions_push(source):
-        return source, ""
+        return source, "", ""
     kept: list[str] = []
+    commented: list[str] = []
+    typed = 0
     copied = 0
+    continued = -1
     groups = [_OpenGroup("", 0, 0)]
     index = 0
     length = len(source)
 
-    def verdict(cause: str) -> tuple[str, str]:
-        pieces = [
-            source[group.command_start : inner.start]
-            for group, inner in zip(groups, groups[1:])
-        ]
-        affected = " ".join((*pieces, source[groups[-1].command_start :]))
-        hidden = _mentions_push(strip_heredoc_bodies(affected, inert_only=True))
-        return "".join((*kept, source[copied:])), cause if hidden else ""
+    def result(cause: str) -> tuple[str, str, str]:
+        with_comments = "".join((*commented, source[typed:])) if commented else ""
+        return "".join((*kept, source[copied:])), with_comments, cause
 
-    def unclosed(start: int) -> tuple[str, str]:
+    def verdict(cause: str) -> tuple[str, str, str]:
+        # The command around the outermost open group, and all of the group.
+        affected = source[groups[0].command_start :]
+        hidden = _mentions_push(strip_heredoc_bodies(affected, inert_only=True))
+        return result(cause if hidden else "")
+
+    def leave_out(start: int, end: int) -> None:
+        # The here-documents of a nested group have their bodies in the group.
+        group = groups[-1]
+        if group.kind != "<":
+            group.line += source[group.line_start : start] + "_"
+            group.line_start = end
+
+    def unclosed(start: int) -> tuple[str, str, str]:
         del groups[1:]
         return verdict(source[start:])
 
@@ -4451,6 +4475,13 @@ def _unreadable_boundary(source: str) -> tuple[str, str]:
                     outer = groups[-1]
                     outer.command_start = outer.line_start = outer.word_start = index
                 continue
+            if (
+                len(groups) > 2
+                and re.match(rf"\t*{re.escape(delimiter)}[\s;&|)]", line)
+                and _mentions_push(source[index:])
+            ):
+                # bash can end the here-document and the parentheses here.
+                return result(line)
         if char == "\\":
             following = re.compile(r"(?:\\\n)+").match(source, index)
             if following and group.kind != "<":
@@ -4469,17 +4500,24 @@ def _unreadable_boundary(source: str) -> tuple[str, str]:
                 ):
                     start = min(group.word_start, index - 1)
                     return verdict(source[start : following.end() + 1])
+                if index == group.word_start and (
+                    index == 0 or source[index - 1] in " \t\n;&"
+                ):
+                    # A comment can start on the next line.
+                    group.word_start = continued = following.end()
+                elif after == "#" and group.kind in ("", "("):
+                    return verdict(source[max(index - 1, 0) : following.end() + 1])
             index = following.end() if following else index + 2
             continue
         if char == "`":
             end = _backtick_end(source, index)
             if end < 0:
                 return unclosed(index)
+            leave_out(index, end + 1)
             index = end + 1
             continue
         if source.startswith(("$(", "${"), index):
             inner = _OpenGroup(source[index + 1], index, index + 2)
-            inner.substituted = group.substituted or inner.kind == "("
             inner.quoted = group.kind == '"' or group.kind == "{" and group.quoted
             groups.append(inner)
             index += 2
@@ -4492,9 +4530,9 @@ def _unreadable_boundary(source: str) -> tuple[str, str]:
         if char == '"':
             if group.kind == '"':
                 groups.pop()
+                leave_out(group.start, index + 1)
             else:
                 groups.append(_OpenGroup('"', index, index + 1))
-                groups[-1].substituted = group.substituted
             index += 1
             continue
         if group.kind == '"':
@@ -4512,6 +4550,7 @@ def _unreadable_boundary(source: str) -> tuple[str, str]:
         if group.kind == "{":
             if char == "}" and not group.depth:
                 groups.pop()
+                leave_out(group.start, index + 1)
             elif char in "{}":
                 group.depth += 1 if char == "{" else -1
             index += 1
@@ -4521,16 +4560,39 @@ def _unreadable_boundary(source: str) -> tuple[str, str]:
         if char == "#" and index == group.word_start:
             end = source.find("\n", index)
             end = length if end < 0 else end
+            comment = source[index:end]
             certain = index == 0 or source[index - 1] in " \t\n;&"
-            if (nested or not certain) and re.search(
-                r"[()'\"`$\\]", source[index:end]
+            if (nested or not certain) and re.search(r"[()'\"`$\\]", comment):
+                return verdict(comment)
+            if not certain and (source[index - 1] in "<>" or "<" in comment):
+                return verdict(comment)
+            before = source[group.body : index]
+            if before.count("[") > before.count("]") and (
+                "]" in comment or "[[" in before
             ):
-                return verdict(source[index:end])
-            if nested and not group.substituted:
-                # The text stays visible, so it cannot hide a push.
+                # The `#` can be a part of `$[...]` or `[[...]]`.
+                return verdict(comment)
+            if certain and (nested or index == continued):
+                # No later step may read a word or an operator in it.
+                commented.append(source[typed:index])
+                typed = index
+                if (
+                    re.fullmatch(r"[ \t]*\n[ \t]*", source[group.body : index])
+                    and source[max(group.start - 1, 0)] in " \t\n;&|("
+                    and _LITERAL_PUSH_LINE_RE.match(source, end)
+                    and not _mentions_push(comment)
+                ):
+                    commented.append(": ")
+                kept.append(re.sub(r"(?<!\\)[ \t]+$", "", source[copied:index]))
+                if re.compile(r"\s*\)").match(source, end):
+                    # Without a blank, the last word of `a=(x # note\n)` would
+                    # be read as `x;)`.
+                    kept.append(" ")
+                copied = end
+            elif nested:
                 kept.extend((source[copied:index], "\\"))
                 copied = index
-            index = end
+            index = group.word_start = end
             continue
         if char not in " \t\r\n;&|()<>":
             index += 1
@@ -4549,17 +4611,24 @@ def _unreadable_boundary(source: str) -> tuple[str, str]:
             continue
         if char == "(":
             groups.append(_OpenGroup("(", index, index + 1))
-            groups[-1].substituted = group.substituted
         elif char == ")" and nested:
             groups.pop()
-            outer = groups[-1]
-            # After `$(...)` or a group in a word, the word goes on.
-            if outer.word_start == group.start and source[group.start] == "(":
-                outer.word_start = index + 1
+            leave_out(group.start, index + 1)
+            if source[group.start] == "(":
+                # zsh can start a new word here, as in `f()case`.
+                groups[-1].word_start = index + 1
+            elif (
+                source.startswith("$((", group.start)
+                and source[index - 1] == ")"
+                and _mentions_push(source[group.start : index])
+            ):
+                # A shell runs the text as commands if it is not valid arithmetic.
+                return result("$((")
         elif char in ";&|\n":
             if char == "\n":
                 group.after_case = group.after_case and "line"
-                line = source[group.line_start : index]
+                line = group.line + source[group.line_start : index]
+                group.line = ""
                 delimiters = [
                     (delimiter, strip_tabs)
                     for delimiter, strip_tabs, executed, *_rest in (
@@ -4571,8 +4640,10 @@ def _unreadable_boundary(source: str) -> tuple[str, str]:
                 if delimiters:
                     body = _OpenGroup("<", index, index + 1)
                     body.delimiters = delimiters
-                    body.substituted = group.substituted
                     groups.append(body)
+            elif char == ";":
+                # zsh also accepts `case a; in`.
+                group.after_case = group.after_case and "line"
             else:
                 group.after_case = ""
             group.command_start = group.word_start = index + 1
@@ -4580,9 +4651,11 @@ def _unreadable_boundary(source: str) -> tuple[str, str]:
             group.word_start = index + 1
         index += 1
     opened = [group for group in groups[1:] if group.kind != "<"]
+    if opened and groups[-1].kind == "<" and _mentions_push(source[groups[-1].body :]):
+        return result("<<" + groups[-1].delimiters[0][0])
     if opened:
         return unclosed(opened[0].start)
-    return "".join((*kept, source[copied:])), ""
+    return result("")
 
 
 def extract_command_substitutions(
@@ -5932,7 +6005,11 @@ def scoped_simple_commands_with_nested_shells(
     scope_ids = itertools.count()
 
     def visit(
-        source: str, depth: int, scope: tuple[int, ...] = (), nesting: int = 0
+        source: str,
+        depth: int,
+        scope: tuple[int, ...] = (),
+        nesting: int = 0,
+        with_comments: bool = False,
     ) -> None:
         # No textual deduplication: identical text at another position is a
         # distinct execution under different inherited shell state. Recursion
@@ -5942,7 +6019,13 @@ def scoped_simple_commands_with_nested_shells(
             return
         boundary = ""
         if drop_redirections:
-            source, boundary = _unreadable_boundary(source)
+            if not with_comments:
+                source, typed_source, boundary = _unreadable_boundary(source)
+                if typed_source:
+                    # One more reading, whose shell state stays its own. Payloads
+                    # in it keep their comments too, so the readings do not
+                    # multiply with each level.
+                    visit(typed_source, depth, (*scope, next(scope_ids)), nesting, True)
         # Extraction reads here-document bodies itself (inert bodies stay
         # verbatim), so the inert strip runs on the rewritten text.
         try:
@@ -5999,7 +6082,8 @@ def scoped_simple_commands_with_nested_shells(
                 if nesting >= COMMAND_SUBSTITUTION_NESTING_LIMIT:
                     commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
                     continue
-                visit(body, depth, (*scope, next(scope_ids)), nesting + 1)
+                inner = (*scope, next(scope_ids))
+                visit(body, depth, inner, nesting + 1, with_comments)
 
         notes.spellings = [as_typed(text) for text in notes.spellings]
         parsed = _checked_simple_commands(rewritten)
@@ -6031,11 +6115,17 @@ def scoped_simple_commands_with_nested_shells(
                         )
                         if received:
                             # One more reading, whose shell state stays its own.
-                            visit(received, depth + 1, (*scope, next(scope_ids)), nesting)
-                        visit(payload, depth + 1, scope, nesting)
+                            inner = (*scope, next(scope_ids))
+                            visit(received, depth + 1, inner, nesting, with_comments)
+                        visit(payload, depth + 1, scope, nesting, with_comments)
         # A substitution whose word the tokenizer dropped still runs.
         expand(list(substitutions))
-        if notes.unclosed and not boundary and _mentions_push(notes.affected):
+        if (
+            notes.unclosed
+            and not boundary
+            and not with_comments
+            and _mentions_push(notes.affected)
+        ):
             boundary = as_typed(notes.unclosed)
         if boundary:
             commands.append(([UNREADABLE_PUSH_COMMAND, boundary], scope))

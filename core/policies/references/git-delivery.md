@@ -82,8 +82,8 @@ A push is also refused when shells can read its text in more than one way:
   expansion that is not a plain variable. `>$DIR/push.log` is allowed.
 - Text around the push that hides where it starts or ends: a `case` inside
   parentheses, a comment inside parentheses with a quote, parenthesis, backslash
-  or `$`, an unclosed quote or group, or a line continuation inside an operator.
-  Run the push in a separate tool call.
+  or `$`, an unclosed quote or group, a line continuation inside an operator, or
+  a push inside `$((...))`. Run the push in a separate tool call.
 
 `git push --dry-run` is refused only for the last of these.
 
