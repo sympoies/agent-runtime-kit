@@ -29,6 +29,7 @@ from hook_common import (
     opaque_invocation_has_unresolved_nested,
     read_payload,
     strip_heredoc_bodies,
+    strip_shell_comments,
 )
 
 BYPASS_ENV_NAMES = (
@@ -98,7 +99,11 @@ def find_python_manager(start: Path) -> PythonManager | None:
     return None
 
 
-def shell_tokens(command: str, by_line: bool = False) -> list[str]:
+def shell_tokens(
+    command: str, by_line: bool = False, strip_comments: bool = False
+) -> list[str]:
+    if strip_comments:
+        command = strip_shell_comments(command)
     # Inert here-doc bodies (quoted delimiter, not shell-executed) are data,
     # not commands; without this strip a body line such as `env python3 ...`
     # inside a commit-message heredoc reads as a direct invocation.
@@ -197,6 +202,7 @@ def direct_python_invocation(
     depth: int = 0,
     max_depth: int = 5,
     by_line: bool = False,
+    strip_comments: bool = False,
 ) -> PythonInvocation | None:
     if depth > max_depth:
         return None
@@ -208,6 +214,7 @@ def direct_python_invocation(
             depth=depth,
             max_depth=max_depth,
             by_line=True,
+            strip_comments=strip_comments,
         )
         if found:
             return found
@@ -240,10 +247,11 @@ def direct_python_invocation(
                 depth=depth + 1,
                 max_depth=max_depth,
                 by_line=by_line,
+                strip_comments=strip_comments,
             )
         return None
 
-    for token in shell_tokens(command, by_line):
+    for token in shell_tokens(command, by_line, strip_comments):
         if is_separator(token):
             found = inspect(simple_command, current_cwd)
             if found:
@@ -281,17 +289,21 @@ def main() -> int:
     if not command:
         return ALLOW
 
-    invocation = direct_python_invocation(
-        command,
-        effective_workdir(payload),
-        inherited_bypass_environment=process_bypass_environment(),
-    )
-    if not invocation:
-        return ALLOW
-
-    manager = find_python_manager(invocation.cwd)
-    if manager is not None:
-        emit_block(block_reason(invocation.executable, manager))
+    workdir = effective_workdir(payload)
+    bypass_env = process_bypass_environment()
+    for strip_comments in (False, True) if "#" in command else (False,):
+        invocation = direct_python_invocation(
+            command,
+            workdir,
+            inherited_bypass_environment=bypass_env,
+            strip_comments=strip_comments,
+        )
+        if not invocation:
+            continue
+        manager = find_python_manager(invocation.cwd)
+        if manager is not None:
+            emit_block(block_reason(invocation.executable, manager))
+            return ALLOW
     return ALLOW
 
 

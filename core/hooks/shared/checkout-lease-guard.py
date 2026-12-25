@@ -905,16 +905,22 @@ def coresident_command_is_repo_mutation(tokens: list[str], base: Path) -> bool:
     return simple_command_mutates(tokens, base)
 
 
-# The here-document reading that ``judge`` uses. Some rules allow one command per
-# call, so the readings are not joined: a command would count in both.
+# The here-document and comment readings that ``judge`` uses. Some rules allow
+# one command per call, so the readings are not joined: a command would count
+# in both.
 _by_line_reading = False
+_strip_comments_reading = False
 
 
 @functools.lru_cache(maxsize=32)
 def parsed_shell_commands(command: str) -> tuple[list[str], ...]:
     """Parse one shell command once for all admission decisions."""
     return tuple(
-        simple_commands_with_nested_shells(command, by_line=_by_line_reading)
+        simple_commands_with_nested_shells(
+            command,
+            by_line=_by_line_reading,
+            strip_comments=_strip_comments_reading,
+        )
     )
 
 
@@ -1008,7 +1014,11 @@ def shell_command_has_parenthesized_redirect_word(command: str) -> bool:
             return True
         if depth >= 5:
             continue
-        for tokens in simple_commands(source, by_line=_by_line_reading):
+        for tokens in simple_commands(
+            source,
+            by_line=_by_line_reading,
+            strip_comments=_strip_comments_reading,
+        ):
             payload = nested_shell_payload(invocation_tokens(tokens))
             if payload:
                 pending.append((payload, depth + 1))
@@ -3516,17 +3526,18 @@ def raw_worktree_deletion_reason(command: str, base: Path) -> str:
     return ""
 
 
-def select_reading(by_line: bool) -> None:
+def select_reading(by_line: bool, strip_comments: bool = False) -> None:
     """Select the reading for the cached parsers (see ``by_line_reading_differs``)."""
-    global _by_line_reading
+    global _by_line_reading, _strip_comments_reading
     _by_line_reading = by_line
+    _strip_comments_reading = strip_comments
     parsed_shell_commands.cache_clear()
     shell_command_has_parenthesized_redirect_word.cache_clear()
     shell_command_exceeds_redirect_budget.cache_clear()
 
 
 def main() -> int:
-    """Judge the command in both readings, if they differ. Either can refuse it."""
+    """Judge the command in each distinct reading. Either can refuse it."""
     if len(sys.argv) > 1 and sys.argv[1] == DIRTY_ADOPTION_LAUNCHER_ACTION:
         return run_dirty_adoption_launcher(sys.argv[2:])
     payload = read_payload()
@@ -3534,16 +3545,31 @@ def main() -> int:
         sys.stdout.write(json.dumps(diagnose_worktree_removal(payload), sort_keys=True) + "\n")
         return ALLOW
     refusal = io.StringIO()
-    if tool_name(payload) in COMMAND_TOOLS and "<<" in command_from(payload):
+    if tool_name(payload) in COMMAND_TOOLS:
         command = command_from(payload)
-        commands = parsed_shell_commands(command)
-        select_reading(True)
-        try:
-            if parsed_shell_commands(command) != commands:
-                with contextlib.redirect_stdout(refusal):
-                    judge(payload)
-        finally:
-            select_reading(False)
+        has_heredoc = "<<" in command
+        has_hash = "#" in command
+        if has_heredoc or has_hash:
+            extra_readings: list[tuple[bool, bool]] = []
+            if has_heredoc:
+                extra_readings.append((True, False))
+            if has_hash:
+                extra_readings.append((False, True))
+            if has_heredoc and has_hash:
+                extra_readings.append((True, True))
+            seen_parses = [parsed_shell_commands(command)]
+            try:
+                for by_line_opt, strip_comments_opt in extra_readings:
+                    select_reading(by_line_opt, strip_comments_opt)
+                    parsed = parsed_shell_commands(command)
+                    if parsed not in seen_parses:
+                        seen_parses.append(parsed)
+                        with contextlib.redirect_stdout(refusal):
+                            judge(payload)
+                        if refusal.getvalue():
+                            break
+            finally:
+                select_reading(False, False)
     if refusal.getvalue():
         sys.stdout.write(refusal.getvalue())
         return ALLOW

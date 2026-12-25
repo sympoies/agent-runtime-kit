@@ -2365,7 +2365,7 @@ class CommandGuardsTests(HookTestCase):
                 (
                     "portable-paths-scan.py",
                     "echo /Users/alice/work > docs/note.md",
-                    "absolute home path",
+                    "machine-local home paths",
                 ),
                 (
                     "block-direct-git-worktree.py",
