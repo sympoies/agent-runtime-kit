@@ -1265,9 +1265,11 @@ def _git_common_dir(checkout: str) -> str:
 def is_worktree_of(repo_root: str, directory: str) -> bool:
     """Whether a physical directory is a work-tree root of this repository.
 
-    The repository must list it: a `.git` file in the directory can claim any
-    common directory. The directory must also agree, because the list keeps the
-    path of a deleted worktree that something else may occupy by now.
+    The repository must list it: a `.git` file at a path that is not listed can
+    claim any common directory. The directory must also agree, because the list
+    keeps the path of a worktree that was deleted without `git worktree remove`,
+    and a separate clone may occupy it by now. A forged `.git` file at such a
+    path is not detected: it can be identical to the real one.
     """
     try:
         listed = [

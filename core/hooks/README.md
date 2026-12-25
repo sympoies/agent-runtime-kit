@@ -231,6 +231,14 @@ it gets no approval and no credit. Validate it with
 `validation-recovery.py run --repo <checkout>`; the block text gives the exact
 command.
 
+Known limit: a `.git` file that claims this repository is refused only at a path
+that `git worktree list` does not name. The list keeps the path of a worktree
+that was deleted without `git worktree remove`. If that path is recreated with a
+forged `.git` file, the commands declared there are approved without a prompt.
+No check can tell the two apart, because the forged file can be identical to the
+real one. `git worktree prune` removes such an entry only while the path is
+still missing.
+
 Code-edit hooks are also fail-closed before the edit starts when shared dirty
 state cannot be registered, preventing an unwritable marker directory from
 hiding a later real edit. Multi-contract and multi-checkout edits acquire every
