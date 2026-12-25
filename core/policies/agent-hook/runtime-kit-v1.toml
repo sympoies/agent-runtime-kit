@@ -119,6 +119,19 @@ override_class = "locked"
 capability = { id = "runtime-kit.handler.v1", handler_id = "block-sensitive-file-reads" }
 
 [[rules]]
+id = "runtime.codex.pre-tool-use.bash.block-privileged-containers"
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability"}
+products = ["codex"]
+events = ["PreToolUse"]
+matcher = "Bash"
+priority = 177
+mode = "enforce"
+failure_posture = "closed"
+timeout_posture = "closed"
+override_class = "locked"
+capability = { id = "runtime-kit.handler.v1", handler_id = "block-privileged-containers" }
+
+[[rules]]
 id = "runtime.codex.pre-tool-use.bash.block-project-memory-write"
 # inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-project-memory-write"}
 products = ["codex"]
@@ -564,6 +577,19 @@ failure_posture = "closed"
 timeout_posture = "closed"
 override_class = "locked"
 capability = { id = "runtime-kit.handler.v1", handler_id = "block-sensitive-file-reads" }
+
+[[rules]]
+id = "runtime.claude.pre-tool-use.bash.block-privileged-containers"
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability"}
+products = ["claude"]
+events = ["PreToolUse"]
+matcher = "Bash"
+priority = 177
+mode = "enforce"
+failure_posture = "closed"
+timeout_posture = "closed"
+override_class = "locked"
+capability = { id = "runtime-kit.handler.v1", handler_id = "block-privileged-containers" }
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.block-project-memory-write"

@@ -1020,3 +1020,86 @@ class BlockHooksTests(HookTestCase):
                 self.assertEqual(code, 0, stderr)
                 self.assert_blocked(decision, fragment)
 
+    def test_privileged_container_guard_refuses_run_and_create(self) -> None:
+        for command in (
+            # The two forms that changed a shared host.
+            "docker run -d --name ci --privileged --cgroupns=private "
+            "--tmpfs /run --tmpfs /tmp ci-systemd",
+            "docker create --privileged ci-systemd",
+            "docker container run -itv /a:/b --privileged=true ci-systemd",
+            "docker --context lab run --rm --privileged ci-systemd",
+            "sudo docker run --privileged ci-systemd",
+            "timeout 60 docker run --privileged ci-systemd",
+            "docker build -t x . && docker run --privileged x",
+            "bash -c 'docker run --privileged ci-systemd'",
+            "ssh -o BatchMode=yes host.test 'cd /srv && docker run --privileged x'",
+            "ssh host.test docker run --privileged x",
+            "remote-cli exec host.test -- docker run --privileged x",
+            "ssh -p 22 host.test -l me docker run --privileged x",
+            # An expansion can be ssh options or the host.
+            "ssh $SSH_OPTS host.test 'docker run --privileged x'",
+            "ssh \"${SSH_OPTS[@]}\" host.test 'docker run --privileged x'",
+            "ssh $(cat opts) -p 22 host.test docker run --privileged x",
+            "ssh $HOST docker run --privileged x",
+            "ssh $SSH_OPTS $HOST 'cd /srv && docker run --privileged x'",
+            "timeout 60 ssh $SSH_OPTS host.test 'docker run --privileged x'",
+            # A shell string or ssh behind a launcher.
+            "timeout 60 ssh host.test 'docker run --privileged x'",
+            "timeout 60 bash -c 'docker run --privileged x'",
+            "sudo timeout 60 bash -c 'docker run --privileged x'",
+            "systemd-run --user --scope bash -c 'docker run --privileged x'",
+            "remote-cli exec host.test -- bash -lc 'docker run --privileged x'",
+            "setsid stdbuf -oL docker run --privileged x",
+            "flock /tmp/l -c 'docker run --privileged x'",
+            "sg docker -c 'docker run --privileged x'",
+            "sg docker 'docker run --privileged x'",
+            "sudo su -c 'docker run --privileged x' me",
+            "su --command 'docker run --privileged x' me",
+            "flock /tmp/l --command='docker run --privileged x'",
+            # An expansion or a redirection is not the image.
+            "docker run $EXTRA --privileged x",
+            'docker run "${ARGS[@]}" --privileged x',
+            "docker run $(cat flags) --privileged x",
+            "docker run -d >log --privileged x",
+            "docker run -d >log 2>&1 --privileged x",
+            "docker run -d &>log --privileged x",
+            ">log docker run --privileged x",
+            "docker run -e 'A=>' --privileged x",
+        ):
+            with self.subTest(command=command):
+                code, decision, stderr = run_hook(
+                    "block-privileged-containers.py", command_payload(command)
+                )
+                self.assertEqual(code, 0, stderr)
+                for alternative in (
+                    "fake `systemctl` result",
+                    "systemd-analyze verify",
+                    "systemd-run --user",
+                    "unprivileged LXD container",
+                ):
+                    self.assert_blocked(decision, alternative)
+
+    def test_privileged_container_guard_allows_other_docker_calls(self) -> None:
+        for command in (
+            "docker run --rm -it -v /a:/b ubuntu:26.04 bash",
+            "docker run --privileged=false ubuntu:26.04",
+            "docker ps -a",
+            "docker inspect --format '{{.HostConfig.Privileged}}' ci",
+            # After the image the option belongs to the container's program.
+            "docker run --rm ubuntu:26.04 tool --privileged",
+            "docker run --name --privileged ubuntu:26.04",
+            'docker run --rm "$IMAGE" tool --privileged',
+            "docker run --rm $REGISTRY/tool --privileged",
+            "ssh host.test docker ps",
+            "ssh -p 22 host.test grep -rn 'docker run --privileged' /srv",
+            "timeout 60 grep -rn 'docker run --privileged' /srv",
+            "git grep -n -e 'docker run --privileged'",
+            "cat > notes.md <<'EOF'\ndocker run --privileged ci-systemd\nEOF",
+        ):
+            with self.subTest(command=command):
+                code, decision, stderr = run_hook(
+                    "block-privileged-containers.py", command_payload(command)
+                )
+                self.assertEqual(code, 0, stderr)
+                self.assert_allowed(decision)
+

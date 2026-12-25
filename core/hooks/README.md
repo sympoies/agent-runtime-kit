@@ -917,6 +917,29 @@ The hook records only UTC daily counts of detected raw SSH and `remote-cli exec`
 `shell` invocations under `${AGENT_RUNTIME_REMOTE_SSH_COUNTS_DIR}`, defaulting to `${XDG_STATE_HOME}/remote-ssh-advisory/`.
 Counts describe detected tool invocations, not successful remote operations.
 
+### Privileged containers
+
+The Bash pre-tool hook refuses `docker run` and `docker create` with
+`--privileged`, for Codex and Claude. Such a container shares the host kernel
+and devices, so an init system inside it changes host sysctls and logins. The
+message lists alternatives: a fake `systemctl` result, `systemd-analyze verify`,
+`systemd-run --user`, or an unprivileged LXD container.
+
+The check covers direct commands, shell strings, `ssh`, and commands behind
+`sudo`, `flock`, `remote-cli`, `setsid`, `sg`, `stdbuf`, `su`, `systemd-run` and
+`timeout`, also in combination. A command with more than 32 nested shell strings
+that mention the flag is refused unread.
+
+A word that is only an expansion can hold options, so two harmless forms are
+refused too: `docker run $IMAGE --privileged`, and a search for the text over
+`ssh $HOST`. Write the host name out for such a search.
+
+It does not read scripts, Compose files or a here-document sent to a remote
+shell. It does not see a command name or the flag held in a variable, or a
+command behind a launcher that is not listed. It does not check `docker start` or
+`docker restart` of an existing container. There is no allowlist or override. A
+script that needs a privileged container is reviewed in its own repository.
+
 ### Foreground Bash limit
 
 The Bash pre-tool hook denies a foreground call whose timeout exceeds the
