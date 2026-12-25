@@ -2266,6 +2266,14 @@ class CheckoutLeaseTests(HookTestCase):
                 ("subshell", f"( ls # don't\nrm -rf {target} )"),
                 ("nested-subshell", f"( ( ls # don't\nrm -rf {target} ) )"),
                 ("after-and", f"true && ( ls # don't\nrm -rf {target} )"),
+                ("if-subshell", f"if ( ls # don't\nrm -rf {target} ); then :; fi"),
+                ("while-subshell", f"while ( ls # don't\nrm -rf {target} ); do break; done"),
+                ("until-subshell", f"until ( ls # don't\nrm -rf {target} ); do break; done"),
+                ("func-subshell", f"f() ( ls # don't\nrm -rf {target} )\nf"),
+                ("case-subshell", f"case a in a) ( ls # don't\nrm -rf {target} ) ;; esac"),
+                ("procsub-inside", f"cat <(ls # don't\nrm -rf {target})"),
+                ("procsub-after", f"cat <(ls # don't\n)\nrm -rf {target}"),
+                ("array-after", f"a=( x # don't\ny )\nrm -rf {target}"),
             ):
                 with self.subTest(label=label, command=command):
                     decision = run(

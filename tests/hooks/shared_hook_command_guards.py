@@ -2485,6 +2485,14 @@ class CommandGuardsTests(HookTestCase):
                     ("subshell", f"( ls # don't\n{line} )"),
                     ("nested-subshell", f"( ( ls # don't\n{line} ) )"),
                     ("after-and", f"true && ( ls # don't\n{line} )"),
+                    ("if-subshell", f"if ( ls # don't\n{line} ); then :; fi"),
+                    ("while-subshell", f"while ( ls # don't\n{line} ); do break; done"),
+                    ("until-subshell", f"until ( ls # don't\n{line} ); do break; done"),
+                    ("func-subshell", f"f() ( ls # don't\n{line} )\nf"),
+                    ("case-subshell", f"case a in a) ( ls # don't\n{line} ) ;; esac"),
+                    ("procsub-inside", f"cat <(ls # don't\n{line})"),
+                    ("procsub-after", f"cat <(ls # don't\n)\n{line}"),
+                    ("array-after", f"a=( x # don't\ny )\n{line}"),
                 ):
                     with self.subTest(hook=hook, label=label, command=command):
                         code, decision, stderr = run_hook(
@@ -2499,6 +2507,14 @@ class CommandGuardsTests(HookTestCase):
             ("subshell", "( ls # don't\ntouch /repo/x )"),
             ("nested-subshell", "( ( ls # don't\ntouch /repo/x ) )"),
             ("after-and", "true && ( ls # don't\ntouch /repo/x )"),
+            ("if-subshell", "if ( ls # don't\ntouch /repo/x ); then :; fi"),
+            ("while-subshell", "while ( ls # don't\ntouch /repo/x ); do break; done"),
+            ("until-subshell", "until ( ls # don't\ntouch /repo/x ); do break; done"),
+            ("func-subshell", "f() ( ls # don't\ntouch /repo/x )\nf"),
+            ("case-subshell", "case a in a) ( ls # don't\ntouch /repo/x ) ;; esac"),
+            ("procsub-inside", "cat <(ls # don't\ntouch /repo/x)"),
+            ("procsub-after", "cat <(ls # don't\n)\ntouch /repo/x"),
+            ("array-after", "a=( x # don't\ny )\ntouch /repo/x"),
             ("command-sub", "echo $(ls # don't\ntouch /repo/x)"),
         ):
             with self.subTest(path_creation=label, command=command):
@@ -2510,7 +2526,7 @@ class CommandGuardsTests(HookTestCase):
             ("arithmetic-cmd", "(( a = 1 # don't ))"),
             ("arithmetic-exp", "echo $(( 1 + 2 # don't ))"),
             ("double-bracket", "[[ $x == # ]]"),
-            ("array", "arr=(a # b)"),
+            ("array-mid-word", "arr=(a#b)"),
             ("extglob", "echo @(a|#b)"),
             ("extglob-spaced", "echo @(a | # b)"),
         ):
