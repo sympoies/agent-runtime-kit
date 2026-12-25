@@ -7208,12 +7208,71 @@ def _touch_targets_from_invocation(invocation: list[str], cwd: str = "") -> list
     return targets
 
 
+def _substitution_sites(
+    command: str,
+    *,
+    seen: set[tuple],
+    reading: tuple,
+    by_line: bool,
+    cwd: str,
+    known_dirs: set[str] | None = None,
+) -> list[tuple[str, str, set[str]]]:
+    """Return each command substitution body that the shell runs in ``command``.
+
+    The write readers read each body as one more command, so a write is seen
+    in a quoted or backtick substitution too. Each body comes with the
+    directory, and the directories made by ``mkdir``, at the command that
+    holds it.
+
+    ``reading`` names the caller's reading. A body that ``seen`` already has
+    for that reading is left out, so the joined readings do not multiply with
+    each level of nesting.
+    """
+    if "$(" not in command and "`" not in command:
+        return []
+    try:
+        rewritten, bodies = extract_command_substitutions(command)
+    except (_SubstitutionTooDeep, RecursionError):
+        return []
+    sites: list[tuple[str, str, set[str]]] = []
+    known = set(known_dirs or ())
+    current: list[str] = []
+    text = strip_heredoc_bodies(rewritten, by_line=by_line)
+    for token in [*shell_tokens(normalize_command_separators(text)), ";"]:
+        if not is_shell_separator(token):
+            current.append(token)
+            continue
+        if not current:
+            continue
+        for word in current:
+            for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(word):
+                body = bodies.pop(match.group(0), None)
+                if body is not None:
+                    sites.append((body, cwd, set(known)))
+        if token in {";", "&&"}:
+            invocation = invocation_tokens(current)
+            known.update(_mkdir_created_dirs_from_invocation(invocation, cwd))
+            cwd = _cd_target_from_invocation(invocation, cwd) or cwd
+        current = []
+    # A body in a here-document, or in text that does not split into words.
+    sites.extend((body, cwd, known) for body in bodies.values())
+    unread = []
+    for site in sites:
+        key = (*reading, by_line, site[0], site[1], frozenset(site[2]))
+        if key not in seen:
+            seen.add(key)
+            unread.append(site)
+    return unread
+
+
 def bash_path_creation_targets(
     command: str,
     *,
     directories_only: bool = False,
     by_line: bool = False,
     strip_comments: bool = False,
+    cwd: str = "",
+    seen: set[tuple] | None = None,
 ) -> list[str]:
     """Return paths a command brings into existence without writing content.
 
@@ -7223,6 +7282,7 @@ def bash_path_creation_targets(
     point for a guard that owns *where a directory may exist* rather than what
     lands inside it.
     """
+    seen = set() if seen is None else seen
     if strip_comments:
         command = strip_shell_comments(command)
     targets: list[str] = []
@@ -7235,6 +7295,8 @@ def bash_path_creation_targets(
                     directories_only=directories_only,
                     by_line=by_line,
                     strip_comments=True,
+                    cwd=cwd,
+                    seen=seen,
                 )
             )
     if not by_line and by_line_reading_differs(command):
@@ -7244,9 +7306,27 @@ def bash_path_creation_targets(
                 directories_only=directories_only,
                 by_line=True,
                 strip_comments=strip_comments,
+                cwd=cwd,
+                seen=seen,
             )
         )
-    cwd = ""
+    for body, body_cwd, _known in _substitution_sites(
+        command,
+        seen=seen,
+        reading=(directories_only, strip_comments),
+        by_line=by_line,
+        cwd=cwd,
+    ):
+        targets.extend(
+            bash_path_creation_targets(
+                body,
+                directories_only=directories_only,
+                by_line=by_line,
+                strip_comments=strip_comments,
+                cwd=body_cwd,
+                seen=seen,
+            )
+        )
     current: list[str] = []
 
     def flush(separator: str | None) -> None:
@@ -7265,6 +7345,7 @@ def bash_path_creation_targets(
                     directories_only=directories_only,
                     by_line=by_line,
                     strip_comments=strip_comments,
+                    seen=seen,
                 )
             )
         if separator in {";", "&&"}:
@@ -7287,7 +7368,12 @@ def bash_copy_style_write_targets(
     non_regular_source_root: Path | None = None,
     by_line: bool = False,
     strip_comments: bool = False,
+    cwd: str = "",
+    known_dirs: set[str] | None = None,
+    seen: set[tuple] | None = None,
 ) -> list[str]:
+    known_dirs = set(known_dirs or ())
+    seen = set() if seen is None else seen
     if strip_comments:
         command = strip_shell_comments(command)
     targets: list[str] = []
@@ -7300,6 +7386,9 @@ def bash_copy_style_write_targets(
                     non_regular_source_root=non_regular_source_root,
                     by_line=by_line,
                     strip_comments=True,
+                    cwd=cwd,
+                    known_dirs=known_dirs,
+                    seen=seen,
                 )
             )
     if not by_line and by_line_reading_differs(command):
@@ -7309,10 +7398,30 @@ def bash_copy_style_write_targets(
                 non_regular_source_root=non_regular_source_root,
                 by_line=True,
                 strip_comments=strip_comments,
+                cwd=cwd,
+                known_dirs=known_dirs,
+                seen=seen,
             )
         )
-    known_dirs: set[str] = set()
-    cwd = ""
+    for body, body_cwd, body_known_dirs in _substitution_sites(
+        command,
+        seen=seen,
+        reading=(strip_comments,),
+        by_line=by_line,
+        cwd=cwd,
+        known_dirs=known_dirs,
+    ):
+        targets.extend(
+            bash_copy_style_write_targets(
+                body,
+                non_regular_source_root=non_regular_source_root,
+                by_line=by_line,
+                strip_comments=strip_comments,
+                cwd=body_cwd,
+                known_dirs=body_known_dirs,
+                seen=seen,
+            )
+        )
     current: list[str] = []
 
     def flush(separator: str | None) -> None:
@@ -7336,6 +7445,7 @@ def bash_copy_style_write_targets(
                     non_regular_source_root=non_regular_source_root,
                     by_line=by_line,
                     strip_comments=strip_comments,
+                    seen=seen,
                 )
             )
         if separator in {";", "&&"}:
@@ -7397,12 +7507,11 @@ def _literal_stdout_from_tokens(tokens: list[str]) -> str:
 
 
 def _record_literal_bash_writes(
-    command: str, by_line: bool = False
+    command: str, by_line: bool = False, cwd: str = ""
 ) -> list[tuple[str, str]]:
     writes: list[tuple[str, str]] = []
     current: list[str] = []
     piped_content: str | None = None
-    cwd = ""
 
     def flush(separator: str | None) -> None:
         nonlocal current, piped_content, cwd
@@ -7547,9 +7656,12 @@ def _bash_write_operations(
     max_depth: int = 5,
     by_line: bool = False,
     strip_comments: bool = False,
+    cwd: str = "",
+    seen: set[tuple] | None = None,
 ) -> list[tuple[str, str]]:
     if depth > max_depth:
         return []
+    seen = set() if seen is None else seen
     if strip_comments:
         command = strip_shell_comments(command)
     writes: list[tuple[str, str]] = []
@@ -7558,19 +7670,46 @@ def _bash_write_operations(
         if stripped != command:
             writes.extend(
                 _bash_write_operations(
-                    stripped, depth=depth, by_line=by_line, strip_comments=True
+                    stripped,
+                    depth=depth,
+                    by_line=by_line,
+                    strip_comments=True,
+                    cwd=cwd,
+                    seen=seen,
                 )
             )
     scan_text = command
     if not by_line and by_line_reading_differs(command):
         writes.extend(
             _bash_write_operations(
-                command, depth=depth, by_line=True, strip_comments=strip_comments
+                command,
+                depth=depth,
+                by_line=True,
+                strip_comments=strip_comments,
+                cwd=cwd,
+                seen=seen,
             )
         )
         scan_text = _hide_quoted_heredoc_operators(command)
+    for body, body_cwd, _known in _substitution_sites(
+        command,
+        seen=seen,
+        reading=(depth, strip_comments),
+        by_line=by_line,
+        cwd=cwd,
+    ):
+        writes.extend(
+            _bash_write_operations(
+                body,
+                depth=depth,
+                by_line=by_line,
+                strip_comments=strip_comments,
+                cwd=body_cwd,
+                seen=seen,
+            )
+        )
     writes.extend(_record_heredoc_bash_writes(scan_text, depth))
-    writes.extend(_record_literal_bash_writes(command, by_line))
+    writes.extend(_record_literal_bash_writes(command, by_line, cwd))
     text = _strip_heredocs_for_parse(command, True, by_line)
     for tokens in _split_simple_commands(text):
         payload = nested_shell_payload(invocation_tokens(tokens))
@@ -7581,6 +7720,7 @@ def _bash_write_operations(
                     depth=depth + 1,
                     by_line=by_line,
                     strip_comments=strip_comments,
+                    seen=seen,
                 )
             )
     return writes

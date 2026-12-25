@@ -1,0 +1,27 @@
+## 2026-12-26 - See writes in quoted and backtick substitutions
+<!-- devlog-id: 2026-12-26-write-readers-substitutions -->
+
+### Result
+
+- The three shared write readers in the hooks see a write in a double-quoted or
+  backtick command substitution. The secret scan, the project memory guard and
+  the portable paths scan refuse it as they refuse the plain write.
+
+### Why / context
+
+- The readers split the text into words, so a quoted substitution stayed one
+  word and was never read as a command.
+- Each substitution body is read as one more command, in addition to the old
+  reading, so no earlier result is lost. It takes the directory at the command
+  that holds it.
+- The extra reading joins the comment and here-document readings. A body is
+  read once for each of them, because without that limit the cost grew much
+  faster with each level of nesting.
+
+### Evidence
+
+- The new cases failed on main before the change and passed afterward.
+
+### Links
+
+- <https://github.com/sympoies/agent-runtime-kit/issues/582>

@@ -2599,6 +2599,88 @@ class CommandGuardsTests(HookTestCase):
                         self.assertEqual(code, 0, stderr)
                         self.assert_blocked(decision, fragment)
 
+    def test_write_readers_see_writes_in_command_substitutions(self) -> None:
+        readers = (
+            (
+                lambda command: [p for p, _ in hook_common.bash_write_operations(command)],
+                "echo hi > {}",
+            ),
+            (hook_common.bash_copy_style_write_targets, "cp a {}"),
+            (hook_common.bash_path_creation_targets, "touch {}"),
+        )
+        for reader, write in readers:
+            live = write.format("/repo/x")
+            for command in (
+                f'echo "$({live})"',
+                f'a="$({live})"',
+                f"echo `{live}`",
+                f'echo "`{live}`"',
+                f'echo "$(echo "$({live})")"',
+                f"bash -c 'echo \"$({live})\"'",
+                f'cat <<EOF\n$({live})\nEOF',
+            ):
+                with self.subTest(command=command):
+                    self.assertIn("/repo/x", reader(command))
+            relative = write.format("x")
+            for command in (
+                f'cd /repo && echo "$({relative})"',
+                f'echo "$(cd /repo && {relative})"',
+                f"cd /repo; echo `{relative}`",
+            ):
+                with self.subTest(command=command):
+                    self.assertIn("/repo/x", reader(command))
+            for command in (
+                f"echo '$({live})'",
+                f'echo "\\$({live})"',
+                f"echo '`{live}`'",
+                f'echo "\\`{live}\\`"',
+                f"cat <<'EOF'\n$({live})\nEOF",
+                f'git commit -m "$(cat <<\'EOF\'\n`{live}`\nEOF\n)"',
+            ):
+                with self.subTest(literal=command):
+                    self.assertEqual(reader(command), [])
+
+    def test_write_guards_refuse_writes_in_command_substitutions(self) -> None:
+        secret = "sk-ant-abcdefghijklmnopqrstuvwxyz"
+        memory = ".codex/memories/project_notes.md"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            for hook, live, fragment in (
+                ("mcp-secret-scan.py", f"echo {secret} > .mcp.json", ".mcp.json"),
+                ("mcp-secret-scan.py", "cp a.json .mcp.json", ".mcp.json"),
+                (
+                    "block-project-memory-write.py",
+                    f"echo hi > {memory}",
+                    "project-state memory",
+                ),
+                (
+                    "block-project-memory-write.py",
+                    f"cp a.md {memory}",
+                    "project-state memory",
+                ),
+                (
+                    "portable-paths-scan.py",
+                    "echo /home/example/project > docs/note.md",
+                    "portable-paths",
+                ),
+                ("portable-paths-scan.py", "touch agent-out/x", "agent-out"),
+            ):
+                for command in (
+                    live,
+                    f'echo "$({live})"',
+                    f'a="$({live})"',
+                    f"echo `{live}`",
+                    f'echo "`{live}`"',
+                ):
+                    with self.subTest(hook=hook, command=command):
+                        code, decision, stderr = run_hook(
+                            hook,
+                            command_payload(command, workdir=str(repo)),
+                            cwd=repo,
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        self.assert_blocked(decision, fragment)
+
     def test_command_match_reads_past_a_heredoc_in_a_quoted_script(self) -> None:
         declared = "bash scripts/ci/all.sh"
         script = "bash -c 'ls\ncat <<E\ny\nE'"
