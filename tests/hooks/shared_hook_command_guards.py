@@ -4897,11 +4897,18 @@ class CommandGuardsTests(HookTestCase):
             )
 
     def test_foreground_bash_limit_escape_hatch_after_quoted_heredoc(self) -> None:
-        # Issue #558: the shell runs the first exception; the second is data.
+        # Issue #558: main refused the first three only because it lost the rest
+        # of the script. In the second and third the exception is data that the
+        # hooks read as commands, with or without the quoted script.
         exception = "AGENT_RUNTIME_ALLOW_LONG_FOREGROUND=why sleep 1"
         with tempfile.TemporaryDirectory() as tmp:
             for command, allowed in (
                 (f"bash -c 'ls\ncat <<E\ny\nE\n{exception}'", True),
+                (f"bash -c 'ls\ncat <<E\ny\nE\nfoo <<D\n{exception}\nD'", True),
+                (
+                    f"bash -c 'ls\nbash <<E\nls\nE\ncat <<D\n{exception}\nD'",
+                    True,
+                ),
                 (f"bash -c 'ls\ncat <<E\n{exception}\nE\nsleep 1'", False),
             ):
                 with self.subTest(command=command):
