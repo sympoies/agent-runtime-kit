@@ -2608,6 +2608,11 @@ class CommandGuardsTests(HookTestCase):
             (hook_common.bash_copy_style_write_targets, "cp a {}"),
             (hook_common.bash_path_creation_targets, "touch {}"),
         )
+
+        def read_as_one_run(reader, command):
+            hook_common.reset_handler_state()
+            return reader(command)
+
         for reader, write in readers:
             live = write.format("/repo/x")
             for command in (
@@ -2620,7 +2625,7 @@ class CommandGuardsTests(HookTestCase):
                 f'cat <<EOF\n$({live})\nEOF',
             ):
                 with self.subTest(command=command):
-                    self.assertIn("/repo/x", reader(command))
+                    self.assertIn("/repo/x", read_as_one_run(reader, command))
             relative = write.format("x")
             for command in (
                 f'cd /repo && echo "$({relative})"',
@@ -2628,7 +2633,7 @@ class CommandGuardsTests(HookTestCase):
                 f"cd /repo; echo `{relative}`",
             ):
                 with self.subTest(command=command):
-                    self.assertIn("/repo/x", reader(command))
+                    self.assertIn("/repo/x", read_as_one_run(reader, command))
             for command in (
                 f"echo '$({live})'",
                 f'echo "\\$({live})"',
@@ -2638,7 +2643,7 @@ class CommandGuardsTests(HookTestCase):
                 f'git commit -m "$(cat <<\'EOF\'\n`{live}`\nEOF\n)"',
             ):
                 with self.subTest(literal=command):
-                    self.assertEqual(reader(command), [])
+                    self.assertEqual(read_as_one_run(reader, command), [])
 
     def test_write_guards_refuse_writes_in_command_substitutions(self) -> None:
         secret = "sk-ant-abcdefghijklmnopqrstuvwxyz"
@@ -2680,6 +2685,37 @@ class CommandGuardsTests(HookTestCase):
                         )
                         self.assertEqual(code, 0, stderr)
                         self.assert_blocked(decision, fragment)
+
+    def test_substitution_reading_of_deep_nesting_is_bounded(self) -> None:
+        # A guard that times out only warns, so the added reading of
+        # substitution bodies must not use up the handler deadline.
+        def nested(tag: int) -> str:
+            text = f"ls {tag}"
+            for level in range(31):
+                text = f'echo "$(ls # c{level}\ncat <<E{level}\nx\nE{level}\n{text}\n)"'
+            return text
+
+        command = "\n".join(nested(tag) for tag in range(6)) + "\ntouch agent-out/x"
+        hook_common.reset_handler_state()
+        start = time.process_time()
+        hook_common.bash_write_operations(command)
+        hook_common.bash_copy_style_write_targets(command)
+        created = hook_common.bash_path_creation_targets(command)
+        self.assertLess(time.process_time() - start, 6.0)
+        self.assertIn("agent-out/x", created)
+        hook_common.reset_handler_state()
+
+    def test_write_in_a_heredoc_substitution_keeps_its_directory(self) -> None:
+        for command, expected in (
+            ("cat <<E\n$(touch x)\nE\ncd /tmp", "x"),
+            ("cd /repo\ncat <<E\n$(touch x)\nE\ncd /", "/repo/x"),
+            ("cd /repo && cat <<E; cd /\n$(touch x)\nE", "/repo/x"),
+        ):
+            with self.subTest(command=command):
+                hook_common.reset_handler_state()
+                self.assertEqual(
+                    hook_common.bash_path_creation_targets(command), [expected]
+                )
 
     def test_command_match_reads_past_a_heredoc_in_a_quoted_script(self) -> None:
         declared = "bash scripts/ci/all.sh"

@@ -17,6 +17,10 @@
 - The extra reading joins the comment and here-document readings. A body is
   read once for each of them, because without that limit the cost grew much
   faster with each level of nesting.
+- The extra reading has a CPU time limit for each handler run. A guard that
+  passes its deadline can only warn, and then a write that was refused before
+  would be allowed. A count or depth limit was ruled out, because the cost for
+  each character differs far too much between real and nested commands.
 
 ### Evidence
 

@@ -12,6 +12,7 @@ stays in `targets/<product>/`.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import functools
 import hashlib
@@ -25,7 +26,8 @@ import subprocess
 import sys
 import tempfile
 import stat
-from collections.abc import Callable, Iterable, Mapping
+import time
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple
 
@@ -4467,6 +4469,8 @@ def reset_handler_state() -> None:
     """Keep process-local parser state scoped to one handler invocation."""
     global _command_substitution_ids
     _command_substitution_ids = itertools.count()
+    global _substitution_reading_spent
+    _substitution_reading_spent = 0.0
     _transcript_workdir_result.cache_clear()
     _pending_outer_call_workdir_result.cache_clear()
 
@@ -7208,6 +7212,60 @@ def _touch_targets_from_invocation(invocation: list[str], cwd: str = "") -> list
     return targets
 
 
+# CPU seconds that one handler run can spend on the added reading of command
+# substitution bodies. A guard that passes its deadline can allow the command,
+# and the cost of this reading grows with each level of nesting.
+_SUBSTITUTION_READING_CPU_SECONDS = 1.0
+_substitution_reading_spent = 0.0
+_substitution_reading_started: float | None = None
+# Only these commands change the directories that a later body is read in.
+_DIRECTORY_COMMAND_RE = re.compile(r"(?<![\w.-])(?:cd|mkdir)(?![\w.-])")
+
+
+@contextlib.contextmanager
+def _substitution_reading() -> Iterator[None]:
+    """Count the CPU time of this block, once if blocks are nested."""
+    global _substitution_reading_spent, _substitution_reading_started
+    if _substitution_reading_started is not None:
+        yield
+        return
+    _substitution_reading_started = time.process_time()
+    try:
+        yield
+    finally:
+        _substitution_reading_spent += (
+            time.process_time() - _substitution_reading_started
+        )
+        _substitution_reading_started = None
+
+
+def _substitution_reading_time_left() -> bool:
+    spent = _substitution_reading_spent
+    if _substitution_reading_started is not None:
+        spent += time.process_time() - _substitution_reading_started
+    return spent < _SUBSTITUTION_READING_CPU_SECONDS
+
+
+def _commands_with_directories(
+    text: str, cwd: str, known_dirs: set[str]
+) -> Iterator[tuple[list[str], str, set[str]]]:
+    """Yield each simple command with the directories in effect when it starts."""
+    known = set(known_dirs)
+    current: list[str] = []
+    for token in [*shell_tokens(normalize_command_separators(text)), ";"]:
+        if not is_shell_separator(token):
+            current.append(token)
+            continue
+        if not current:
+            continue
+        yield current, cwd, set(known)
+        if token in {";", "&&"}:
+            invocation = invocation_tokens(current)
+            known.update(_mkdir_created_dirs_from_invocation(invocation, cwd))
+            cwd = _cd_target_from_invocation(invocation, cwd) or cwd
+        current = []
+
+
 def _substitution_sites(
     command: str,
     *,
@@ -7216,53 +7274,75 @@ def _substitution_sites(
     by_line: bool,
     cwd: str,
     known_dirs: set[str] | None = None,
-) -> list[tuple[str, str, set[str]]]:
-    """Return each command substitution body that the shell runs in ``command``.
+) -> Iterator[tuple[str, str, set[str]]]:
+    """Yield each command substitution body that the shell runs in ``command``.
 
     The write readers read each body as one more command, so a write is seen
     in a quoted or backtick substitution too. Each body comes with the
     directory, and the directories made by ``mkdir``, at the command that
-    holds it.
+    holds it or its here-document.
 
     ``reading`` names the caller's reading. A body that ``seen`` already has
     for that reading is left out, so the joined readings do not multiply with
     each level of nesting.
+
+    This reading is only added to the others, so it stops when its CPU time is
+    used up. The caller reads each body while this generator waits, so that
+    time counts too.
     """
     if "$(" not in command and "`" not in command:
-        return []
-    try:
-        rewritten, bodies = extract_command_substitutions(command)
-    except (_SubstitutionTooDeep, RecursionError):
-        return []
-    sites: list[tuple[str, str, set[str]]] = []
-    known = set(known_dirs or ())
-    current: list[str] = []
-    text = strip_heredoc_bodies(rewritten, by_line=by_line)
-    for token in [*shell_tokens(normalize_command_separators(text)), ";"]:
-        if not is_shell_separator(token):
-            current.append(token)
-            continue
-        if not current:
-            continue
-        for word in current:
-            for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(word):
-                body = bodies.pop(match.group(0), None)
-                if body is not None:
-                    sites.append((body, cwd, set(known)))
-        if token in {";", "&&"}:
-            invocation = invocation_tokens(current)
-            known.update(_mkdir_created_dirs_from_invocation(invocation, cwd))
-            cwd = _cd_target_from_invocation(invocation, cwd) or cwd
-        current = []
-    # A body in a here-document, or in text that does not split into words.
-    sites.extend((body, cwd, known) for body in bodies.values())
-    unread = []
-    for site in sites:
-        key = (*reading, by_line, site[0], site[1], frozenset(site[2]))
-        if key not in seen:
-            seen.add(key)
-            unread.append(site)
-    return unread
+        return
+    if not _substitution_reading_time_left():
+        return
+    known_dirs = set(known_dirs or ())
+    with _substitution_reading():
+        try:
+            rewritten, bodies = extract_command_substitutions(command)
+        except (_SubstitutionTooDeep, RecursionError):
+            return
+        unplaced = dict(bodies)
+        sites: list[tuple[str, str, tuple[str, set[str]] | None]] = []
+        stripped = strip_heredoc_bodies(rewritten, by_line=by_line)
+        for words, at, known in _commands_with_directories(stripped, cwd, known_dirs):
+            for word in words:
+                for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(word):
+                    body = unplaced.pop(match.group(0), None)
+                    if body is not None:
+                        sites.append((match.group(0), body, (at, known)))
+        # A body in a here-document, or in text that does not split into words.
+        sites.extend((word, body, None) for word, body in unplaced.items())
+    # The directories at the last body that was not in the words of a command.
+    scanned, held = 0, (cwd, known_dirs)
+    for placeholder, body, directories in sites:
+        if not _substitution_reading_time_left():
+            return
+        with _substitution_reading():
+            if directories is None:
+                position = rewritten.index(placeholder)
+                if _DIRECTORY_COMMAND_RE.search(rewritten, scanned, position):
+                    # The command with the last here-document before the body
+                    # holds it. Without one, the directory at the body counts.
+                    before = strip_heredoc_bodies(
+                        rewritten[:position], by_line=by_line
+                    )
+                    holder = None
+                    last = (cwd, known_dirs)
+                    for words, at, known in _commands_with_directories(
+                        before, cwd, known_dirs
+                    ):
+                        last = (at, known)
+                        if any(
+                            word.startswith("<<") and word != "<<<"
+                            for word in words
+                        ):
+                            holder = last
+                    held = holder or last
+                scanned, directories = position, held
+            at, known = directories
+            key = (*reading, by_line, body, at, frozenset(known))
+            if key not in seen:
+                seen.add(key)
+                yield body, at, known
 
 
 def bash_path_creation_targets(
