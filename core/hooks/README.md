@@ -257,13 +257,12 @@ editing session still shares its dirty generation across products, but unrelated
 and newly started sessions do not inherit its outstanding session-scoped work.
 Payloads without a session identifier use the shared markers. The shared dirty
 marker gates only those payloads: an identified session's Stop neither reads nor
-removes it. A runtime tombstone without a session identity gates only those
-payloads while its attempt has no outcome, so a validation that was killed does
-not block other sessions. Its edit generation is never charged to an identified
-session's own attempt. Once completed, a tombstone that could not be cleared
-binds every session until a newer successful validation covers its targets. A
-newer attempt otherwise reduces only its exact session and command targets; it
-cannot clear another identified session's state.
+removes it. A runtime tombstone without a session identity also gates only those
+payloads, whether its validation was killed or its result could not be stored in
+the repository. Its edit generation is never charged to an identified session's
+own attempt. A newer successful validation by any session clears the targets it
+covers there. A newer attempt otherwise reduces only its exact session and
+command targets; it cannot clear another identified session's state.
 
 The dirty generation counts only the session's own edit-tool calls. With it the
 recorder keeps the pre-edit content hash of every path those calls touched, from
