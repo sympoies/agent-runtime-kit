@@ -7215,7 +7215,7 @@ def _touch_targets_from_invocation(invocation: list[str], cwd: str = "") -> list
 # CPU seconds that one handler run can spend on the added reading of command
 # substitution bodies. A guard that passes its deadline can allow the command,
 # and the cost of this reading grows with each level of nesting.
-_SUBSTITUTION_READING_CPU_SECONDS = 1.0
+_SUBSTITUTION_READING_CPU_SECONDS = 0.5
 _substitution_reading_spent = 0.0
 _substitution_reading_started: float | None = None
 # Only these commands change the directories that a later body is read in.
