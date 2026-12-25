@@ -19,18 +19,18 @@ schema_version: 2
 nils_cli:
   # Oldest released surface allowed to run this repository's behavior gates.
   #
-  # Earlier readers require a third product in capabilities and runtime roots
-  # and reject this kit before rendering (sympoies/nils-cli#4670).
-  minimum_supported_tag: "v1.47.1"
+  # Earlier agent-hook releases reject the whole policy bundle because it
+  # registers the Claude Interrupt event (sympoies/nils-cli#5099).
+  minimum_supported_tag: "v1.47.15"
   # Exact surface used by blocking validated CI and all packaged artifacts.
-  validated_tag: "v1.47.1"
+  validated_tag: "v1.47.15"
   # Release artifact SHA256 pins consumed by docker/build.sh and the GHCR
   # publish workflow. Keep these in lock-step with validated_tag so the Docker
   # image build verifies nils-cli against an in-repo digest, not only the
   # release sidecar downloaded from the same server.
   release_sha256:
-    linux_amd64: "67a703e2278186ab5d1d8d0155abce9563bf7008308f80ed2cf769340426fd77"
-    linux_arm64: "93f7c72cf330874296d87c2f25d7ec1e0012a04888b7c0f7d41cdd7c786fcc29"
+    linux_amd64: "b3bc4261e1b1001442f4c9c0ff0a4c2120cbfac962fe5805114141aab206fcf9"
+    linux_arm64: "6b634dcce94ebd01b98d91c8c21194f574f9d9ae264b02880370fbd09a4567bd"
 
 # Optional per-binary floors for the downstream-consumed CLIs. nils-cli
 # ships every crate in lock-step, so the two version roles above are the
@@ -39,8 +39,8 @@ nils_cli:
 # consumed surface each binary must satisfy. Values track the
 # surface-introduction versions recorded in docs/source/nils-cli-surface.md.
 required_clis:
-  - bin: agent-hook       # strict shared policy/config control plane + setup-owned exact provider ingress + native aggregate-context preservation + typed post-allow agent-session coordination transaction + execution.read-only.v1 shadow evaluation + Codex Interrupt normalization and metadata-only activity
-    min: "1.46.14"
+  - bin: agent-hook       # strict shared policy/config control plane + setup-owned exact provider ingress + native aggregate-context preservation + typed post-allow agent-session coordination transaction + execution.read-only.v1 shadow evaluation + Codex and Claude Interrupt normalization and metadata-only activity
+    min: "1.47.15"
   - bin: agent-out        # canonical agent artifact allocator, including path-for compatibility for rendered state_out(...) skill instructions and reviewed cleanup plan/apply
     min: "1.19.3"
   - bin: forge-cli        # pr/issue lifecycle + label list/audit/ensure surfaces + provider payload privacy gate + GitLab MR check/merge API path + review-thread/task merge gates + exact requested-base binding across lookup/adopt/create readback/ready/merge + strict config-gated test-first evidence v2 consumption across create/adopt/dry-run/deliver + pr review-threads list/resolve/reply + fork-safe remote-derived --repo targeting + review outcome/issue mirror + native actionable review threads + native review summaries and config-gated observed review convergence + trusted-head native review binding + immutable-body guarded exact-node pending-review recovery + reviewed-head final-merge compare-and-swap + governed repo push-default direct-main delivery + durable review-loop ledger with faithful observe dry-run preflight + CLI-owned review-loop compare-and-swap (`observe --auto-state` / `--preflight`) and guarded pending-review recovery (`pr review --recover-pending`)

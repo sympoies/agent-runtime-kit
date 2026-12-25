@@ -6,7 +6,7 @@
 # Ordinary validated uptake must not rewrite this file; move it only with an
 # explicit compatibility-floor retirement.
 schema_version: 1
-minimum_supported_tag: "v1.47.1"
+minimum_supported_tag: "v1.47.15"
 release_sha256:
-  linux_amd64: "67a703e2278186ab5d1d8d0155abce9563bf7008308f80ed2cf769340426fd77"
-  linux_arm64: "93f7c72cf330874296d87c2f25d7ec1e0012a04888b7c0f7d41cdd7c786fcc29"
+  linux_amd64: "b3bc4261e1b1001442f4c9c0ff0a4c2120cbfac962fe5805114141aab206fcf9"
+  linux_arm64: "6b634dcce94ebd01b98d91c8c21194f574f9d9ae264b02880370fbd09a4567bd"

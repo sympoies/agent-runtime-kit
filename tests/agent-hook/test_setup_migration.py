@@ -1014,6 +1014,11 @@ remove_agent_hook_cutover codex
             [{"event": "PermissionDenied"}],
         )
         self.assertEqual(len(settings["hooks"]["PermissionDenied"]), 1)
+        self.assertEqual(
+            [group for group in applied["owned_groups"] if group["event"] == "Interrupt"],
+            [{"event": "Interrupt"}],
+        )
+        self.assertEqual(len(settings["hooks"]["Interrupt"]), 1)
         self.assertIn("PermissionRequest", applied["owned_events"])
         self.assertEqual(
             [

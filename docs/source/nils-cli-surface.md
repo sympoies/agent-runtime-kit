@@ -1,29 +1,51 @@
 # nils-cli Surface Snapshot
 
-- Snapshot date: 2026-12-18 (refreshed for `v1.47.1`)
-- Source repo: [`sympoies/nils-cli`](https://github.com/sympoies/nils-cli) (tag `v1.47.1`)
+- Snapshot date: 2026-12-25 (refreshed for `v1.47.15`)
+- Source repo: [`sympoies/nils-cli`](https://github.com/sympoies/nils-cli) (tag `v1.47.15`)
 - Source command: `ls crates/` and `bash scripts/workspace-bins.sh` in the
   `sympoies/nils-cli` release worktree
-- Active `git describe --tags` output: `v1.47.1`
+- Active `git describe --tags` output: `v1.47.15`
 - Machine-readable version policy for CI and packaging:
-  `docs/source/nils-cli-pin.yaml` (`minimum_supported_tag: v1.47.1`,
-  `validated_tag: v1.47.1`), consumed by `scripts/ci/all.sh` Position 1 via
+  `docs/source/nils-cli-pin.yaml` (`minimum_supported_tag: v1.47.15`,
+  `validated_tag: v1.47.15`), consumed by `scripts/ci/all.sh` Position 1 via
   `agent-runtime doctor --class version-alignment`. Keep both role cues in
   lock-step with that manifest; the active describe mirrors validated.
-- Head commit: `16c937b50d40599c7455179bed2e96e58594120f`
-  (`chore(release): bump cli versions to 1.47.1`)
+- Head commit: `529b514b2cf8711ba317c0ff42d03feb01ad88bd`
+  (`chore(release): bump cli versions to 1.47.15`)
 - Release:
-  [`v1.47.1`](https://github.com/sympoies/nils-cli/releases/tag/v1.47.1),
+  [`v1.47.15`](https://github.com/sympoies/nils-cli/releases/tag/v1.47.15),
   Homebrew tap formula at `Formula/nils-cli.rb` on `sympoies/homebrew-tap`
   `main`
 
 ## Current validated release
 
-[`v1.47.1`](https://github.com/sympoies/nils-cli/releases/tag/v1.47.1) is the
-minimum and validated release. Its [two-product reader](https://github.com/sympoies/nils-cli/pull/4670)
+[`v1.47.15`](https://github.com/sympoies/nils-cli/releases/tag/v1.47.15) is the
+minimum and validated release. It is the first release whose `agent-hook`
+accepts the Claude `Interrupt` event
+([nils-cli #5099](https://github.com/sympoies/nils-cli/pull/5099)). In
+`agent-session` the event clears a pending approval of the same turn. It does not
+complete the turn: only a Claude `Stop` can, and a denied tool call stays recorded
+as open. A send that requires an idle session can still be refused until a later
+completion.
+The kit registers that event, and `v1.47.14` rejects the whole policy with
+`policy-event-unsupported`, so the minimum and the `agent-hook` floor move
+together. No other per-binary floor moves. CI exercises both roles in one job.
+
+Claude Code sends `Interrupt` from 2.1.335. On an older version the applied
+settings open a Settings Warning dialog at each interactive start, and the
+session waits for an answer (observed on 2.1.334). The other hooks still work
+after it. Upgrade Claude Code before applying this policy to a host.
+
+Upgrade nils-cli before refreshing the kit. For rollback, restore the previous
+kit revision and apply its hook setup before downgrading nils-cli.
+
+## Previous validated release: v1.47.1
+
+[`v1.47.1`](https://github.com/sympoies/nils-cli/releases/tag/v1.47.1) was the
+minimum and validated release until `v1.47.15`. Its [two-product reader](https://github.com/sympoies/nils-cli/pull/4670)
 loads the Codex and Claude manifests without an additional required product.
 Earlier readers reject the capability and root manifests before rendering.
-Only the `agent-runtime` binary floor moves. CI exercises both roles in one job.
+Only the `agent-runtime` binary floor moved.
 
 For rollback, restore the previous kit revision (`539e8e98`) together with
 its pinned `nils-cli v1.46.14`. Regenerate that revision’s outputs, preview
@@ -69,7 +91,7 @@ identify that exact release. CI retains both role labels in one equal-tag lane.
 
 The old minimum `v1.31.1` reproduces `policy-event-unsupported` against this
 bundle, including ordinary dispatch. Exact `v1.36.21` validates and evaluates the
-Codex registration; Claude Interrupt remains an unsupported provider event.
+Codex registration. Claude Interrupt stayed unsupported until `v1.47.15`.
 No live runtime activation is part of this adoption.
 
 The source inventory now contains 41 crates: `agent-docs` and `main-agent` were
@@ -1804,7 +1826,7 @@ runbooks by name.
 Notes on derivation:
 
 - The **Crate** column lists every directory under
-  `crates/` at the source tag in the header (42 entries).
+  `crates/` at the source tag in the header (44 entries).
 - The **Binary** column lists every binary the crate produces. Library
   crates show `(library only)`. Crates that ship more than one binary
   enumerate them comma-separated.
@@ -1814,17 +1836,19 @@ Notes on derivation:
 ## Crate → binary table
 
 This inventory is frozen to the source tag in the header. Each upstream
-README link resolves to `v1.47.1`, not to the upstream default branch.
+README link resolves to `v1.47.15`, not to the upstream default branch.
 The consumption links below preserve this kit’s release-specific context.
 
 | Crate | Binary | Purpose and references |
 | --- | --- | --- |
 | `agent-hook` | `agent-hook` | Shared hook policy, provider ingress and coordination. [README][source-agent-hook]; [kit consumption](#agent-hook-consumption) |
+| `agent-memory` | (library only) | Write, read and import the managed-session conversation archive. [README][source-agent-memory] |
 | `agent-out` | `agent-out` | Allocate and audit workflow artifact paths. [README][source-agent-out]; [kit consumption](#agent-out-consumption) |
 | `agent-runtime` | `agent-runtime` | Render, install, diagnose and maintain runtime-kit surfaces. [README][source-agent-runtime]; [kit consumption](#agent-runtime-consumption) |
 | `agent-scope-lock` | `agent-scope-lock` | Workspace scope-lock helper. [README][source-agent-scope-lock] |
 | `agent-session` | `agent-session` | Manage tmux-backed provider sessions and coordination. [README][source-agent-session]; [kit consumption](#agent-session-consumption) |
 | `agent-workflow-primitives` | `agent-run`, `browser-session`, `canary-check`, `docs-impact`, `heuristic-inbox`, `model-cross-check`, `review-evidence`, `review-specialists`, `repo-retro`, `skill-usage`, `test-first-evidence` | Workflow record helpers; pin individual binaries, not the crate. [README][source-agent-workflow-primitives]; [kit consumption](#agent-workflow-primitives-consumption) |
+| `agy-cli` | `agy-cli` | Antigravity companion for status, usage and account profiles. [README][source-agy-cli] |
 | `api-gql` | `api-gql` | GraphQL API testing CLI. [README][source-api-gql] |
 | `api-grpc` | `api-grpc` | gRPC API testing CLI. [README][source-api-grpc] |
 | `api-rest` | `api-rest` | REST API testing CLI. [README][source-api-rest] |
@@ -1853,6 +1877,7 @@ The consumption links below preserve this kit’s release-specific context.
 | `nils-scrub` | (library only) | Shared secret-scrub library; never a required CLI. [README][source-nils-scrub]; [kit consumption](#nils-scrub-consumption) |
 | `nils-term` | (library only) | Terminal / TTY helpers; never appears in `required_clis`. [README][source-nils-term] |
 | `nils-test-support` | (library only) | Integration-test harness; test-only, never appears in `required_clis`. [README][source-nils-test-support] |
+| `remote-cli` | `remote-cli` | Run commands on remote hosts with structured results. [README][source-remote-cli] |
 | `research-cli` | `research-cli` | Research CLI. [README][source-research-cli] |
 | `screen-record` | `screen-record` | Record a window or display on macOS or Linux. [README][source-screen-record] |
 | `secrets` | `secrets` | Pull and push repository environment files through a SOPS store. [README][source-secrets]; [kit consumption](#secrets-consumption) |
@@ -2062,85 +2087,85 @@ As of `v1.0.12`, native plugin fetch/update/maybe-update/status helpers are avai
 
 
 
-[source-agent-hook]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/agent-hook/README.md
+[source-agent-hook]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/agent-hook/README.md
 
-[source-agent-out]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/agent-out/README.md
+[source-agent-out]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/agent-out/README.md
 
-[source-agent-runtime]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/agent-runtime/README.md
+[source-agent-runtime]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/agent-runtime/README.md
 
-[source-agent-scope-lock]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/agent-scope-lock/README.md
+[source-agent-scope-lock]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/agent-scope-lock/README.md
 
-[source-agent-session]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/agent-session/README.md
+[source-agent-session]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/agent-session/README.md
 
-[source-agent-workflow-primitives]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/agent-workflow-primitives/README.md
+[source-agent-workflow-primitives]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/agent-workflow-primitives/README.md
 
-[source-api-gql]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/api-gql/README.md
+[source-api-gql]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/api-gql/README.md
 
-[source-api-grpc]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/api-grpc/README.md
+[source-api-grpc]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/api-grpc/README.md
 
-[source-api-rest]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/api-rest/README.md
+[source-api-rest]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/api-rest/README.md
 
-[source-api-test]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/api-test/README.md
+[source-api-test]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/api-test/README.md
 
-[source-api-testing-core]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/api-testing-core/README.md
+[source-api-testing-core]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/api-testing-core/README.md
 
-[source-api-websocket]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/api-websocket/README.md
+[source-api-websocket]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/api-websocket/README.md
 
-[source-claude-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/claude-cli/README.md
+[source-claude-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/claude-cli/README.md
 
-[source-cli-template]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/cli-template/README.md
+[source-cli-template]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/cli-template/README.md
 
-[source-codex-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/codex-cli/README.md
+[source-codex-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/codex-cli/README.md
 
-[source-devlog]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/devlog/README.md
+[source-devlog]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/devlog/README.md
 
-[source-docker-tools]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/docker-tools/README.md
+[source-docker-tools]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/docker-tools/README.md
 
-[source-forge-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/forge-cli/README.md
+[source-forge-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/forge-cli/README.md
 
-[source-fzf-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/fzf-cli/README.md
+[source-fzf-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/fzf-cli/README.md
 
-[source-git-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/git-cli/README.md
+[source-git-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/git-cli/README.md
 
-[source-git-lock]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/git-lock/README.md
+[source-git-lock]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/git-lock/README.md
 
-[source-git-scope]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/git-scope/README.md
+[source-git-scope]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/git-scope/README.md
 
-[source-git-summary]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/git-summary/README.md
+[source-git-summary]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/git-summary/README.md
 
-[source-github-app-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/github-app-cli/README.md
+[source-github-app-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/github-app-cli/README.md
 
-[source-image-processing]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/image-processing/README.md
+[source-image-processing]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/image-processing/README.md
 
-[source-macos-agent]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/macos-agent/README.md
+[source-macos-agent]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/macos-agent/README.md
 
 
 
-[source-nils-build-info]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/nils-build-info/README.md
+[source-nils-build-info]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/nils-build-info/README.md
 
-[source-nils-common]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/nils-common/README.md
+[source-nils-common]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/nils-common/README.md
 
-[source-nils-evidence]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/nils-evidence/README.md
+[source-nils-evidence]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/nils-evidence/README.md
 
-[source-nils-markdown]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/nils-markdown/README.md
+[source-nils-markdown]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/nils-markdown/README.md
 
-[source-nils-provider-resume]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/nils-provider-resume/README.md
+[source-nils-provider-resume]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/nils-provider-resume/README.md
 
-[source-nils-scrub]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/nils-scrub/README.md
+[source-nils-scrub]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/nils-scrub/README.md
 
-[source-nils-term]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/nils-term/README.md
+[source-nils-term]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/nils-term/README.md
 
-[source-nils-test-support]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/nils-test-support/README.md
+[source-nils-test-support]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/nils-test-support/README.md
 
-[source-screen-record]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/screen-record/README.md
+[source-screen-record]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/screen-record/README.md
 
-[source-secrets]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/secrets/README.md
+[source-secrets]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/secrets/README.md
 
-[source-semantic-commit]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/semantic-commit/README.md
+[source-semantic-commit]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/semantic-commit/README.md
 
-[source-web-evidence]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/web-evidence/README.md
+[source-web-evidence]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/web-evidence/README.md
 
-[source-zsh-kit]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/zsh-kit/README.md
+[source-zsh-kit]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/zsh-kit/README.md
 
 ## Refresh procedure
 
@@ -2160,5 +2185,8 @@ When `sympoies/nils-cli` cuts a new release that consumers should pin against:
 7. Manifest authors then refresh `required_clis` pins in
    `manifests/skills.yaml` / `manifests/plugins.yaml` against the new surface.
 
-[source-research-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/research-cli/README.md
-[source-speech-test-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.1/crates/speech-test-cli/README.md
+[source-research-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/research-cli/README.md
+[source-speech-test-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/speech-test-cli/README.md
+[source-agent-memory]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/agent-memory/README.md
+[source-agy-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/agy-cli/README.md
+[source-remote-cli]: https://github.com/sympoies/nils-cli/blob/v1.47.15/crates/remote-cli/README.md
