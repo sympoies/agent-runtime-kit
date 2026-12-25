@@ -21,8 +21,12 @@
 
 [`v1.47.15`](https://github.com/sympoies/nils-cli/releases/tag/v1.47.15) is the
 minimum and validated release. It is the first release whose `agent-hook`
-accepts the Claude `Interrupt` event and whose `agent-session` records it as the
-end of a turn ([nils-cli #5099](https://github.com/sympoies/nils-cli/pull/5099)).
+accepts the Claude `Interrupt` event
+([nils-cli #5099](https://github.com/sympoies/nils-cli/pull/5099)). In
+`agent-session` the event clears a pending approval of the same turn. It does not
+complete the turn: only a Claude `Stop` can, and a denied tool call stays recorded
+as open. A send that requires an idle session can still be refused until a later
+completion.
 The kit registers that event, and `v1.47.14` rejects the whole policy with
 `policy-event-unsupported`, so the minimum and the `agent-hook` floor move
 together. No other per-binary floor moves. CI exercises both roles in one job.

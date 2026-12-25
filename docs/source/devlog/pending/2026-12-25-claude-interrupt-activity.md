@@ -3,8 +3,9 @@
 
 ### Result
 
-- Claude `Interrupt` is registered with the shared activity capability, so a
-  denied permission or Escape reaches agent-session as the end of the turn.
+- Claude `Interrupt` is registered with the shared activity capability. After a
+  denied permission or Escape, agent-session clears the pending approval. The
+  turn stays open, so a send that requires an idle session can still be refused.
 - The nils-cli minimum and validated release moved from `v1.47.1` to
   `v1.47.15`. Older `agent-hook` releases reject the whole policy bundle.
 
