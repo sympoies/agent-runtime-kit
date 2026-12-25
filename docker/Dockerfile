@@ -20,7 +20,7 @@
 # from docs/source/nils-cli-pin.yaml; keep this default and the SHA256 args in
 # step with that pin for plain `docker build` users.
 ARG NILS_CLI_VERSION=v1.47.1
-ARG CLAUDE_CODE_VERSION=2.1.261
+ARG CLAUDE_CODE_VERSION=2.1.335
 ARG CODEX_VERSION=0.153.0
 ARG GH_VERSION=2.65.0
 ARG GLAB_VERSION=1.101.0
