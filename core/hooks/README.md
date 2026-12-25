@@ -169,11 +169,11 @@ The finish-line hooks credit declared validation only after an observed
 successful exit. `PreToolUse` wraps each matched Bash command with a tokenized
 EXIT recorder that persists bounded outcome metadata and preserves the command's
 status. Composite commands are credited only when their shell control flow
-consists entirely of declared validation commands, because an input rewrite also
-grants permission to the complete rewritten command. The authorization matcher
-retains operator and evaluation-sensitive quote syntax while normalizing
-harmless quoted words, so a quoted literal cannot be reinterpreted as live shell
-control flow.
+consists entirely of declared validation commands, apart from the leading `cd`
+described below, because an input rewrite also grants permission to the complete
+rewritten command. The authorization matcher retains operator and
+evaluation-sensitive quote syntax while normalizing harmless quoted words, so a
+quoted literal cannot be reinterpreted as live shell control flow.
 
 When a submitted command contains declared validation but unrelated setup or
 control flow makes the aggregate status unprovable, `PreToolUse` emits one fixed
@@ -196,12 +196,55 @@ shared runtime state (`AGENT_RUNTIME_VALIDATION_STATE_HOME`, then
 repo-local state cannot persist; if either side cannot register before launch,
 the matching validation command is blocked and can be retried after repair.
 
+An edit belongs to the innermost checkout with a `VALIDATION.toml` that contains
+the edited file, whatever the session's current directory is. The recorder marks
+that checkout dirty and, for an identified session, writes one record under
+`validation-sessions/session-<key>/` in shared runtime state that holds the
+checkout's root. Stop evaluates the current checkout and then each recorded one,
+so it finds a session's edits without scanning worktrees, and it names a
+checkout outside the current directory by its full path. The record is dropped
+when the checkout was removed, or when Stop allows the checkout because its
+validation passed, a structured waiver covers the current edit generation, or no
+contract is declared any more. It stays while another product in the same
+session still owes validation there. The next edit records the checkout again. A
+checkout that git no longer resolves is skipped. An unreadable record blocks
+Stop. A session can have at most 32 checkouts recorded, so that Stop stays
+inside the handler deadline; a further edit is refused before it starts, unless
+the gate is suppressed for the session. The host keeps records for the 512
+sessions that edited most recently, and an older session is then gated only on
+its current checkout. Payloads without a session identifier have no record, so
+they are gated only on their current checkout.
+
+`cd <worktree> && <declared command>` is credited to that worktree, pass or
+fail, when it is the whole command and `<worktree>` is the literal absolute path
+of the root of a worktree of the current repository. The command must be
+declared in the worktree's own `VALIDATION.toml`. The current repository must
+list the worktree in `git worktree list`, and the worktree must use the same
+common directory; if the lookup fails, nothing is credited. Every other form
+that changes the directory stays uncredited.
+
+This is limited to one repository because a credited command is also approved:
+the rewrite skips the provider's permission prompt. A worktree's declared
+commands are approved in the same way as those of the current checkout. A
+separate clone could otherwise approve the commands that it declares itself, so
+it gets no approval and no credit. Validate it with
+`validation-recovery.py run --repo <checkout>`; the block text gives the exact
+command.
+
+Known limit: a `.git` file that claims this repository is refused only at a path
+that `git worktree list` does not name. The list keeps the path of a worktree
+that was deleted without `git worktree remove`. If that path is recreated with a
+forged `.git` file, the commands declared there are approved without a prompt.
+No check can tell the two apart, because the forged file can be identical to the
+real one. `git worktree prune` removes such an entry only while the path is
+still missing.
+
 Code-edit hooks are also fail-closed before the edit starts when shared dirty
 state cannot be registered, preventing an unwritable marker directory from
-hiding a later real edit. Multi-contract edits acquire every marker-directory
-lock in stable order and roll back provisional markers if any write fails;
-generation checks preserve a newer marker from a concurrent edit. A repo-scoped
-runtime-state lock serializes edit, validation-outcome, Stop, and
+hiding a later real edit. Multi-contract and multi-checkout edits acquire every
+marker-directory lock in stable order and roll back provisional markers if any
+write fails; generation checks preserve a newer marker from a concurrent edit. A
+repo-scoped runtime-state lock serializes edit, validation-outcome, Stop, and
 terminal-cleanup transitions; cleanup also compares the exact satisfied state
 snapshot after taking the local namespace lock and fails closed on change.
 
