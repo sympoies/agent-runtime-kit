@@ -1681,15 +1681,31 @@ def _read_contracts(path: str, product: str | None) -> list[dict[str, Any]]:
     return contracts
 
 
+SUPPRESS_ENVS = (
+    "AGENT_RUNTIME_SUPPRESS_FINISH_GATE",
+    "AGENT_KIT_SUPPRESS_FINISH_GATE",
+    "CLAUDE_KIT_SUPPRESS_FINISH_GATE",
+)
+
+
+def env_enabled(names: Iterable[str]) -> bool:
+    for name in names:
+        value = os.environ.get(name, "")
+        if value and value != "0":
+            return True
+    return False
+
+
 def load_validation_contracts(
-    repo_root: str,
+    repo_root: str, *, every_product: bool = False
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """The repo's declared validation contracts plus invalid declaration files.
 
     Returns one ``{"context": "...", "commands": [...], "marker": "..."}``
     record per declared context, read from the repository-root
     ``VALIDATION.toml`` (the agent-hook validation contract). Entries scoped
-    with ``product``/``products`` apply only to that runtime product.
+    with ``product``/``products`` apply only to that runtime product;
+    ``every_product`` returns them all.
 
     A declaration file that exists but cannot be read, parsed, or matched to
     the schema is reported in the second element, and no contract is taken
@@ -1699,8 +1715,9 @@ def load_validation_contracts(
     path = os.path.join(repo_root, VALIDATION_FILE)
     if not os.path.lexists(path):
         return [], []
+    product = None if every_product else _runtime_product()
     try:
-        return _read_contracts(path, _runtime_product()), []
+        return _read_contracts(path, product), []
     except (OSError, ValueError, UnicodeDecodeError):
         return [], [VALIDATION_FILE]
 

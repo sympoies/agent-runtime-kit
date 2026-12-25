@@ -201,15 +201,19 @@ the edited file, whatever the session's current directory is. The recorder marks
 that checkout dirty and, for an identified session, writes one record under
 `validation-sessions/session-<key>/` in shared runtime state that holds the
 checkout's root. Stop evaluates the current checkout and then each recorded one,
-so it finds a session's edits without scanning worktrees, and it names a checkout
-outside the current directory by its full path. The record is dropped once the
-session has no state left in that checkout, or when the checkout was removed. A
+so it finds a session's edits without scanning worktrees, and it names a
+checkout outside the current directory by its full path. The record is dropped
+when the checkout was removed, or when Stop allows the checkout because its
+validation passed, a structured waiver covers the current edit generation, or no
+contract is declared any more. It stays while another product in the same
+session still owes validation there. The next edit records the checkout again. A
 checkout that git no longer resolves is skipped. An unreadable record blocks
-Stop. A session can have at most 32 checkouts recorded, so that Stop stays inside
-the handler deadline; a further edit is refused before it starts. The host keeps
-records for the 512 sessions that edited most recently, and an older session is
-then gated only on its current checkout. Payloads without a session identifier
-have no record, so they are gated only on their current checkout.
+Stop. A session can have at most 32 checkouts recorded, so that Stop stays
+inside the handler deadline; a further edit is refused before it starts, unless
+the gate is suppressed for the session. The host keeps records for the 512
+sessions that edited most recently, and an older session is then gated only on
+its current checkout. Payloads without a session identifier have no record, so
+they are gated only on their current checkout.
 
 `cd <worktree> && <declared command>` is credited to that worktree, pass or
 fail, when it is the whole command and `<worktree>` is the literal absolute path

@@ -63,6 +63,7 @@ from hook_common import (
     edited_file_digest,
     effective_workdir,
     emit_block,
+    env_enabled,
     file_paths_from_payload,
     git_toplevel,
     is_checkout_root,
@@ -75,6 +76,7 @@ from hook_common import (
     session_checkouts,
     session_marker_key,
     strip_heredoc_bodies,
+    SUPPRESS_ENVS,
     tool_input_dict,
     invalid_declaration_reason,
     load_validation_contracts,
@@ -1523,8 +1525,9 @@ def session_checkout_limit_reason() -> str:
     return (
         f"This session already has edits recorded in {SESSION_CHECKOUTS_MAX} "
         "checkouts, the most the finish-line gate can follow. The edit was not "
-        "started. Run the declared validation in the checkouts that are done, "
-        "finish the turn so that they are released, then retry."
+        "started. Validate or waive the checkouts that are done, finish the turn "
+        "so that they are released, then retry. Removing a checkout also releases "
+        "it."
     )
 
 
@@ -1608,9 +1611,11 @@ def register_edit(payload: Mapping[str, Any], active_session_key: str) -> None:
     if not repo_roots:
         return
     try:
-        if active_session_key and session_checkout_limit_reached(
+        # A suppressed session is never gated, so it needs no further record.
+        at_limit = bool(active_session_key) and session_checkout_limit_reached(
             repo_roots, active_session_key
-        ):
+        )
+        if at_limit and not env_enabled(SUPPRESS_ENVS):
             emit_block(session_checkout_limit_reason())
             return
         state_locks = [acquire_validation_state_lock(root) for root in repo_roots]
@@ -1637,7 +1642,7 @@ def register_edit(payload: Mapping[str, Any], active_session_key: str) -> None:
                 edit_roots[markers["dirty"]] = repo_root
     # Recorded before the markers, so no marker exists that Stop cannot find.
     # A record without a marker is harmless: Stop drops it.
-    if active_session_key and not all(
+    if active_session_key and not at_limit and not all(
         [record_session_checkout(root, active_session_key) for root in repo_roots]
     ):
         emit_block(edit_registration_block_reason())

@@ -1064,9 +1064,139 @@ class ValidationCoordinationTests(HookTestCase):
             )
             self.assert_blocked(decision, "The edit was not started")
             self.assertEqual(list(worktree.rglob("*.dirty")), [])
+            # A suppressed session is never gated, so the limit never stops it.
+            suppressed = {**env, "AGENT_RUNTIME_SUPPRESS_FINISH_GATE": "1"}
+            self._edit_from(primary, suppressed, worktree / "src" / "lib.rs")
+            self.assertEqual(
+                len(list((sessions / f"session-{key}").iterdir())),
+                recorder.SESSION_CHECKOUTS_MAX,
+            )
             # A removed checkout frees its place.
             shutil.rmtree(others[0])
             self._edit_from(primary, env, worktree / "src" / "lib.rs")
+
+    def _waive(self, primary: Path, checkout: Path, env: dict[str, str]) -> None:
+        waived = run_controller(
+            ["waive", "--repo", str(checkout), "--reason", "bounded failure"],
+            env=env,
+        )
+        self.assertEqual(waived.returncode, 0, waived.stderr)
+        self.assert_blocked(
+            self._stop_decision(primary, env), "routing review required"
+        )
+
+    def test_waived_checkouts_do_not_use_up_the_checkout_limit(self) -> None:
+        limit = self._load("limit_recorder", "finish-line-record.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            primary, worktree, env = self._linked_worktree(tmp)
+            waived = [
+                worktree.parent / f"waived-{index}"
+                for index in range(limit.SESSION_CHECKOUTS_MAX)
+            ]
+            for checkout in waived:
+                subprocess.run(
+                    ["git", "worktree", "add", "-q", "--detach", str(checkout)],
+                    cwd=primary, check=True,
+                )
+            self._edit_from(
+                primary, env, *(checkout / "src" / "lib.rs" for checkout in waived)
+            )
+            for checkout in waived[1:]:
+                ran = run_controller(
+                    ["waive", "--repo", str(checkout), "--reason", "bounded failure"],
+                    env=env,
+                )
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+            self._waive(primary, waived[0], env)
+            self.assert_allowed(self._stop_decision(primary, env))
+
+            self._edit_from(primary, env, worktree / "src" / "lib.rs")
+            self.assert_blocked(self._stop_decision(primary, env), str(worktree))
+            # A waiver covers one edit generation, so a later edit gates again.
+            self._edit_from(primary, env, waived[0] / "src" / "lib.rs")
+            self.assert_blocked(self._stop_decision(primary, env), str(waived[0]))
+
+    def test_checkout_without_a_contract_is_released_until_the_next_edit(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary, worktree, env = self._linked_worktree(tmp)
+            self._edit_from(primary, env, worktree / "src" / "lib.rs")
+            declaration = worktree / "VALIDATION.toml"
+            content = declaration.read_text(encoding="utf-8")
+            declaration.unlink()
+            self.assert_allowed(self._stop_decision(primary, env))
+            self.assertEqual(
+                list((worktree.parent / "state" / "validation-sessions").iterdir()),
+                [],
+            )
+
+            declaration.write_text(content, encoding="utf-8")
+            self._edit_from(primary, env, worktree / "src" / "lib.rs")
+            self.assert_blocked(self._stop_decision(primary, env), str(worktree))
+
+    def test_stop_keeps_a_checkout_that_another_product_still_owes(self) -> None:
+        def only_codex(
+            primary: Path, worktree: Path, claude: dict[str, str]
+        ) -> None:
+            """The checkout declares nothing for the product that stops."""
+            self.assert_allowed(self._stop_decision(primary, claude))
+
+        def both_products(
+            primary: Path, worktree: Path, claude: dict[str, str]
+        ) -> None:
+            """The product that stops has passed its own contract."""
+            with (worktree / "VALIDATION.toml").open("a", encoding="utf-8") as file:
+                file.write(
+                    '\n[[validation]]\ncontext = "other"\nproduct = "claude"\n'
+                    'commands = ["bash other.sh"]\nmarker = ".cache/other/x.ok"\n'
+                )
+            self._edit_from(primary, claude, worktree / "src" / "lib.rs")
+            self._run_declared_validation(worktree, "bash other.sh", env=claude)
+            self.assert_allowed(self._stop_decision(primary, claude))
+
+        def waived_after_codex_failed(
+            primary: Path, worktree: Path, claude: dict[str, str]
+        ) -> None:
+            declaration = worktree / "VALIDATION.toml"
+            declaration.write_text(
+                declaration.read_text(encoding="utf-8").replace(
+                    'product = "codex"\n', ""
+                ),
+                encoding="utf-8",
+            )
+            self._declared_script(worktree, "exit 3")
+            self.assertTrue(
+                self._submit_bash(
+                    primary,
+                    {**claude, "AGENT_RUNTIME_PRODUCT": "codex"},
+                    f"cd {worktree} && bash scripts/ci/all.sh",
+                )
+            )
+            self._waive(primary, worktree, claude)
+            self.assert_allowed(self._stop_decision(primary, claude))
+
+        for settle in (only_codex, both_products, waived_after_codex_failed):
+            with self.subTest(settle=settle.__name__), (
+                tempfile.TemporaryDirectory()
+            ) as tmp:
+                primary, worktree, claude = self._linked_worktree(tmp)
+                codex = {**claude, "AGENT_RUNTIME_PRODUCT": "codex"}
+                declaration = worktree / "VALIDATION.toml"
+                declaration.write_text(
+                    declaration.read_text(encoding="utf-8").replace(
+                        'context = "project-dev"\n',
+                        'context = "project-dev"\nproduct = "codex"\n',
+                    ),
+                    encoding="utf-8",
+                )
+                self._edit_from(primary, codex, worktree / "src" / "lib.rs")
+                settle(primary, worktree, claude)
+                self.assert_blocked(
+                    self._stop_decision(primary, codex), "bash scripts/ci/all.sh"
+                    if settle is not waived_after_codex_failed
+                    else "routing review required",
+                )
 
     def test_waiver_from_the_session_shell_survives_other_writers_commits(
         self,

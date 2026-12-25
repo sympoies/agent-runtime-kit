@@ -28,7 +28,6 @@ import re
 import shlex
 import stat
 import sys
-from collections.abc import Iterable
 from typing import Any
 
 # Codex may execute hooks through a source symlink; keep the checkout clean.
@@ -42,6 +41,7 @@ from hook_common import (
     command_ran_marker,
     command_ran_marker_candidates,
     emit_block,
+    env_enabled,
     forget_session_checkout,
     git_toplevel,
     is_checkout_root,
@@ -52,6 +52,7 @@ from hook_common import (
     session_checkouts,
     session_id_from_payload,
     session_marker_key,
+    SUPPRESS_ENVS,
     touch_marker,
     validation_command_target_key,
     invalid_declaration_reason,
@@ -62,11 +63,6 @@ from hook_common import (
     validation_tombstone_dir,
 )
 
-SUPPRESS_ENVS = (
-    "AGENT_RUNTIME_SUPPRESS_FINISH_GATE",
-    "AGENT_KIT_SUPPRESS_FINISH_GATE",
-    "CLAUDE_KIT_SUPPRESS_FINISH_GATE",
-)
 WAIVER_ENVS = (
     "AGENT_RUNTIME_VALIDATION_WAIVER",
     "AGENT_KIT_VALIDATION_WAIVER",
@@ -114,14 +110,6 @@ def recovery_lane() -> str:
         if os.path.isfile(candidate):
             return candidate
     return _RECOVERY_LANE_RELATIVE
-
-
-def env_enabled(names: Iterable[str]) -> bool:
-    for name in names:
-        value = os.environ.get(name, "")
-        if value and value != "0":
-            return True
-    return False
 
 
 def regular_file_mtime(path: str) -> float | None:
@@ -322,6 +310,50 @@ def session_namespace_has_state(markers: dict[str, str]) -> bool:
         )
     except OSError:
         return False
+
+
+def other_product_owes(
+    repo_root: str,
+    active_session_key: str,
+    active_product: str,
+    tombstones: list[dict[str, Any]],
+) -> bool:
+    """Whether this session has state here that only another product settles."""
+    if any(
+        tombstone["session_key"] == active_session_key
+        and tombstone["product"] != active_product
+        for tombstone in tombstones
+    ):
+        return True
+    active = {
+        contract["marker"] for contract in load_validation_contracts(repo_root)[0]
+    }
+    for contract in load_validation_contracts(repo_root, every_product=True)[0]:
+        try:
+            markers = validation_marker_set(
+                repo_root, contract["marker"], session_key=active_session_key
+            )
+        except ValueError:
+            return True
+        if contract["marker"] not in active:
+            if os.path.lexists(markers["dirty"]):
+                return True
+            continue
+        try:
+            names = os.listdir(markers["dir"])
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+        if any(
+            product != active_product
+            for name in names
+            for _stem, product in session_command_state_owners(
+                name, {markers["stem"]}
+            )
+        ):
+            return True
+    return False
 
 
 def cleanup_failure_reason(repo_root: str) -> str:
@@ -754,11 +786,20 @@ def checkout_block_reason(
         if tombstone["product"] == active_product
         and tombstone_binds_session(tombstone, active_session_key)
     ]
+
+    def release_checkout() -> None:
+        """Free this checkout's place; the next edit records it again."""
+        if active_session_key and not other_product_owes(
+            repo_root, active_session_key, active_product, tombstones
+        ):
+            forget_session_checkout(repo_root, active_session_key)
+
     if not contracts:
         if invalid_tombstones:
             return unsafe_tombstone_reason(repo_root, invalid_tombstones)
         if active_tombstones:
             return unmatched_tombstone_reason(repo_root, active_tombstones)
+        release_checkout()
         return None
     tombstones_by_contract: dict[str, list[dict[str, Any]]] = {}
     for tombstone in tombstones:
@@ -969,11 +1010,10 @@ def checkout_block_reason(
                 cleanup_failed = True
         if cleanup_failed:
             return cleanup_failure_reason(repo_root)
-        # Another product can still owe validation for this session's edits.
-        if active_session_key and not any(
+        if not any(
             session_namespace_has_state(markers) for markers in contract_markers
         ):
-            forget_session_checkout(repo_root, active_session_key)
+            release_checkout()
         return None
 
     # A structured waiver is authorized out-of-band by a controller, so it stays
@@ -1001,6 +1041,8 @@ def checkout_block_reason(
             return routing_review_reason(
                 repo_root, persistence_failed=persistence_failed
             )
+        if waived_structurally:
+            release_checkout()
         return None
 
     return reason(repo_root, contracts, outstanding, lane_session)
