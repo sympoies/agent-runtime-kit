@@ -10,6 +10,7 @@ from shared_hook_helpers import (
     HookTestCase,
     Path,
     REPO_ROOT,
+    command_event_payload,
     command_payload,
     concurrent,
     hashlib,
@@ -850,6 +851,135 @@ class ValidationCoordinationTests(HookTestCase):
 
             self._run_declared_validation(worktree, "bash scripts/ci/all.sh", env=env)
             self.assert_allowed(self._stop_decision(primary, env))
+
+    def _submit_bash(self, cwd: Path, env: dict[str, str], command: str) -> bool:
+        """Submit one Bash call and run it; whether the hook approved it."""
+        code, decision, stderr = run_hook(
+            "finish-line-record.py",
+            command_event_payload("PreToolUse", command),
+            cwd=cwd,
+            env=env,
+        )
+        self.assertEqual(code, 0, stderr)
+        output = (decision or {}).get("hookSpecificOutput")
+        if isinstance(output, dict):
+            self.assertEqual(output["permissionDecision"], "allow")
+            command = output["updatedInput"]["command"]
+        subprocess.run(
+            ["bash", "-c", command], cwd=cwd, capture_output=True, check=False
+        )
+        return output is not None
+
+    @staticmethod
+    def _declared_script(checkout: Path, body: str) -> None:
+        script = checkout / "scripts" / "ci" / "all.sh"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text(f"{body}\n", encoding="utf-8")
+
+    def test_cd_run_in_linked_worktree_settles_only_that_worktree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary, worktree, env = self._linked_worktree(tmp)
+            other = worktree.parent / "other tree"
+            subprocess.run(
+                ["git", "worktree", "add", "-q", "--detach", str(other)],
+                cwd=primary, check=True,
+            )
+            self._edit_from(
+                primary,
+                env,
+                *(tree / "src" / "lib.rs" for tree in (primary, worktree, other)),
+            )
+            declared = "bash scripts/ci/all.sh"
+
+            self._declared_script(worktree, "exit 3")
+            self.assertTrue(
+                self._submit_bash(primary, env, f"cd {worktree} && {declared}")
+            )
+            decision = self._stop_decision(primary, env)
+            self.assert_blocked(decision, f"current directory: {worktree}")
+            self.assert_blocked(decision, "failed with exit code 3")
+
+            self._declared_script(worktree, "exit 0")
+            self.assertTrue(
+                self._submit_bash(primary, env, f"cd {worktree} && {declared}")
+            )
+            decision = self._stop_decision(primary, env)
+            self.assert_blocked(decision, "Code was edited in primary")
+            self.assert_blocked(decision, f"current directory: {other}")
+            assert decision is not None
+            self.assertNotIn(str(worktree), str(decision["reason"]))
+
+            self._declared_script(other, "exit 0")
+            self.assertTrue(
+                self._submit_bash(primary, env, f"cd '{other}' && {declared}")
+            )
+            decision = self._stop_decision(primary, env)
+            assert decision is not None
+            self.assertNotIn(str(other), str(decision["reason"]))
+
+    def test_other_cd_forms_are_neither_approved_nor_credited(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary, worktree, env = self._linked_worktree(tmp)
+            self._edit_from(primary, env, worktree / "src" / "lib.rs")
+            self._declared_script(worktree, "exit 0")
+            self._declared_script(worktree / "src", "exit 0")
+            alias = worktree.parent / "alias"
+            alias.symlink_to(worktree / "src")
+            declared = "bash scripts/ci/all.sh"
+            for command in (
+                f"cd ../linked && {declared}",
+                f"WT={worktree}; cd $WT && {declared}",
+                f'cd "{worktree.parent}/${{WT:-linked}}" && {declared}',
+                f"cd {worktree}; {declared}",
+                f"cd {worktree}\n{declared}",
+                f"cd {worktree.parent} && cd {worktree} && {declared}",
+                f"cd {worktree}/src && {declared}",
+                # A shell drops `alias/..` lexically and stays outside.
+                f"cd {alias}/.. && {declared}",
+                f"cd {worktree} && {declared} && true",
+                f"cd {worktree} && {declared} || true",
+            ):
+                with self.subTest(command=command):
+                    self.assertFalse(self._submit_bash(primary, env, command))
+                    self.assert_blocked(
+                        self._stop_decision(primary, env), str(worktree)
+                    )
+
+    def test_cd_run_outside_the_current_repository_is_not_approved(self) -> None:
+        """An unknown repository must not approve the commands it declares."""
+        def clone(primary: Path, target: Path) -> None:
+            subprocess.run(
+                ["git", "clone", "-q", str(primary), str(target)], check=True
+            )
+
+        def claim_common_directory(primary: Path, target: Path) -> None:
+            target.mkdir()
+            (target / ".git").write_text(f"gitdir: {primary / '.git'}\n")
+            shutil.copy(primary / "VALIDATION.toml", target)
+
+        def replace_listed_worktree(primary: Path, target: Path) -> None:
+            subprocess.run(
+                ["git", "worktree", "add", "-q", "--detach", str(target)],
+                cwd=primary, check=True,
+            )
+            shutil.rmtree(target)
+            clone(primary, target)
+
+        for create in (clone, claim_common_directory, replace_listed_worktree):
+            with self.subTest(create=create.__name__), (
+                tempfile.TemporaryDirectory()
+            ) as tmp:
+                primary, _worktree, env = self._linked_worktree(tmp)
+                target = primary.parent / "target"
+                create(primary, target)
+                self._declared_script(target, "exit 0")
+                self._edit_from(primary, env, target / "a.py")
+                self.assertFalse(
+                    self._submit_bash(
+                        primary, env, f"cd {target} && bash scripts/ci/all.sh"
+                    )
+                )
+                self.assert_blocked(self._stop_decision(primary, env), str(target))
 
     def test_edit_outside_declared_checkouts_stays_a_noop(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

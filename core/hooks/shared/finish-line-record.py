@@ -66,6 +66,7 @@ from hook_common import (
     file_paths_from_payload,
     git_toplevel,
     is_checkout_root,
+    is_worktree_of,
     normalize_command_separators,
     read_payload,
     read_validation_edits,
@@ -1167,6 +1168,50 @@ def outcome_status_is_provable(command: str, matches: list[ValidationMatch]) -> 
     return len(segments) > 1 and all(segment in declared for segment in segments)
 
 
+def worktree_validation(
+    repo_root: str, command: str, *, session_key: str
+) -> tuple[str, list[ValidationMatch]] | None:
+    """Resolve `cd <worktree root> && <declared command>` to that worktree.
+
+    The rewrite approves the command, so only a worktree of the current
+    repository qualifies: any other repository could otherwise approve what it
+    declares itself. The path must be literal, absolute, and free of `..`, which
+    a shell resolves differently from the file system.
+    """
+    tokens = normalized_shell_tokens(command)
+    if (
+        len(tokens) < 4
+        or tokens[0] != ("word", "cd")
+        or tokens[1][0] != "word"
+        or tokens[2] != ("operator", "&&")
+    ):
+        return None
+    path = tokens[1][1]
+    if (
+        not os.path.isabs(path)
+        or os.path.normpath(path) != path.rstrip("/")
+        or any(char in SHELL_EVALUATION_SENSITIVE_CHARS for char in path)
+    ):
+        return None
+    target = os.path.realpath(path)
+    matches: list[ValidationMatch] = []
+    for contract in load_validation_contracts(target)[0]:
+        try:
+            markers = validation_marker_set(
+                target, contract["marker"], session_key=session_key
+            )
+        except ValueError:
+            continue
+        matches.extend(
+            (markers, index, declared)
+            for index, declared in enumerate(contract["commands"])
+            if normalized_shell_tokens(declared) == tokens[3:]
+        )
+    if not matches or not is_worktree_of(repo_root, target):
+        return None
+    return target, matches
+
+
 def outcome_token(payload: Mapping[str, Any], command: str) -> str:
     identity = tool_use_id(payload)
     if identity:
@@ -1725,20 +1770,23 @@ def main() -> int:
     repo_root = git_toplevel()
     if not repo_root:
         return ALLOW
-    contracts, _invalid_declarations = load_validation_contracts(repo_root)
-    if not contracts:
-        return ALLOW
-
-    matches = validation_matches(
-        repo_root, contracts, command, session_key=active_session_key
+    worktree_run = worktree_validation(
+        repo_root, command, session_key=active_session_key
     )
-    if not matches:
-        return ALLOW
-    if generated_wrapper_token(command) is not None:
-        return ALLOW
-    if not outcome_status_is_provable(command, matches):
-        emit_unprovable_validation_advisory()
-        return ALLOW
+    if worktree_run is not None:
+        repo_root, matches = worktree_run
+    else:
+        contracts, _invalid_declarations = load_validation_contracts(repo_root)
+        matches = validation_matches(
+            repo_root, contracts, command, session_key=active_session_key
+        )
+        if not matches:
+            return ALLOW
+        if generated_wrapper_token(command) is not None:
+            return ALLOW
+        if not outcome_status_is_provable(command, matches):
+            emit_unprovable_validation_advisory()
+            return ALLOW
     try:
         state_lock = acquire_validation_state_lock(repo_root)
     except OSError:

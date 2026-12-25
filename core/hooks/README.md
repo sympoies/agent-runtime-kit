@@ -169,11 +169,11 @@ The finish-line hooks credit declared validation only after an observed
 successful exit. `PreToolUse` wraps each matched Bash command with a tokenized
 EXIT recorder that persists bounded outcome metadata and preserves the command's
 status. Composite commands are credited only when their shell control flow
-consists entirely of declared validation commands, because an input rewrite also
-grants permission to the complete rewritten command. The authorization matcher
-retains operator and evaluation-sensitive quote syntax while normalizing
-harmless quoted words, so a quoted literal cannot be reinterpreted as live shell
-control flow.
+consists entirely of declared validation commands, apart from the leading `cd`
+described below, because an input rewrite also grants permission to the complete
+rewritten command. The authorization matcher retains operator and
+evaluation-sensitive quote syntax while normalizing harmless quoted words, so a
+quoted literal cannot be reinterpreted as live shell control flow.
 
 When a submitted command contains declared validation but unrelated setup or
 control flow makes the aggregate status unprovable, `PreToolUse` emits one fixed
@@ -211,10 +211,21 @@ records for the 512 sessions that edited most recently, and an older session is
 then gated only on its current checkout. Payloads without a session identifier
 have no record, so they are gated only on their current checkout.
 
-A tool call that cannot start in the other checkout can validate it with
+`cd <worktree> && <declared command>` is credited to that worktree, pass or
+fail, when it is the whole command and `<worktree>` is the literal absolute path
+of the root of a worktree of the current repository. The command must be
+declared in the worktree's own `VALIDATION.toml`. The current repository must
+list the worktree in `git worktree list`, and the worktree must use the same
+common directory; if the lookup fails, nothing is credited. Every other form
+that changes the directory stays uncredited.
+
+This is limited to one repository because a credited command is also approved:
+the rewrite skips the provider's permission prompt. A worktree's declared
+commands are approved in the same way as those of the current checkout. A
+separate clone could otherwise approve the commands that it declares itself, so
+it gets no approval and no credit. Validate it with
 `validation-recovery.py run --repo <checkout>`; the block text gives the exact
-command. A `cd` into the checkout in the same command as the declared validation
-is not credited.
+command.
 
 Code-edit hooks are also fail-closed before the edit starts when shared dirty
 state cannot be registered, preventing an unwritable marker directory from

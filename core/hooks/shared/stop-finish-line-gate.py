@@ -1036,7 +1036,11 @@ def main() -> int:
         blocked = checkout_block_reason(checkout, active_session_key, lane_session)
         if blocked:
             reasons.append(
-                f"Checkout outside the current directory: {checkout}\n{blocked}"
+                f"Checkout outside the current directory: {checkout}\n"
+                "If it is a worktree of the current repository, "
+                f"`cd {shlex.quote(checkout)} && <declared command>` as the whole "
+                "command is credited to it; for any other checkout use the "
+                f"recovery lane.\n{blocked}"
             )
     if reasons:
         emit_block("\n\n".join(reasons))

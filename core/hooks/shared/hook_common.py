@@ -1251,6 +1251,41 @@ def is_checkout_root(directory: str) -> bool:
     return top is not None and os.path.realpath(top) == directory
 
 
+def _git_output(cwd: str, *arguments: str) -> str:
+    return subprocess.run(
+        ["git", *arguments], capture_output=True, text=True, cwd=cwd, check=True
+    ).stdout
+
+
+def _git_common_dir(checkout: str) -> str:
+    common = _git_output(checkout, "rev-parse", "--git-common-dir").rstrip("\n")
+    return os.path.realpath(os.path.join(checkout, common))
+
+
+def is_worktree_of(repo_root: str, directory: str) -> bool:
+    """Whether a physical directory is a work-tree root of this repository.
+
+    The repository must list it: a `.git` file in the directory can claim any
+    common directory. The directory must also agree, because the list keeps the
+    path of a deleted worktree that something else may occupy by now.
+    """
+    try:
+        listed = [
+            os.path.realpath(line[len("worktree ") :])
+            for line in _git_output(
+                repo_root, "worktree", "list", "--porcelain"
+            ).splitlines()
+            if line.startswith("worktree ")
+        ]
+        return (
+            directory in listed
+            and is_checkout_root(directory)
+            and _git_common_dir(directory) == _git_common_dir(repo_root)
+        )
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return False
+
+
 GIT_RECOVERY_SUBCOMMANDS = frozenset(
     {"rebase", "merge", "cherry-pick", "revert", "am"}
 )
