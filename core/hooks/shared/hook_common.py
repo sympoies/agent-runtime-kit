@@ -4991,6 +4991,95 @@ def extract_command_substitutions(
     return "".join(out), bodies
 
 
+def has_zsh_expansion_flag(command: str) -> bool:
+    """Whether the shell would expand a zsh ``${(flags)name}`` in ``command``.
+
+    Text the shell keeps literal does not count: single-quoted and ``$'...'``
+    spans, escapes, comments, and here-document bodies with a quoted delimiter,
+    even when a nested shell runs them.
+    """
+    if "${(" not in command:
+        return False
+    try:
+        return _expands_zsh_flag(command)
+    except _SubstitutionTooDeep:
+        return False
+
+
+def _expands_zsh_flag(text: str, *, heredoc: bool = False) -> bool:
+    # `line` collects the current logical line without substitution bodies and
+    # comments, so only this level's here-document operators are found on it.
+    line: list[str] = []
+    double_quoted = False
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        start = index
+        if text.startswith("${(", index):
+            return True
+        if char == "\\":
+            index += 2
+        elif char == "`" and (end := _backtick_end(text, index)) >= 0:
+            if _expands_zsh_flag(_backtick_body(text[index + 1 : end], double_quoted)):
+                return True
+            index = end + 1
+            continue
+        elif (
+            text.startswith("$(", index)
+            and not text.startswith("$((", index)
+            and (end := _command_substitution_end(text, index + 2)) >= 0
+        ):
+            if _expands_zsh_flag(text[index + 2 : end]):
+                return True
+            index = end + 1
+            continue
+        elif heredoc:
+            index += 1
+        elif char == '"':
+            double_quoted = not double_quoted
+            index += 1
+        elif double_quoted:
+            index += 1
+        elif text.startswith("$'", index):
+            index += 2
+            while index < length and text[index] != "'":
+                index += 2 if text[index] == "\\" else 1
+            index += 1
+        elif char == "'":
+            end = text.find("'", index + 1)
+            index = length if end < 0 else end + 1
+        elif char == "#" and _comment_starts_at(text, index):
+            end = text.find("\n", index)
+            index = length if end < 0 else end
+            continue
+        elif char == "\n":
+            index += 1
+            operators = _heredoc_delimiters_on_line("".join(line).rstrip("\r"))
+            line = []
+            for delimiter, strip_tabs, _executed, quoted, _start in operators:
+                body_start = index
+                body_end = length
+                while index < length:
+                    line_end = text.find("\n", index)
+                    line_end = length if line_end < 0 else line_end
+                    raw = text[index:line_end].rstrip("\r")
+                    if (raw.lstrip("\t") if strip_tabs else raw) == delimiter:
+                        body_end = index
+                        index = line_end + 1
+                        break
+                    index = line_end + 1
+                if not quoted and _expands_zsh_flag(
+                    text[body_start:body_end], heredoc=True
+                ):
+                    return True
+            continue
+        else:
+            index += 1
+        line.append(text[start:index])
+    return False
+
+
 ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*")
 
 

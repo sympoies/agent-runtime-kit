@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Deny long foreground Bash calls and point the agent to run_in_background.
+"""Deny Claude Bash calls that would stall the turn.
+
+Two kinds are denied: long foreground calls, and calls with a zsh parameter
+expansion flag.
 
 Claude Code Bash calls carry a timeout (milliseconds, default 120000) and a
 run_in_background flag. A foreground call whose timeout exceeds the foreground
@@ -11,6 +14,11 @@ to the hook audit file so exceptions can be counted and the rule revisited.
 
 Cheap by design: no subprocesses and no file reads beyond the hook_common
 payload parse. The audit file is touched only when the escape hatch is used.
+
+Claude Code cannot parse a zsh flag such as ``${(f)name}``, so it opens the
+dangerous-removal dialog even in bypass mode (observed on 2.1.354) and waits
+for an answer. No allow decision or rule skips that dialog; a denial returns at
+once with a rewrite hint. This hook never approves a call.
 """
 from __future__ import annotations
 
@@ -22,11 +30,25 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from hook_common import emit_block, is_assignment, read_payload, simple_commands_with_nested_shells
+from hook_common import (
+    command_from,
+    emit_block,
+    has_zsh_expansion_flag,
+    is_assignment,
+    read_payload,
+    simple_commands_with_nested_shells,
+)
 
 ALLOW_ENV = "AGENT_RUNTIME_ALLOW_LONG_FOREGROUND"
 MAX_SECONDS_ENV = "AGENT_RUNTIME_FOREGROUND_MAX_SECONDS"
 DEFAULT_MAX_SECONDS = 180
+ZSH_FLAG_MESSAGE = (
+    "This command uses a zsh expansion flag, `${(...)...}`. Claude Code cannot "
+    "parse it and would stop for a permission prompt.\n"
+    "Rewrite it in syntax that bash and zsh both read. To loop over lines: "
+    "`while IFS= read -r line; do ...; done <<< \"$text\"`. For other flags, "
+    "use a tool such as `tr`, `sort` or `awk`."
+)
 
 
 def foreground_max_seconds() -> int:
@@ -112,6 +134,9 @@ def main() -> int:
     payload = read_payload()
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict):
+        return 0
+    if has_zsh_expansion_flag(command_from(payload)):
+        emit_block(ZSH_FLAG_MESSAGE)
         return 0
     background = tool_input.get("run_in_background")
     # True is backgrounded. An absent or False value is a foreground call to
