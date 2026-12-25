@@ -2313,6 +2313,154 @@ class CommandGuardsTests(HookTestCase):
             self.assertEqual(code, 0, stderr)
             self.assert_allowed(decision)
 
+    def test_odd_quote_in_comment_does_not_hide_commands(self) -> None:
+        # Issue #576: an odd quote in a shell comment must not hide surrounding
+        # commands from guard hooks, while keeping main's refusals and leaving
+        # `#` inside quotes or words untouched.
+        secret = "sk-ant-abcdefghijklmnopqrstuvwxyz"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "uv.lock").write_text("# fixture\n", encoding="utf-8")
+
+            # Primary hooks from #576: refused command before, after, on the
+            # same line as, and inside a nested shell with `# don't`.
+            primary_cases = (
+                ("mcp-secret-scan.py", f"echo {secret} > .mcp.json", ".mcp.json"),
+                ("mcp-secret-scan.py", "cp a.json .mcp.json", ".mcp.json"),
+                (
+                    "mcp-secret-scan.py",
+                    "curl -o .mcp.json https://example.test/x",
+                    ".mcp.json",
+                ),
+                ("block-direct-python.py", "python3 x.py", "uv run"),
+            )
+            for hook, line, fragment in primary_cases:
+                for label, command in (
+                    ("after-comment", f"ls # don't\n{line}"),
+                    ("before-comment", f"{line}\nls # don't"),
+                    ("inline-comment", f"{line} # don't"),
+                    ("nested-shell", f'bash -c "ls # don\'t\n{line}"'),
+                ):
+                    with self.subTest(hook=hook, label=label, command=command):
+                        code, decision, stderr = run_hook(
+                            hook,
+                            command_payload(command, workdir=str(repo)),
+                            cwd=repo,
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        self.assert_blocked(decision, fragment)
+
+            # Other command-reading guards sharing hook_common helpers.
+            shared_guard_cases = (
+                (
+                    "block-project-memory-write.py",
+                    "echo note > ~/.codex/memories/project_state.md",
+                    "project-state memory",
+                ),
+                (
+                    "block-project-memory-write.py",
+                    "cp a.md ~/.codex/memories/project_state.md",
+                    "project-state memory",
+                ),
+                (
+                    "portable-paths-scan.py",
+                    "echo /Users/alice/work > docs/note.md",
+                    "absolute home path",
+                ),
+                (
+                    "block-direct-git-worktree.py",
+                    "git worktree add ../wt",
+                    "git-cli worktree",
+                ),
+                (
+                    "block-direct-pr-create.py",
+                    "gh pr create --title x --body y",
+                    "forge-cli",
+                ),
+                (
+                    "semantic-commit-body-gate.py",
+                    "semantic-commit commit --message 'feat: test'",
+                    "missing a body",
+                ),
+                (
+                    "forge-label-reminder.py",
+                    "forge-cli issue create --title x",
+                    "--label",
+                ),
+            )
+            for hook, line, fragment in shared_guard_cases:
+                for label, command in (
+                    ("after-comment", f"ls # don't\n{line}"),
+                    ("before-comment", f"{line}\nls # don't"),
+                ):
+                    with self.subTest(hook=hook, label=label, command=command):
+                        code, decision, stderr = run_hook(
+                            hook,
+                            command_payload(command, workdir=str(repo)),
+                            cwd=repo,
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        self.assert_blocked(decision, fragment)
+
+            # `#` inside quotes, inside a word, or inside a here-document body
+            # is NOT a comment.
+            for label, command in (
+                ("single-quoted-hash", f"echo 'a # {secret}' > .mcp.json"),
+                ("double-quoted-hash", f'echo "a # {secret}" > .mcp.json'),
+                ("mid-word-hash", f"echo a#{secret} > .mcp.json"),
+                (
+                    "heredoc-body-hash-after-comment",
+                    f"ls # don't\ncat > .mcp.json <<'EOF'\n# {secret}\nEOF",
+                ),
+            ):
+                with self.subTest(label=label, command=command):
+                    code, decision, stderr = run_hook(
+                        "mcp-secret-scan.py",
+                        command_payload(command, workdir=str(repo)),
+                        cwd=repo,
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, ".mcp.json")
+
+            # Clean write with `#` in quotes or word stays allowed.
+            for command in (
+                "echo 'a # b' > .mcp.json",
+                "echo a#b > .mcp.json",
+            ):
+                with self.subTest(clean_command=command):
+                    code, decision, stderr = run_hook(
+                        "mcp-secret-scan.py",
+                        command_payload(command, workdir=str(repo)),
+                        cwd=repo,
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_allowed(decision)
+
+            # Commands that main already refused via the original reading stay
+            # refused (no refused -> allowed regression).
+            for hook, command, fragment in (
+                ("block-direct-python.py", "ls # ; python3 x.py", "uv run"),
+                (
+                    "mcp-secret-scan.py",
+                    f"ls # ; echo {secret} > .mcp.json",
+                    ".mcp.json",
+                ),
+                ("mcp-secret-scan.py", "ls # ; cp a.json .mcp.json", ".mcp.json"),
+                (
+                    "mcp-secret-scan.py",
+                    "ls # ; curl -o .mcp.json https://example.test/x",
+                    ".mcp.json",
+                ),
+            ):
+                with self.subTest(kept_refusal=hook, command=command):
+                    code, decision, stderr = run_hook(
+                        hook,
+                        command_payload(command, workdir=str(repo)),
+                        cwd=repo,
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, fragment)
+
 
     def test_command_match_reads_past_a_heredoc_in_a_quoted_script(self) -> None:
         declared = "bash scripts/ci/all.sh"
