@@ -109,37 +109,49 @@ def is_privileged_run(invocation: list[str]) -> bool:
     return False
 
 
-def ssh_remote_command(arguments: list[str]) -> str:
-    """Return the remote command; ssh joins its words into one shell string."""
+def skip_ssh_options(words: list[str]) -> list[str]:
     index = 0
-    host_seen = False
-    while index < len(arguments):
-        token = arguments[index]
-        if token == "--":
-            index += 1 if host_seen else 2
-            break
-        if token.startswith("-"):
-            value_at = next(
-                (at for at, letter in enumerate(token) if letter in SSH_OPTIONS_WITH_VALUE),
-                None,
-            )
-            index += 2 if value_at == len(token) - 1 else 1
-            continue
-        if host_seen:
-            break
-        host_seen = True
-        index += 1
-    return " ".join(arguments[index:])
+    while index < len(words) and words[index].startswith("-") and words[index] != "--":
+        value_at = next(
+            (at for at, letter in enumerate(words[index]) if letter in SSH_OPTIONS_WITH_VALUE),
+            None,
+        )
+        index += 2 if value_at == len(words[index]) - 1 else 1
+    return words[index:]
 
 
-def shell_source(invocation: list[str]) -> str | None:
-    """Return the shell string that this command runs, here or over ssh."""
+def ssh_remote_commands(arguments: list[str]) -> list[str]:
+    """Return each possible remote command; ssh joins its words into one string."""
+    commands = []
+    words = skip_ssh_options(arguments)
+    while words:
+        if words[0] == "--":
+            words = words[1:]
+        remote = skip_ssh_options(words[1:])
+        commands.append(" ".join(remote[1:] if remote[:1] == ["--"] else remote))
+        # An expansion is the host, or it holds options and the host follows.
+        if not words or not EXPANSION.fullmatch(words[0]):
+            break
+        words = skip_ssh_options(words[1:])
+    return commands
+
+
+def shell_sources(invocation: list[str]) -> list[str]:
+    """Return the shell strings that this command can run, here or over ssh."""
     name = basename(invocation[0])
     if name == "ssh":
-        return ssh_remote_command(invocation[1:])
-    if name in SHELL_STRING_COMMANDS:
-        return shell_c_payload(invocation)
-    return nested_shell_payload(invocation)
+        return ssh_remote_commands(invocation[1:])
+    if name not in SHELL_STRING_COMMANDS:
+        return [nested_shell_payload(invocation) or ""]
+    for index, token in enumerate(invocation):
+        option, has_value, value = token.partition("=")
+        if option == "--command":
+            return [value] if has_value else invocation[index + 1:index + 2]
+    payload = shell_c_payload(invocation)
+    if payload is None and name == "sg":
+        # `sg GROUP COMMAND` does not need -c.
+        payload = invocation[-1]
+    return [payload or ""]
 
 
 def runs_privileged_container(command: str) -> bool:
@@ -169,7 +181,7 @@ def runs_privileged_container(command: str) -> bool:
             for candidate in candidates:
                 if is_privileged_run(candidate):
                     return True
-                pending.append(shell_source(candidate) or "")
+                pending += shell_sources(candidate)
     return False
 
 

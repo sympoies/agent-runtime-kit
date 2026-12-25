@@ -1036,6 +1036,13 @@ class BlockHooksTests(HookTestCase):
             "ssh host.test docker run --privileged x",
             "remote-cli exec host.test -- docker run --privileged x",
             "ssh -p 22 host.test -l me docker run --privileged x",
+            # An expansion can be ssh options or the host.
+            "ssh $SSH_OPTS host.test 'docker run --privileged x'",
+            "ssh \"${SSH_OPTS[@]}\" host.test 'docker run --privileged x'",
+            "ssh $(cat opts) -p 22 host.test docker run --privileged x",
+            "ssh $HOST docker run --privileged x",
+            "ssh $SSH_OPTS $HOST 'cd /srv && docker run --privileged x'",
+            "timeout 60 ssh $SSH_OPTS host.test 'docker run --privileged x'",
             # A shell string or ssh behind a launcher.
             "timeout 60 ssh host.test 'docker run --privileged x'",
             "timeout 60 bash -c 'docker run --privileged x'",
@@ -1045,7 +1052,10 @@ class BlockHooksTests(HookTestCase):
             "setsid stdbuf -oL docker run --privileged x",
             "flock /tmp/l -c 'docker run --privileged x'",
             "sg docker -c 'docker run --privileged x'",
+            "sg docker 'docker run --privileged x'",
             "sudo su -c 'docker run --privileged x' me",
+            "su --command 'docker run --privileged x' me",
+            "flock /tmp/l --command='docker run --privileged x'",
             # An expansion or a redirection is not the image.
             "docker run $EXTRA --privileged x",
             'docker run "${ARGS[@]}" --privileged x',

@@ -927,13 +927,16 @@ message lists alternatives: a fake `systemctl` result, `systemd-analyze verify`,
 
 The check covers direct commands, shell strings, `ssh`, and commands behind
 `sudo`, `flock`, `remote-cli`, `setsid`, `sg`, `stdbuf`, `su`, `systemd-run` and
-`timeout`, also in combination. A word that is only an expansion can hold
-options, so `docker run $IMAGE --privileged` is refused too. A command with more
-than 32 nested shell strings that mention the flag is refused unread.
+`timeout`, also in combination. A command with more than 32 nested shell strings
+that mention the flag is refused unread.
+
+A word that is only an expansion can hold options, so two harmless forms are
+refused too: `docker run $IMAGE --privileged`, and a search for the text over
+`ssh $HOST`. Write the host name out for such a search.
 
 It does not read scripts, Compose files or a here-document sent to a remote
-shell. It does not see a command name held in a variable, or a command behind a
-launcher that is not listed. It does not check `docker start` or `docker restart`
+shell. It does not see a command name or the flag held in a variable, or a
+command behind a launcher that is not listed. It does not check `docker start` or `docker restart`
 of an existing container. There is no allowlist or override. A script that needs
 a privileged container is reviewed in its own repository.
 
