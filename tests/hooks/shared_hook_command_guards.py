@@ -2525,14 +2525,79 @@ class CommandGuardsTests(HookTestCase):
         for label, command in (
             ("arithmetic-cmd", "(( a = 1 # don't ))"),
             ("arithmetic-exp", "echo $(( 1 + 2 # don't ))"),
-            ("double-bracket", "[[ $x == # ]]"),
+            ("double-bracket-pattern", "[[ $x =~ (a| #b) ]]"),
             ("array-mid-word", "arr=(a#b)"),
             ("extglob", "echo @(a|#b)"),
             ("extglob-spaced", "echo @(a | # b)"),
+            ("extglob-nested", "echo @((a)| #b)"),
+            ("zsh-glob-flag", "ls (#i)x"),
         ):
             with self.subTest(verbatim=label, command=command):
                 self.assertEqual(hook_common.strip_shell_comments(command), command)
 
+    def test_strict_guards_read_past_a_hash_in_a_nested_pattern(self) -> None:
+        # The `#` in these patterns is not a comment, and a strict guard has no
+        # second reading that could still see the command after it.
+        for hook, line, fragment in (
+            ("block-direct-git-commit.py", "git commit -m x", "semantic-commit"),
+            (
+                "block-privileged-containers.py",
+                "docker run --privileged alpine",
+                "--privileged",
+            ),
+            ("block-sensitive-file-reads.py", "cat ~/.ssh/id_rsa", "file read blocked"),
+        ):
+            for label, command in (
+                ("extglob", f"shopt -s extglob\necho @((a)| #b); {line}"),
+                ("zsh", f"setopt nonomatch\necho x((a)| #b); {line}"),
+            ):
+                with self.subTest(hook=hook, label=label, command=command):
+                    code, decision, stderr = run_hook(hook, command_payload(command))
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, fragment)
+
+    def test_odd_quote_in_comment_after_any_word_start_hides_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "uv.lock").write_text("# fixture\n", encoding="utf-8")
+            for hook, line, fragment in (
+                ("block-direct-python.py", "python3 x.py", "uv run"),
+                (
+                    "block-direct-git-worktree.py",
+                    "git worktree add ../wt",
+                    "git-cli worktree",
+                ),
+            ):
+                for label, command in (
+                    ("after-open-paren", f"(# don't\n{line})"),
+                    ("after-close-paren", f"(ls)# don't\n{line}"),
+                    ("after-pipe", f"ls |# don't\n{line}"),
+                    ("after-continuation", f"ls \\\n# don't\n{line}"),
+                    ("negated-subshell", f"!(ls # don't\n{line})"),
+                    ("before-backtick-end", f"echo `ls # don't\n`\n{line}"),
+                    ("in-backticks", f"echo `ls # don't\n{line}`"),
+                    ("in-double-bracket", f"[[ -n a # don't\n]]\n{line}"),
+                    ("shell-heredoc", f"bash <<EOF\nls # don't\n{line}\nEOF"),
+                    ("heredoc-sub", f"cat <<EOF\n$(ls # don't\n)\nEOF\n{line}"),
+                    ("piped-heredoc", f"cat <<'EOF' | bash\nls # don't\n{line}\nEOF"),
+                    ("expanded-comment", f"bash <<EOF\nls # don't $({line})\nEOF"),
+                    ("after-nested-pattern", f"echo x((a)| #b); {line} # don't"),
+                ):
+                    if (hook, label) == (
+                        "block-direct-git-worktree.py",
+                        "negated-subshell",
+                    ):
+                        # This guard reads `!(a)` as one word, with or without
+                        # a comment in it.
+                        continue
+                    with self.subTest(hook=hook, label=label, command=command):
+                        code, decision, stderr = run_hook(
+                            hook,
+                            command_payload(command, workdir=str(repo)),
+                            cwd=repo,
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        self.assert_blocked(decision, fragment)
 
     def test_command_match_reads_past_a_heredoc_in_a_quoted_script(self) -> None:
         declared = "bash scripts/ci/all.sh"
