@@ -4601,37 +4601,18 @@ def _comment_starts_at(text: str, index: int, start: int = 0) -> bool:
     return backslashes % 2 == 0
 
 
-_SUBSHELL_PRECEDING_KEYWORDS = frozenset(
-    {"!", "{", "then", "do", "else", "elif", "time"}
-)
-
-
 def _open_paren_kind(text: str, index: int) -> str:
-    """Classify an unquoted ``(`` at ``index`` as ``subshell`` or ``other``.
+    """Classify an unquoted ``(`` at ``index`` as ``other`` (extglob) or ``subshell``.
 
-    Only a plain subshell ``( ... )`` at command position treats an unquoted
-    ``#`` at word start as a shell comment. Array assignments (``arr=(...)``),
-    extglob patterns (``@(a|#b)``), and argument-position parentheses return
-    ``other`` so ``#`` inside them stays verbatim.
+    Extglob patterns (``?(...)``, ``*(...)``, ``+(...)``, ``@(...)``, ``!(...)``)
+    return ``other`` so ``#`` inside them stays verbatim. Other single ``(``
+    groups (subshells, process substitutions, array literals) treat an unquoted
+    word-start ``#`` as a shell comment; arithmetic ``(( ... ))`` / ``$(( ... ))``
+    and ``[[ ... ]]`` are handled separately.
     """
-    if index == 0:
-        return "subshell"
-    prev = text[index - 1]
-    if prev in ";|&(\n{":
-        return "subshell"
-    if prev not in " \t":
+    if index > 0 and text[index - 1] in "?*+@!":
         return "other"
-    cursor = index - 1
-    while cursor >= 0 and text[cursor] in " \t":
-        cursor -= 1
-    if cursor < 0 or text[cursor] in ";|&(\n{":
-        return "subshell"
-    end = cursor + 1
-    while cursor >= 0 and text[cursor] not in " \t\n;&|(){}":
-        cursor -= 1
-    if text[cursor + 1 : end] in _SUBSHELL_PRECEDING_KEYWORDS:
-        return "subshell"
-    return "other"
+    return "subshell"
 
 
 def strip_shell_comments(command: str) -> str:
@@ -4641,11 +4622,11 @@ def strip_shell_comments(command: str) -> str:
     ``extract_command_substitutions(..., drop_comments=True)`` without
     rewriting command substitutions, so comment prose containing an odd quote
     (such as ``ls # don't``) cannot break tokenization of surrounding commands.
-    Comments inside plain subshells ``( ... )`` and ``$(...)`` bodies are also
-    stripped, while ``#`` inside quotes, inside a word, inside ``${...}`` /
-    ``[[ ... ]]`` / arithmetic ``(( ... ))`` / ``$(( ... ))`` / array or
-    extglob parentheses, or inside non-executed here-document bodies is kept
-    verbatim.
+    Comments inside parenthesized shell lists (subshells, process substitutions,
+    array literals) and ``$(...)`` bodies are also stripped, while ``#`` inside
+    quotes, inside a word, inside ``${...}`` / ``[[ ... ]]`` / arithmetic
+    ``(( ... ))`` / ``$(( ... ))`` / extglob parentheses, or inside
+    non-executed here-document bodies is kept verbatim.
     """
     if "#" not in command:
         return command
