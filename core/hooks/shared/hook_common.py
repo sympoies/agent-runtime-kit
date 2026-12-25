@@ -2845,12 +2845,13 @@ _EXPANDED_WORD_RE = re.compile(r"[$`*?[(<]|\{.*(?:,|\.\.)", re.DOTALL)
 
 
 def _redirection_readings(
-    words: list[str], marker: str, notes: _SyntaxNotes
+    words: list[str], marker: str, notes: _SyntaxNotes, command_line: str
 ) -> list[SimpleCommand]:
     """Return the commands that a shell can read in marked ``words``.
 
     If there are more than the limits above allow, an ``UNREADABLE_PUSH_COMMAND``
-    stands for those that are left out.
+    stands for those that are left out, unless none of them can be, or affect, a
+    Git command. ``command_line`` is the whole text that the words come from.
     """
     readings: list[SimpleCommand] = []
     finding = ""
@@ -2942,7 +2943,10 @@ def _redirection_readings(
                 commands.append(ended_before)
                 start()
         readings.extend(c for c in commands if c and c not in readings)
-    if left_out:
+    if left_out and (
+        any(word and _EXPANDED_WORD_RE.search(word) for word, _ in marked)
+        or _GOVERNED_WORD_RE.search(_unquoted_words(command_line))
+    ):
         readings.append(SimpleCommand((UNREADABLE_PUSH_COMMAND, left_out)))
     for command in readings:
         command.syntax_finding = finding
@@ -6333,14 +6337,6 @@ def scoped_simple_commands_with_nested_shells(
                 inner = (*scope, next(scope_ids))
                 visit(body, depth, inner, nesting + 1, with_comments)
 
-        def can_matter(tokens: list[str]) -> bool:
-            """Whether a command that is left out can be, or affect, a Git command."""
-            return any(
-                _EXPANDED_WORD_RE.search(token)
-                for token in tokens
-                if not token.startswith(marker)
-            ) or bool(_GOVERNED_WORD_RE.search(_unquoted_words(command)))
-
         notes.spellings = [as_typed(text) for text in notes.spellings]
         parsed = _checked_simple_commands(rewritten)
         if parsed is None:
@@ -6356,10 +6352,10 @@ def scoped_simple_commands_with_nested_shells(
                 for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(token)
             )
             for words in (
-                _redirection_readings(tokens, marker, notes) if marker else [tokens]
+                _redirection_readings(tokens, marker, notes, command)
+                if marker
+                else [tokens]
             ):
-                if words[0] == UNREADABLE_PUSH_COMMAND and not can_matter(tokens):
-                    continue
                 commands.append((words, scope))
                 payload = nested_shell_payload(invocation_tokens(words))
                 if payload:
