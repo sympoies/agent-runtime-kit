@@ -58,8 +58,8 @@ LAUNCHERS = {"flock", "remote-cli", "setsid", "stdbuf", "systemd-run", "timeout"
 # Not shells, but `-c` takes a shell string.
 SHELL_STRING_COMMANDS = {"flock", "sg", "su"}
 # Command words worth reading behind a launcher.
-INSPECTED = {"docker", "ssh"} | SHELL_HEREDOC_EXECUTORS | SHELL_STRING_COMMANDS
-SSH_OPTIONS_WITH_VALUE = set("BbcDEeFIiJLlmOopQRSWw")
+INSPECTED = {"docker", "eval", "ssh"} | SHELL_HEREDOC_EXECUTORS | SHELL_STRING_COMMANDS
+SSH_OPTIONS_WITH_VALUE = set("BbcDEeFIiJLlmOoPpQRSWw")
 # More shell strings than this in one command are refused unread.
 MAX_SOURCES = 32
 
@@ -145,7 +145,7 @@ def shell_sources(invocation: list[str]) -> list[str]:
         return [nested_shell_payload(invocation) or ""]
     for index, token in enumerate(invocation):
         option, has_value, value = token.partition("=")
-        if option == "--command":
+        if option in {"--command", "--session-command"}:
             return [value] if has_value else invocation[index + 1:index + 2]
     payload = shell_c_payload(invocation)
     if payload is None and name == "sg":
