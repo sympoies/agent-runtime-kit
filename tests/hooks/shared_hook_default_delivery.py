@@ -2304,6 +2304,7 @@ class DefaultDeliveryTests(HookTestCase):
                 "10>log >! cd 10>log 10>log /tmp; git push origin HEAD:feat/x",
                 refused,
             ),
+            ("11>a 11>a 11>a >&-/usr/bin/gi[t] push origin HEAD:main", refused),
             # A finding survives each wrapper.
             ("env A=1 git push origin $SRC:refs/heads/feat/x", unverified),
             ("timeout 5 git push origin $SRC:refs/heads/feat/x", unverified),

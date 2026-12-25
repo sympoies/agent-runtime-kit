@@ -2840,6 +2840,8 @@ _GROUP_START_LIMIT = 4
 # limit, only two readings are left.
 _UNCERTAIN_WORD_LIMIT = 3
 _GOVERNED_WORD_RE = re.compile(r"(?<![\w.-])(?:git|semantic-commit)(?![\w.-])")
+# A word that a shell expands. A brace expansion needs `,` or `..`.
+_EXPANDED_WORD_RE = re.compile(r"[$`*?[(<]|\{.*(?:,|\.\.)", re.DOTALL)
 
 
 def _redirection_readings(
@@ -6334,7 +6336,7 @@ def scoped_simple_commands_with_nested_shells(
         def can_matter(tokens: list[str]) -> bool:
             """Whether a command that is left out can be, or affect, a Git command."""
             return any(
-                "$" in token or "`" in token
+                _EXPANDED_WORD_RE.search(token)
                 for token in tokens
                 if not token.startswith(marker)
             ) or bool(_GOVERNED_WORD_RE.search(_unquoted_words(command)))
