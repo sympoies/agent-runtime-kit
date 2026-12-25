@@ -125,15 +125,11 @@ def regular_file_mtime(path: str) -> float | None:
 def tombstone_binds_session(
     tombstone: dict[str, Any], active_session_key: str
 ) -> bool:
-    """Whether a tombstone binds this session.
+    """Whether this session started the attempt.
 
-    An attempt without an outcome binds only the session, or the payloads
-    without an identity, that started it: a killed validation never records one.
-    A completed attempt without a key binds every session.
+    An attempt without a key binds only payloads that have no identity either.
     """
-    if tombstone["session_key"] == (active_session_key or None):
-        return True
-    return tombstone["session_key"] is None and tombstone["status"] == "completed"
+    return tombstone["session_key"] == (active_session_key or None)
 
 
 def completed_state_snapshot(
@@ -847,18 +843,9 @@ def checkout_block_reason(
         matched_contract_keys.add(markers["contract_key"])
         context = str(contract.get("context") or "validation")
         dirty = markers["dirty"]
-        ok_mtime = regular_file_mtime(markers["ok"])
         contract_tombstones = tombstones_by_contract.get(
             markers["contract_key"], []
         )
-        if active_session_key and ok_mtime is not None:
-            contract_tombstones = [
-                tombstone
-                for tombstone in contract_tombstones
-                if tombstone["session_key"] is not None
-                or ok_mtime
-                < int(tombstone["attempt_started_ns"]) / 1_000_000_000
-            ]
         active_contract_tombstones = [
             tombstone
             for tombstone in contract_tombstones

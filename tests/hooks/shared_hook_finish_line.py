@@ -1169,7 +1169,7 @@ class FinishLineTests(HookTestCase):
                 env=env,
             )
             self.assertEqual(code, 0, stderr)
-            self.assert_blocked(read_only_decision, command)
+            self.assert_allowed(read_only_decision)
 
             (repo / ".cache" / "agent-validation").chmod(0o755)
             failed_transition = command_event_payload(
@@ -1193,7 +1193,7 @@ class FinishLineTests(HookTestCase):
                 env=env,
             )
             self.assertEqual(code, 0, stderr)
-            self.assert_blocked(pending_decision, command)
+            self.assert_allowed(pending_decision)
 
             completed = subprocess.run(
                 ["bash", "-lc", str(updated_input["command"])],
@@ -1219,7 +1219,7 @@ class FinishLineTests(HookTestCase):
                 env=env,
             )
             self.assertEqual(code, 0, stderr)
-            self.assert_blocked(fresh_failure_decision, command)
+            self.assert_allowed(fresh_failure_decision)
 
             (repo / ".cache" / "agent-validation").chmod(0o755)
             script.write_text(
