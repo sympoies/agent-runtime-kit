@@ -14,6 +14,9 @@
   zsh, bash and dash do was no longer needed. Each uncertain word is read
   independently, because one choice for all of them allowed a push that bash
   runs.
+- A command with too many uncertain words to read every way is refused if its
+  command line names Git. Review found that a limit note from an earlier command
+  hid the limit of a later push.
 - Correction to the entry about unreadable push syntax of the same day: it says
   that no allowed push reached the default branch. One could: `{ git push
   origin }` in zsh. The hook also allowed it before that change.

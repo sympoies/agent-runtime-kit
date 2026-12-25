@@ -2834,19 +2834,25 @@ def _mark_redirections(
 
 
 # Commands that can start after one of the groups in a command. The last start
-# is always read; a push with more groups than this is refused.
+# is always read. Past this limit, ``_redirection_readings`` leaves some out.
 _GROUP_START_LIMIT = 4
-# Uncertain words that are read both ways, independently of each other. A push
-# with more of them is refused.
+# Uncertain words that are read both ways, independently of each other. Past this
+# limit, only two readings are left.
 _UNCERTAIN_WORD_LIMIT = 3
+_GOVERNED_WORD_RE = re.compile(r"(?<![\w.-])(?:git|semantic-commit)(?![\w.-])")
 
 
 def _redirection_readings(
     words: list[str], marker: str, notes: _SyntaxNotes
 ) -> list[SimpleCommand]:
-    """Return the commands that a shell can read in marked ``words``."""
+    """Return the commands that a shell can read in marked ``words``.
+
+    If there are more than the limits above allow, an ``UNREADABLE_PUSH_COMMAND``
+    stands for those that are left out.
+    """
     readings: list[SimpleCommand] = []
     finding = ""
+    left_out = ""
 
     def spelling(tag: str) -> str:
         number = tag.split("~")[1:2]
@@ -2882,7 +2888,7 @@ def _redirection_readings(
         *((passed, not passed) for passed in first)
     )
     if len(first) > _UNCERTAIN_WORD_LIMIT:
-        notes.leave_unclosed(finding, " ".join(words))
+        left_out = finding
         choices = ((False,) * len(first), (True,) * len(first))
     for choice in choices:
         passed = iter(choice)
@@ -2895,9 +2901,9 @@ def _redirection_readings(
 
         def start(*words_after: str) -> None:
             """Let another command start here, and keep reading the others."""
-            nonlocal current
-            if len(current) > _GROUP_START_LIMIT and not notes.unclosed:
-                notes.leave_unclosed("(", " ".join(words))
+            nonlocal current, left_out
+            if len(current) > _GROUP_START_LIMIT:
+                left_out = left_out or ended or "("
             commands.append(SimpleCommand(words_after))
             current = [*current[:_GROUP_START_LIMIT], commands[-1]]
 
@@ -2934,6 +2940,8 @@ def _redirection_readings(
                 commands.append(ended_before)
                 start()
         readings.extend(c for c in commands if c and c not in readings)
+    if left_out:
+        readings.append(SimpleCommand((UNREADABLE_PUSH_COMMAND, left_out)))
     for command in readings:
         command.syntax_finding = finding
     return readings
@@ -4520,10 +4528,15 @@ def _escape_word_operators(text: str) -> str:
     return "".join(out)
 
 
+def _unquoted_words(text: str) -> str:
+    """Return ``text`` without quotes, so that each word can be searched."""
+    # A word can also follow the operator `>&-`.
+    return re.sub(r"\\\n|[\\'\"]", "", text).replace("&-", "& ")
+
+
 def _mentions_push(text: str) -> bool:
     """Whether ``git`` and then ``push`` occur as words, however quoted."""
-    # A word can also follow the operator `>&-`.
-    plain = re.sub(r"\\\n|[\\'\"]", "", text).replace("&-", "& ")
+    plain = _unquoted_words(text)
     git = re.search(r"(?<![\w.-])git(?![\w.-])", plain)
     return bool(
         git and re.compile(r"(?<![\w-])push(?![\w-])").search(plain, git.end())
@@ -6318,6 +6331,14 @@ def scoped_simple_commands_with_nested_shells(
                 inner = (*scope, next(scope_ids))
                 visit(body, depth, inner, nesting + 1, with_comments)
 
+        def can_matter(tokens: list[str]) -> bool:
+            """Whether a command that is left out can be, or affect, a Git command."""
+            return any(
+                "$" in token or "`" in token
+                for token in tokens
+                if not token.startswith(marker)
+            ) or bool(_GOVERNED_WORD_RE.search(_unquoted_words(command)))
+
         notes.spellings = [as_typed(text) for text in notes.spellings]
         parsed = _checked_simple_commands(rewritten)
         if parsed is None:
@@ -6335,6 +6356,8 @@ def scoped_simple_commands_with_nested_shells(
             for words in (
                 _redirection_readings(tokens, marker, notes) if marker else [tokens]
             ):
+                if words[0] == UNREADABLE_PUSH_COMMAND and not can_matter(tokens):
+                    continue
                 commands.append((words, scope))
                 payload = nested_shell_payload(invocation_tokens(words))
                 if payload:

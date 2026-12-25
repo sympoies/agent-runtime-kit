@@ -2282,6 +2282,23 @@ class DefaultDeliveryTests(HookTestCase):
             # Each word next to a redirection can be passed on or not.
             (">! git 10>x push origin main", blocked),
             (">! git 10>x {fd}>y push >&-origin main", refused),
+            # A command past a limit never hides that a later one passes it too.
+            (
+                "ls 10>a 10>b 10>c 10>d; "
+                "{fd}>log >! git 10>log 10>log push origin HEAD:main",
+                refused,
+            ),
+            (
+                "ls &>a &>b &>c &>d &>e; for a (x) for b (x) for c (x) for d (x) "
+                "git &>log push origin HEAD:main",
+                refused,
+            ),
+            ("{fd}>log >! git 10>log 10>log merge feat/topic", refused),
+            ("10>log >! $G 10>log 10>log push origin HEAD:main", refused),
+            (
+                "10>log >! cd 10>log 10>log /tmp; git push origin HEAD:feat/x",
+                refused,
+            ),
             # A finding survives each wrapper.
             ("env A=1 git push origin $SRC:refs/heads/feat/x", unverified),
             ("timeout 5 git push origin $SRC:refs/heads/feat/x", unverified),
@@ -2375,6 +2392,8 @@ class DefaultDeliveryTests(HookTestCase):
                 "(\n  git push origin HEAD:feat/x  # see [docs] <<E\n)",
                 "echo $((1 + 2)); git push origin HEAD:feat/x",
                 "(git push origin HEAD:feat/x); echo $((1 + 2))",
+                "ls 10>a 10>b 10>c 10>d",
+                "ls &>a &>b &>c &>d &>e",
                 "ls *(.om[1])",
                 "x=(-S '')",
                 "x=($^y/(a|b)(N:t))",
