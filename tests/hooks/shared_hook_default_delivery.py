@@ -1,6 +1,7 @@
 """Shared hook tests: default delivery."""
 from __future__ import annotations
 
+import contextlib
 import itertools
 
 from shared_hook_helpers import (
@@ -8,10 +9,13 @@ from shared_hook_helpers import (
     HookTestCase,
     Path,
     command_payload,
+    gate_env,
     hook_common,
     importlib,
     json,
+    mock,
     os,
+    re,
     run_hook,
     shlex,
     shutil,
@@ -129,8 +133,17 @@ class DefaultDeliveryTests(HookTestCase):
             "resource.setrlimit(resource.RLIMIT_CPU, (2, 2))\n"
             "os.execv(sys.executable, [sys.executable, sys.argv[1]])"
         )
-        for source, malformed in ((command, False), (command + ' "', True)):
-            with self.subTest(malformed=malformed):
+        for name, source, refused in (
+            ("case words", command, False),
+            ("malformed", command + ' "', True),
+            ("groups", "git push origin HEAD:feat/x" + " (a)" * 2000, True),
+            (
+                "quoted subscripts",
+                f'git push -o "{"$a[" * 4000}" --dry-run origin HEAD:feat/x',
+                False,
+            ),
+        ):
+            with self.subTest(name=name):
                 completed = subprocess.run(
                     [
                         sys.executable,
@@ -145,7 +158,7 @@ class DefaultDeliveryTests(HookTestCase):
                     timeout=120,
                 )
                 self.assertEqual(completed.returncode, 0, completed.stderr)
-                if malformed:
+                if refused:
                     self.assert_blocked(json.loads(completed.stdout), "[default-delivery: unverified]")
                 else:
                     self.assertEqual(completed.stdout, "")
@@ -1970,7 +1983,7 @@ class DefaultDeliveryTests(HookTestCase):
                 # A zsh glob group or qualifier belongs to the target.
                 ("git push origin HEAD:feat/x < /etc/hosts(N) HEAD:main", blocked),
                 ("bash < /etc/hosts(N) -c 'git push origin HEAD:main'", blocked),
-                ("git push origin HEAD:feat/x < /etc/hosts(N)", None),
+                ("git push origin HEAD:feat/x < /etc/hosts(N)", unverified),
                 # The `)` of a `case` pattern does not end the substitution.
                 (
                     "cat < <(case a in a) git push origin HEAD:main;; esac)",
@@ -1982,7 +1995,7 @@ class DefaultDeliveryTests(HookTestCase):
                 ("git push origin >>! push.log", unverified),
                 ("git push origin &>! push.log", unverified),
                 ("git push origin >! HEAD:main", "[default-delivery:"),
-                ("git push origin HEAD:feat/x >! push.log", None),
+                ("git push origin HEAD:feat/x >! push.log", unverified),
                 # A process substitution can be the end of the target word.
                 ("git >&!>(cat) push origin HEAD:main", blocked),
                 (
@@ -2014,7 +2027,7 @@ class DefaultDeliveryTests(HookTestCase):
                 ("git push origin HEAD:feat/x -o <(cat in) main", blocked),
                 ("git push origin <(cat in) >>in(N) HEAD:main", blocked),
                 ("git push origin HEAD:feat/x -o (a|b) >push.log main", blocked),
-                ("git push origin HEAD:feat/x -o <(cat in)", None),
+                ("git push origin HEAD:feat/x -o <(cat in)", unverified),
                 ("case x in (x) git push origin HEAD:main;; esac", blocked),
                 ("for x (a b) git push origin HEAD:main", blocked),
                 ("if (test -f in); then git status; fi", None),
@@ -2070,6 +2083,385 @@ class DefaultDeliveryTests(HookTestCase):
                             self.assert_allowed(decision)
                         else:
                             self.assert_blocked(decision, marker)
+
+
+    @contextlib.contextmanager
+    def _delivery_classifier(self):
+        """Load the hook in this process, and give it with a primary checkout.
+
+        A new process for each row of a table would take most of the time.
+        """
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "default_delivery_verdict_table_test",
+            HOOK_DIR / "block-unsafe-default-delivery.py",
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.dict(sys.modules, {spec.name: module}),
+            mock.patch.dict(os.environ, gate_env(), clear=True),
+        ):
+            spec.loader.exec_module(module)
+            primary = Path(tmp) / "repo"
+            self._init_checkout_lease_repo(primary)
+            yield module, primary
+
+
+    def _assert_delivery_verdicts(
+        self, rows: tuple[tuple[str, str | None], ...]
+    ) -> None:
+        """Check each command from the primary checkout and a feature worktree."""
+        with self._delivery_classifier() as (module, primary):
+            feature = self._add_checkout_lease_worktree(primary, "feat/topic")
+            for (command, marker), cwd in itertools.product(rows, (primary, feature)):
+                with self.subTest(command=command, cwd=cwd.name):
+                    hook_common.reset_handler_state()
+                    reason = module.command_block_reason(command, cwd)
+                    if marker is None:
+                        self.assertEqual(reason, "")
+                    else:
+                        self.assertIn(marker, reason)
+
+
+    def test_default_delivery_refuses_unreadable_push_syntax(self) -> None:
+        refused = "[default-delivery:"
+        unverified = "[default-delivery: unverified]"
+        blocked = "[default-delivery: blocked]"
+        self._assert_delivery_verdicts((
+            # The table of #544, in order.
+            ("git push origin $SRC:refs/heads/feat/x", unverified),
+            ('git push origin "$REF:t"', unverified),
+            ("git push origin a > log<1-9> -o > log HEAD:main", refused),
+            ("git push origin (m)ain", refused),
+            ("git push origin ma(i)n", refused),
+            ("git push origin mai[n]", refused),
+            ("git push origin HEAD:feat/x in(|n)(N) HEAD:main", blocked),
+            ("for x (a b) git push origin HEAD:feat/x -o (c) main", refused),
+            *(
+                (
+                    f"{outer}{word} case a in a) git push origin main;; esac; "
+                    f"then true; fi)",
+                    refused,
+                )
+                for outer in ("cat <(", "echo $(")
+                for word in ("if", "elif", "while", "until", "time")
+            ),
+            (
+                "echo $(git < <(case a in a) echo x;; esac) push origin main)",
+                refused,
+            ),
+            ("(\n  ls # note\n  git push origin 2>&1 HEAD:main\n)", blocked),
+            ("git push origin HEAD:feat/x > >(cat # a )\n) HEAD:main", refused),
+            ("2\\\n>log git push origin HEAD:feat/x -o 10>log main", refused),
+            # Rule 1: unquoted syntax that a shell can expand or split.
+            ("git push origin $(echo HEAD):refs/heads/feat/x", unverified),
+            ("git push origin `echo HEAD`:refs/heads/feat/x", unverified),
+            ("git push origin 'refs/heads/feat/'*:refs/heads/feat/x", unverified),
+            ("git push origin refs/tags/*:refs/tags/*", unverified),
+            ("git push origin refs/tags/v1.?", unverified),
+            ("git push origin HEAD:feat/x -o <1-9>", unverified),
+            ("git -C $DIR push origin HEAD:feat/x", unverified),
+            ("git push $REMOTE HEAD:feat/x", unverified),
+            (
+                "git push --force-with-lease=feat/x:$OLD origin HEAD:feat/x",
+                unverified,
+            ),
+            ("git push origin > push.log $SRC:refs/heads/feat/x", unverified),
+            ("git push origin HEAD:feat/x > log-$(date +%s)", unverified),
+            ("git push origin HEAD:feat/x > push-*.log", unverified),
+            ("git push origin HEAD:feat/x > >(cat)x", unverified),
+            # Rule 2: zsh can read the text after the colon as a modifier.
+            ('git push origin "$SRC:feat/x"', unverified),
+            ('git push origin "$SRC:re"', unverified),
+            ('git push origin "$1:t"', unverified),
+            ('git push origin "$REF[1]:t"', unverified),
+            ('git push origin "$REF[$I[1]]:t"', unverified),
+            # Rule 3: shells disagree on the words, or on where a group ends.
+            ("git push origin HEAD:feat/x {fd}>push.log", unverified),
+            ("git push origin HEAD:feat/x &>push.log -v", unverified),
+            ("(ls # it's\n git push origin HEAD:feat/x\n)", unverified),
+            ("(#it's\n git push origin 2>&1 HEAD:main\n) # it's", unverified),
+            ("(ls)# it's\ngit push origin HEAD:main # it's", unverified),
+            ("echo $(ca\\\nse a in a) git push origin main;; esac)", refused),
+            ("echo $(time case a { a) git push origin main;; })", refused),
+            ("echo $(case a in a) pu\\sh;; esac); git 'pu'sh -n origin x", unverified),
+            # Refused before, now with a test.
+            ("git push origin HEAD:feat/x < in(N) in(case|) HEAD:main", blocked),
+            ("git push origin -o (N) HEAD:feat/x", unverified),
+            # An empty argument still counts as one.
+            ('git push origin HEAD:feat/x -o "" main', blocked),
+            # These were refused before, and their new reading keeps that.
+            ('args=( "$@" )', unverified),
+            ("x=(a b)git push origin main", unverified),
+            ("ls in(a)(b) $X", unverified),
+            # A comment in parentheses does not hide the redirections after it.
+            ("(ls # note\ngit push origin > $LOG HEAD:main)", refused),
+            ("(ls # note\ngit push origin main > $LOG)", refused),
+            ("(ls # note\ngit push origin $BRANCH > $LOG)", unverified),
+            ("(ls # note\nexec 9>&-\ngit push origin HEAD:main)", refused),
+            ("(\n  # note\n  git push origin HEAD:main\n)", blocked),
+            # Refused before because of the comment, and still refused.
+            ("(ls # note\ngit push origin feat/x > $LOG)", unverified),
+            ("(ls # note\nexec 9>&-\ngit push origin HEAD:feat/x)", unverified),
+            ("(\n  # git push origin main\n  git push origin HEAD:feat/x\n)", refused),
+            ("(\n  # note\n  ls\n)\ngit push origin HEAD:feat/x", unverified),
+            ("(\n  # note\n  ls\n  git push origin HEAD:feat/x\n)", unverified),
+            # The words of a comment are neither arguments nor operators.
+            ("(git push origin main 2>&1 # --dry-run\n)", blocked),
+            ("(\n  git push origin main >log 2>&1  # no --dry-run here\n)", blocked),
+            ("(git push origin main # -n\n)", blocked),
+            ("(git push origin main # HEAD:feat/x\n)", blocked),
+            ("(git push origin # note\n)", unverified),
+            ("(cat f # <<E\ngit push origin main\n)", blocked),
+            ("(python3 x.py # <<E\ngit push origin main\n)", blocked),
+            ("echo $( (cat f # <<E\ngit push origin main\n) )", blocked),
+            ("echo `(cat f # <<E\ngit push origin main\n)`", blocked),
+            ('bash -c "(git push origin main # -n\n)"', blocked),
+            ("git push origin main \\\n# --dry-run", blocked),
+            ("(git push origin main \\\n# --dry-run\n)", blocked),
+            ("ls \\\n# \\\ngit push origin main", blocked),
+            ("(cat f |# <<E\ngit push origin main\n)", refused),
+            # In zsh, this `#` is part of the arithmetic, and the push runs.
+            ("(echo $[ 1 + #a ]; git push origin main\n)", refused),
+            ("(echo $[ 1 +\n #a ]; git push origin main\n)", refused),
+            ("(git -c x=$[ 1 + #a ] push origin main\n)", refused),
+            # A comment line and a glued word do not hide a `case`.
+            (
+                "echo $(if case a\n# c\nin a) git push origin main;; esac; "
+                "then :; fi)",
+                refused,
+            ),
+            ("cat <(f()case a in a) git push origin main;; esac; f)", refused),
+            ("echo $((case a; in a) git push origin main;; esac\n))", refused),
+            # The text after a push can hide the end of the group around it.
+            (
+                'echo "$(\n(git push origin main ||# < in\nls \\\n# << E\n\n))"',
+                refused,
+            ),
+            # zsh runs text that is not valid arithmetic as commands.
+            ("echo $((ls [; git push origin main\n))", refused),
+            ('echo "$((ls [; git push origin main\n))"', refused),
+            ("echo $((ls [; git push origin main\n # it's\n))", refused),
+            # bash ends a here-document in parentheses at `E)`.
+            ("echo $(cat <<'E'\nx\nE)\ngit push origin main", refused),
+            ("cat <(cat <<'E'\nx\nE)\ngit push origin main\n)", refused),
+            # The end of one here-document does not hide the text after it.
+            (
+                "echo $(cat <<E\nx\nE\n)\n"
+                "echo $(case a in a) git push origin main;; esac)",
+                refused,
+            ),
+            # bash drops the first line of this text and runs the last one.
+            ("x=(a && cat <<E\nx\nE # x\ngit push origin main\n)", refused),
+            ("x=(a># x\ngit push origin main\n)", refused),
+            # A word can follow `>&-`, also where the bounds are uncertain.
+            ("cat <(if case a in a) git 2>&-push origin main;; esac)", refused),
+            # A finding survives each wrapper.
+            ("env A=1 git push origin $SRC:refs/heads/feat/x", unverified),
+            ("timeout 5 git push origin $SRC:refs/heads/feat/x", unverified),
+            ("nohup git push origin $SRC:refs/heads/feat/x", unverified),
+            ("xargs -I% git push origin $SRC:refs/heads/feat/x", unverified),
+            ("bash -c 'git push origin $SRC:refs/heads/feat/x'", unverified),
+            ('sh -c "git push origin \\$SRC:refs/heads/feat/x"', unverified),
+            ("eval 'git push origin $SRC:refs/heads/feat/x'", unverified),
+            ("watch 'git push origin $SRC:refs/heads/feat/x'", unverified),
+            ('watch "git push origin \\$SRC:refs/heads/feat/x"', unverified),
+            ("command git push origin HEAD:feat/x >! push.log", unverified),
+            # A finding never hides a push that is proven to be blocked.
+            (
+                "git push origin $SRC:refs/heads/feat/x; git push origin main",
+                blocked,
+            ),
+            (
+                "watch 'git push origin $SRC:refs/heads/feat/x; git push origin main'",
+                blocked,
+            ),
+            ("git push origin $SRC:refs/heads/feat/x HEAD:main", blocked),
+            (
+                "echo $(ls <(case a in a) true;; esac)); git push origin main",
+                blocked,
+            ),
+        ))
+
+
+    def test_default_delivery_keeps_readable_pushes(self) -> None:
+        self._assert_delivery_verdicts(tuple(
+            (command, None)
+            for command in (
+                # The controls of #544.
+                "git push origin HEAD:feat/x",
+                "git push -u origin feat/x",
+                'git push origin "$SRC:refs/heads/feat/x"',
+                "git push origin HEAD:feat/x 2>&1 | tail -5",
+                'out=$(git push origin HEAD:feat/x 2>&1); echo "$out"',
+                "if git push origin HEAD:feat/x; then echo ok; fi",
+                "(\n  ls # note\n  git push origin HEAD:feat/x\n)",
+                "(ls # note\ngit push origin HEAD:feat/x 2>&1)",
+                'bash -c "git push origin HEAD:feat/x; echo \\$?"',
+                'bash -c "git push origin HEAD:feat/x; cd \\$DIR"',
+                "git push origin v1.2.3",
+                "git push --dry-run origin $BRANCH",
+                # Quotes and braces make the value readable.
+                'git push origin "${REF}:t"',
+                'git push origin "$REF":t',
+                "git push origin '$REF:t'",
+                'git push origin "\\$REF:t"',
+                'git push origin "$REF[1]:refs/heads/feat/x"',
+                'git push "--force-with-lease=feat/x:$OLD" origin HEAD:feat/x',
+                "git push origin 'refs/tags/*:refs/tags/*'",
+                "git push origin HEAD~1:feat/x",
+                "git push origin HEAD^{}:feat/x",
+                "FOO=$X git push origin HEAD:feat/x",
+                # A redirection target cannot add an argument.
+                "git push origin HEAD:feat/x > $LOG",
+                "git push origin HEAD:feat/x > $DIR/push.log 2>&1",
+                "git push origin HEAD:feat/x > ${DIR}/push.$$.log",
+                "git push origin HEAD:feat/x 2> >(tee push.log >&2)",
+                "git push origin HEAD:feat/x &>push.log",
+                "git push origin HEAD:feat/x &>push.log && echo $?",
+                # Uncertain text that no push depends on.
+                "x=$(grep case f); git push origin HEAD:feat/x",
+                "x=$(grep case f); for i in a; do git push origin HEAD:feat/x; done",
+                "git push origin HEAD:feat/x; x=$(case a in a) echo 1;; esac)",
+                "x=$(case a in a) echo 1;; esac); git-cli push",
+                'git push origin HEAD:feat/x\nx="${y//(%K{[^\\\\\\}]#\\}|%k)/}"',
+                "case a in a) git push origin HEAD:feat/x;; esac",
+                "x=$(cat <<'EOF'\n# it's (a) case in git push\nEOF\n)\necho",
+                'git push origin HEAD:feat/x && echo "$(cat <<\'EOF\'\n'
+                "# it's a (case in point\nEOF\n)\"",
+                "echo $(cat <<'EOF'\n# it's a (case in point\nEOF\n)\n"
+                "git push origin HEAD:feat/x",
+                "a=(\n  x # note\n)\ngit push origin HEAD:feat/x",
+                'a=(\n  x # note\n  "$y"\n)\ngit push origin HEAD:feat/x',
+                "a=(\n  x\n  # note\n)\ngit push origin HEAD:feat/x",
+                "deploy() {\n  git push origin HEAD:feat/x\n}",
+                "x=$(\n  # note\n  ls\n)\ngit push origin HEAD:feat/x",
+                "(\n  # note\n  git push origin HEAD:feat/x\n)",
+                "(\n  git push origin HEAD:feat/x  # see [docs] <<E\n)",
+                "echo $((1 + 2)); git push origin HEAD:feat/x",
+                "(git push origin HEAD:feat/x); echo $((1 + 2))",
+                "ls *(.om[1])",
+                "x=(-S '')",
+                "x=($^y/(a|b)(N:t))",
+                "ls *(.om[1]); git push origin HEAD:feat/x",
+            )
+        ))
+
+
+    def test_default_delivery_comment_in_a_subshell_never_helps_a_push(self) -> None:
+        """No text of a comment in parentheses makes a refused command pass."""
+        with self._delivery_classifier() as (module, primary):
+            for command, comment in itertools.product(
+                (
+                    "git push origin main",
+                    "git push origin main 2>&1",
+                    "git push origin",
+                    "git push origin 2>&1 HEAD:main",
+                    "git push origin > $LOG HEAD:main",
+                    "exec 9>&-\ngit push origin HEAD:main",
+                    "git push origin $BRANCH > $LOG",
+                    "git push origin $SRC:refs/heads/feat/x",
+                    "git push origin HEAD:feat/x >! push.log",
+                    "git push origin HEAD:feat/x -o (a|b) main",
+                    "cd sub > $LOG; git push origin HEAD:feat/x",
+                ),
+                (
+                    "# note",
+                    "# no --dry-run here",
+                    "# -n",
+                    "# HEAD:feat/x",
+                    "# <<E",
+                    "# > log",
+                    "# ; true",
+                    "# a ] b",
+                    "# case a in",
+                    "# it's",
+                    "# \\",
+                ),
+            ):
+                for text in (
+                    f"({command} {comment}\n)",
+                    f"(cat f {comment}\n{command}\n)",
+                    f"(python3 x.py {comment}\n{command}\n)",
+                    f"(\n{comment}\n{command}\n)",
+                    f"({command} \\\n{comment}\n)",
+                ):
+                    with self.subTest(text=text):
+                        hook_common.reset_handler_state()
+                        reason = module.command_block_reason(text, primary)
+                        self.assertIn("[default-delivery:", reason)
+
+
+    def test_default_delivery_names_the_unreadable_word(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary = Path(tmp) / "repo"
+            self._init_checkout_lease_repo(primary)
+            suggested = set()
+            for command, word in (
+                ("git push origin $SRC:refs/heads/feat/x", "$SRC:refs/heads/feat/x"),
+                ("git push origin \"a\"$(echo b):v1", '"a"$(echo b):v1'),
+                ("git push origin `echo b`:v1", "`echo b`:v1"),
+                ('git push origin "$REF:t"', '"$REF:t"'),
+                ("git push origin (m)ain", "(m)ain"),
+                ("git push origin HEAD:feat/x > log<1-9>", "> log<1-9>"),
+                ("git push origin HEAD:feat/x 10>log", "10>log"),
+                ("x=$(case a in a) :;; esac); git push origin HEAD:v1", "case"),
+            ):
+                with self.subTest(command=command):
+                    code, decision, stderr = run_hook(
+                        "block-unsafe-default-delivery.py",
+                        command_payload(command),
+                        cwd=primary,
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, "[default-delivery: unverified]")
+                    reason = decision["reason"]
+                    self.assertTrue(
+                        reason.startswith("[default-delivery: unverified]"), reason
+                    )
+                    self.assertIn(f"`{word}`", reason)
+                    self.assertIn("git-cli push", reason)
+                    self.assertNotIn("__agent_runtime", reason)
+                    suggested.update(re.findall(r"`(git push [^`]+)`", reason))
+            # Each push that the refusals suggest passes the hook.
+            self.assertTrue(suggested)
+            for form in suggested:
+                with self.subTest(form=form):
+                    code, decision, stderr = run_hook(
+                        "block-unsafe-default-delivery.py",
+                        command_payload(form),
+                        cwd=primary,
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_allowed(decision)
+
+
+    def test_default_delivery_reads_syntax_through_a_git_alias(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            primary = Path(tmp) / "repo"
+            self._init_checkout_lease_repo(primary)
+            subprocess.run(
+                ["git", "config", "alias.publish", "push origin"],
+                cwd=primary,
+                check=True,
+            )
+            for command, refused in (
+                ("git publish $SRC:refs/heads/feat/x", True),
+                ('git publish "$SRC:refs/heads/feat/x"', False),
+            ):
+                with self.subTest(command=command):
+                    _code, decision, _stderr = run_hook(
+                        "block-unsafe-default-delivery.py",
+                        command_payload(command),
+                        cwd=primary,
+                    )
+                    if refused:
+                        self.assert_blocked(decision, "[default-delivery: unverified]")
+                    else:
+                        self.assert_allowed(decision)
 
 
     def test_default_delivery_hook_allows_expanded_non_governed_executables(

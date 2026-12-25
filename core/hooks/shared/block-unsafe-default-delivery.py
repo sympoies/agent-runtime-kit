@@ -60,6 +60,8 @@ from hook_common import (
     ALLOW,
     OPAQUE_NESTED_SHELL_COMMAND,
     OPAQUE_WRAPPER_COMMAND,
+    UNREADABLE_PUSH_COMMAND,
+    UnreadableWord,
     command_from,
     command_context,
     emit_block,
@@ -71,6 +73,7 @@ from hook_common import (
     is_managed_cli_home_bin,
     is_assignment,
     nested_shell_payload,
+    nested_shell_push_payload,
     opaque_invocation_candidates,
     opaque_invocation_is_literal_shell_test,
     read_payload,
@@ -111,6 +114,17 @@ REMEDY_FEATURE_PUSH = (
     "push is classifiable only when it spells the destination out, as in "
     "`git push origin feat/topic:feat/topic`. Publishing the default branch "
     "itself is `forge-cli repo push-default`, never a raw push."
+)
+# Leads each refusal for syntax. A later push that is proven to target the
+# default branch takes precedence, so the classifier reads on after one.
+UNREADABLE_PREFIX = f"{AMBIGUOUS_PREFIX} Unreadable push syntax:"
+REMEDY_UNREADABLE_PUSH = (
+    "Quote a value and put its name in braces, as in `git push origin "
+    "\"${SRC}:refs/heads/feat/topic\"`. Write the branch name literally, as in "
+    "`git push origin HEAD:feat/topic`. Put redirections last, as in `git push "
+    "origin HEAD:feat/topic >push.log 2>&1`. Or use `git-cli push`, which "
+    "publishes the current branch and refuses the default branch. Publishing the "
+    "default branch itself is `forge-cli repo push-default`, never a raw push."
 )
 REMEDY_SYNC_DEFAULT = (
     "To advance the local default branch onto a commit already on its remote, "
@@ -2975,6 +2989,29 @@ def push_verdict_reason(target: bool | None, detail: str = "") -> str:
     return f"{AMBIGUOUS_PREFIX} {condition} {REMEDY_FEATURE_PUSH}"
 
 
+def push_syntax_finding(invocation: list[str], simple_command: list[str]) -> str:
+    """Return the first text of a push that a shell can read differently."""
+    for word in invocation:
+        if isinstance(word, UnreadableWord):
+            return word.finding
+    return getattr(simple_command, "syntax_finding", "")
+
+
+def unreadable_push_reason(finding: str) -> str:
+    return (
+        f"{UNREADABLE_PREFIX} a shell can expand or split {shell_word_label(finding)}, "
+        f"or read it differently from this hook. {REMEDY_UNREADABLE_PUSH}"
+    )
+
+
+def unreadable_boundary_reason(finding: str) -> str:
+    return (
+        f"{UNREADABLE_PREFIX} {shell_word_label(finding)} makes it uncertain where "
+        "the push, or the text around it, begins and ends. Run the push in a "
+        f"separate tool call. {REMEDY_UNREADABLE_PUSH}"
+    )
+
+
 def invocation_block_reason(
     probe: GitProbe,
     invocation: list[str],
@@ -2986,6 +3023,7 @@ def invocation_block_reason(
     base_diagnostic: str = "",
     context_note: str = "",
     git_assignment_unsafe: bool = False,
+    syntax_finding: str = "",
 ) -> str:
     def unclassifiable(detail: str) -> str:
         """An unverified verdict, preferring the concrete tripped condition."""
@@ -3133,9 +3171,10 @@ def invocation_block_reason(
             return ""
         if push_is_non_publishing(action):
             return ""
-        reason = push_verdict_reason(
-            *push_classification(probe, action, cwd, config_arguments)
-        )
+        target, detail = push_classification(probe, action, cwd, config_arguments)
+        if syntax_finding and target is not True:
+            return unreadable_push_reason(syntax_finding)
+        reason = push_verdict_reason(target, detail)
         if reason.startswith(AMBIGUOUS_PREFIX) and context_note:
             return f"{AMBIGUOUS_PREFIX} {context_note}"
         return reason
@@ -3195,12 +3234,23 @@ def candidate_block_reason(
         # When an earlier command moved the shell context, that — not the Git
         # command itself — is the discriminator, so it is what the message names.
         context_note="" if shell_context_safe else REMEDY_SHELL_CONTEXT,
+        syntax_finding=push_syntax_finding(candidate, simple_command),
     )
 
 
-def command_block_reason(
+def command_block_reason(command: str, base: Path, **context: Any) -> str:
+    """Return the refusal of a command, preferring a proven violation."""
+    unreadable: list[str] = []
+    reason = classified_block_reason(command, base, unreadable, **context)
+    if unreadable and not reason.startswith(MARK_BLOCKED):
+        return unreadable[0]
+    return reason
+
+
+def classified_block_reason(
     command: str,
     base: Path,
+    unreadable: list[str],
     *,
     base_source: str = "the tool workdir",
     base_resolved: bool = True,
@@ -3215,6 +3265,7 @@ def command_block_reason(
     initial_repository_context_unresolved: bool = False,
     initial_executable_identity_unresolved: bool = False,
 ) -> str:
+    """Return the first refusal, and add those for syntax to ``unreadable``."""
     probe = probe or GitProbe()
     shell_context_safe = initial_shell_context_safe
     executable_resolution_safe = initial_executable_resolution_safe
@@ -3256,6 +3307,9 @@ def command_block_reason(
     # a substitution expands keeps the classification it would have alone.
     saved_scopes: list[tuple[tuple[int, ...], tuple[Any, ...]]] = []
     for index, (simple_command, scope) in enumerate(scoped_commands):
+        if simple_command[0] == UNREADABLE_PUSH_COMMAND:
+            unreadable.append(unreadable_boundary_reason(simple_command[1]))
+            continue
         while saved_scopes and scope[: len(saved_scopes[-1][0])] != saved_scopes[-1][0]:
             (
                 shell_context_safe,
@@ -3326,34 +3380,38 @@ def command_block_reason(
                     f"{classification_evidence('opaque-watch-shell', 'depth-limit')} "
                     "Nested `watch` shell payloads exceed the bounded classifier depth."
                 )
-            reason = command_block_reason(
-                watch_payload,
-                cwd,
-                base_source=base_source,
-                base_resolved=base_resolved,
-                base_diagnostic=base_diagnostic,
-                watch_shell_depth=watch_shell_depth + 1,
-                probe=probe,
-                inherited_environment_commands=(
-                    *inherited_environment_commands,
-                    tuple(simple_command),
-                ),
-                initial_shell_context_safe=shell_context_safe,
-                initial_executable_resolution_safe=executable_resolution_safe,
-                initial_executable_resolution_tainted=executable_resolution_tainted,
-                initial_directory_resolved=(
-                    directory_resolved
-                    and not watch_wrapper_context.repository_unresolved
-                ),
-                initial_repository_context_unresolved=(
-                    simple_command_repository_context_unresolved
-                ),
-                initial_executable_identity_unresolved=(
-                    simple_command_executable_identity_unresolved
-                ),
-            )
-            if reason:
-                return reason
+            for payload in filter(
+                None, (nested_shell_push_payload(watch_payload), watch_payload)
+            ):
+                reason = classified_block_reason(
+                    payload,
+                    cwd,
+                    unreadable,
+                    base_source=base_source,
+                    base_resolved=base_resolved,
+                    base_diagnostic=base_diagnostic,
+                    watch_shell_depth=watch_shell_depth + 1,
+                    probe=probe,
+                    inherited_environment_commands=(
+                        *inherited_environment_commands,
+                        tuple(simple_command),
+                    ),
+                    initial_shell_context_safe=shell_context_safe,
+                    initial_executable_resolution_safe=executable_resolution_safe,
+                    initial_executable_resolution_tainted=executable_resolution_tainted,
+                    initial_directory_resolved=(
+                        directory_resolved
+                        and not watch_wrapper_context.repository_unresolved
+                    ),
+                    initial_repository_context_unresolved=(
+                        simple_command_repository_context_unresolved
+                    ),
+                    initial_executable_identity_unresolved=(
+                        simple_command_executable_identity_unresolved
+                    ),
+                )
+                if reason:
+                    return reason
         waiver = command_waiver_reason(simple_command)
         if process_wrapper_hides_governed_invocation(
             simple_command, invocation
@@ -3416,7 +3474,7 @@ def command_block_reason(
                     "governed operation; invoke it without context-changing "
                     "wrapper options."
                 )
-            return executable_resolution_rejection(
+            reason = executable_resolution_rejection(
                 candidate, executable_resolution_safe
             ) or candidate_block_reason(
                 probe,
@@ -3430,6 +3488,10 @@ def command_block_reason(
                 base_source=base_source,
                 base_diagnostic=base_diagnostic,
             )
+            if reason.startswith(UNREADABLE_PREFIX):
+                unreadable.append(reason)
+                return ""
+            return reason
 
         wrapper_governed = process_wrapper_governed_invocation(simple_command)
         if wrapper_governed:

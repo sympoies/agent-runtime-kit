@@ -2459,10 +2459,81 @@ def _shield_parameter_expansion_operators(command: str) -> str:
     return "".join(out)
 
 
+class _QuotedOutputWord(str):
+    """A word whose leading output operator was quoted or escaped."""
+
+
+class UnreadableWord(_QuotedOutputWord):
+    """A word that a shell can expand, split, or read differently.
+
+    ``finding`` is its source text. An unquoted redirection never becomes a
+    word where findings are recorded, so a leading ``>`` was quoted.
+    """
+
+    finding: str
+
+    def __new__(cls, text: str, finding: str) -> UnreadableWord:
+        word = super().__new__(cls, text)
+        word.finding = finding
+        return word
+
+
+def _rebuilt_word(word: str, text: str) -> str:
+    """Return ``text`` with the origin that ``word`` carries."""
+    if isinstance(word, UnreadableWord):
+        return UnreadableWord(text, word.finding)
+    return _QuotedOutputWord(text) if isinstance(word, _QuotedOutputWord) else text
+
+
+class _SyntaxNotes:
+    """Source texts that ``_mark_redirections`` could not read with certainty."""
+
+    def __init__(self) -> None:
+        self.spellings: list[str] = []
+        # The text from an unclosed quote, expansion, or group on, and the text
+        # from the start of the command that holds it.
+        self.unclosed = ""
+        self.affected = ""
+
+    def leave_unclosed(self, unclosed: str, affected: str) -> None:
+        if not self.unclosed:
+            self.unclosed, self.affected = unclosed, affected
+
+
 _UNQUOTED_REDIRECT_RE = re.compile(r"(?:&>>?|>>?&?)\|?|<<<|<<-?|<[&>]?")
 # A zsh numeric glob. In bash the same text is two redirections, so keeping it
 # as an argument is the reading that hides no later word.
 _ZSH_NUMERIC_GLOB_RE = re.compile(r"<\d*-\d*>")
+# A parameter without operators. In a redirection target, it adds no argument.
+_PLAIN_PARAMETER_RE = re.compile(r"\$(?:\w+|[$?!#-]|\{\w+\})")
+_QUOTED_PARAMETER_RE = re.compile(
+    r"\\.|\$[=~^+]*(?:[^\W\d]\w*|\d+|[$@*#?!-])", re.DOTALL
+)
+# zsh reads `:` and a letter after a parameter as a modifier. Before `refs/`,
+# the rest of the word stays long enough that the value cannot select a branch.
+_ZSH_MODIFIER_RE = re.compile(r":(?!refs/)[A-Za-z]")
+
+
+def _has_zsh_modifier(quoted: str) -> bool:
+    """Whether zsh can read a modifier in this double-quoted text."""
+    if ":" not in quoted:
+        return False
+    closing: dict[int, int] = {}
+    opened: list[int] = []
+    for bracket in re.finditer(r"[][]", quoted):
+        if bracket.group() == "[":
+            opened.append(bracket.start())
+        elif opened:
+            closing[opened.pop()] = bracket.end()
+    for parameter in _QUOTED_PARAMETER_RE.finditer(quoted):
+        if parameter.group().startswith("\\"):
+            continue
+        end = parameter.end()
+        while end in closing:
+            end = closing[end]
+        if _ZSH_MODIFIER_RE.match(quoted, end):
+            return True
+    return False
 
 
 def _shells_passing_descriptor(word: str, ampersand: bool) -> str:
@@ -2482,7 +2553,9 @@ def _shells_passing_descriptor(word: str, ampersand: bool) -> str:
     return "zbod"
 
 
-def _mark_redirections(text: str, marker: str) -> str:
+def _mark_redirections(
+    text: str, marker: str, notes: _SyntaxNotes, in_word: bool = False
+) -> str:
     """Turn each unquoted redirection into one word that starts with ``marker``.
 
     The tokenizer would otherwise split the command at the ``&`` of ``2>&1``,
@@ -2504,18 +2577,56 @@ def _mark_redirections(text: str, marker: str) -> str:
     A process substitution can also be an argument, as in ``-o <(cat log)``. One
     word takes its place, so the command goes on after it. ``marker*`` stands for
     parentheses after another word, which can be a zsh glob group, as in
-    ``-o (a|b)``, or a subshell or pattern, as in ``f() (command)``.
+    ``-o (a|b)``, or a subshell or pattern, as in ``f() (command)``. A group that
+    is attached to a word, as in ``ma(i)n``, stays in that word, and ``marker^``
+    follows the second one, as in ``in(|n)(N)``.
+
+    ``notes`` receives each text that a shell can expand, split, or read
+    differently. ``marker~`` plus its number and ``~`` is in such a word, or
+    stands alone for a redirection. ``in_word`` is true for a group in a word.
 
     ``text`` must come from ``normalize_command_separators``, after its
     here-document bodies were handled. Text from an unclosed quote, expansion,
-    or group on is left unchanged, so nothing in it can be dropped. A comment in
-    a group also hides the end of the group.
+    or group on is left unchanged, so nothing in it can be dropped.
     """
     out: list[str] = []
     moved = ""
     command_start = 0
+    command_index = 0
+    # Where the current word starts in ``out`` and in ``text``.
     word_start = 0
+    word_index = 0
+    # The number of the note about the current word.
+    word_note = -1
     index = 0
+
+    def note(start: int, end: int) -> str:
+        notes.spellings.append(text[start:end])
+        return f"~{len(notes.spellings) - 1}~"
+
+    def mark_word() -> None:
+        nonlocal word_note
+        if word_note < 0:
+            word_note = len(notes.spellings)
+            out.append(marker + note(word_index, word_index))
+
+    def finish_word(end: int) -> None:
+        nonlocal word_note
+        if word_note >= 0:
+            notes.spellings[word_note] = text[word_index:end]
+            word_note = -1
+
+    def leave_unclosed() -> None:
+        finish_word(len(text))
+        notes.leave_unclosed(text[index:], text[command_index:])
+        out.append(text[index:])
+
+    def mark_group(raw: str, in_word: bool = False) -> str:
+        unclosed = notes.unclosed
+        body = _mark_redirections(raw, marker, notes, in_word)
+        if notes.unclosed != unclosed:
+            notes.affected = text[command_index:]
+        return body
 
     def span_end(start: int) -> int:
         """Return the end of the quoted, escaped, or expanded span, or -1."""
@@ -2542,30 +2653,49 @@ def _mark_redirections(text: str, marker: str) -> str:
         blanks = re.compile(r"(?:[ \t]|\\\n)*").match(text, start)
         return blanks.end() if blanks else start
 
-    def read_target(start: int) -> tuple[int, str]:
-        """Return the end of the target word, or -1, and the groups in it."""
+    def read_target(start: int) -> tuple[int, str, bool]:
+        """Return the target's end, or -1, its groups, and if it is readable."""
         end = start
         bodies = ""
+        readable = True
         while end < len(text):
+            parameter = _PLAIN_PARAMETER_RE.match(text, end)
+            if parameter:
+                end = parameter.end()
+                continue
             glob = _ZSH_NUMERIC_GLOB_RE.match(text, end)
             group = re.compile(r"[<>]?\(").match(text, end)
             if glob:
+                readable = False
                 end = glob.end()
             elif group:
                 # A process substitution, a zsh glob group, or a bash extglob.
                 closing = _command_substitution_end(text, group.end())
                 if closing < 0:
-                    return -1, ""
-                body = _mark_redirections(text[group.end() : closing], marker)
+                    return -1, "", False
+                body = mark_group(text[group.end() : closing])
                 bodies += f" ; ( {body} ) "
+                # Only one process substitution on its own is readable.
+                following = text[closing + 1 : closing + 2]
+                readable = (
+                    readable
+                    and end == start
+                    and len(group.group()) == 2
+                    and (not following or following in " \t\r\n;&|)")
+                )
                 end = closing + 1
             elif text[end] in " \t\r\n;&|()<>":
                 break
             else:
+                readable = readable and not (
+                    text[end] in "*?[`"
+                    or text[end] == "$"
+                    and text[end + 1 : end + 2] not in ("'", '"')
+                )
                 end = span_end(end)
                 if end < 0:
-                    return -1, ""
-        return end, bodies
+                    return -1, "", False
+        return end, bodies, readable
 
     while index < len(text):
         if text.startswith("\\\n", index):
@@ -2575,47 +2705,86 @@ def _mark_redirections(text: str, marker: str) -> str:
         group = re.compile(r"(?:[<>]|(?<!\S)=)?\(").match(text, index)
         closing = _command_substitution_end(text, group.end()) if group else -1
         if group and closing < 0:
-            out.append(text[index:])
+            leave_unclosed()
             break
         if group:
             # A whole group, so its parentheses do not start another command.
-            body = _mark_redirections(text[group.end() : closing], marker)
-            before = "".join(out[command_start:])
+            raw = text[group.end() : closing]
+            word = "".join(out[word_start:])
+            in_a_word = len(group.group()) == 1 and bool(
+                word and not word.endswith("$") and raw.strip()
+            )
+            # The tokenizer keeps the first group in its word. It would split
+            # the command at the next one, so that split is one more reading.
+            splits = in_a_word and not in_word and word[-1] in ")<>"
+            body = mark_group(raw, in_word or in_a_word and not splits)
+            after_blank = len(out) > command_start and out[-1].endswith((" ", "\t"))
             if len(group.group()) == 2:
                 moved += f" ; ( {body} ) "
+                mark_word()
                 out.append(text[index])
-            elif before.strip() and before[-1] in " \t":
+            elif splits:
                 moved += f" ; ( {body} ) "
-                out.append(f" {marker}* ")
+                escaped = re.sub(
+                    r"\\.|\W",
+                    lambda match: match.group()
+                    if len(match.group()) > 1
+                    else "\\" + match.group(),
+                    raw,
+                    flags=re.DOTALL,
+                )
+                mark_word()
+                out.append(rf"\({escaped}\){marker}^")
+            elif in_a_word:
+                mark_word()
+                out.append(f"({body})")
+            elif after_blank and any(
+                piece.strip() for piece in itertools.islice(out, command_start, None)
+            ):
+                moved += f" ; ( {body} ) "
+                rest = re.compile(r"[^\s;&|()<>'\"\\$`]*").match(text, closing + 1)
+                spelling = note(index, rest.end() if rest else closing + 1)
+                out.append(f" {marker}*{spelling} ")
                 word_start = len(out)
+                word_index = closing + 1
             else:
+                finish_word(index)
                 out.append(f"({body})")
                 word_start = len(out)
+                word_index = closing + 1
             index = closing + 1
             continue
         glob = _ZSH_NUMERIC_GLOB_RE.match(text, index)
         operator = _UNQUOTED_REDIRECT_RE.match(text, index)
         if glob:
             end = glob.end()
+            mark_word()
         elif operator:
             start = skip_blanks(operator.end())
             either = text.startswith(("! ", "!\t"), operator.end())
             if either:
                 start = skip_blanks(operator.end() + 1)
-            end, bodies = read_target(start)
+            end, bodies, readable = read_target(start)
             if end < 0:
-                out.append(text[index:])
+                leave_unclosed()
                 break
             if end > start or either:
                 ampersand = operator.group().startswith("&")
-                descriptor = "".join(out[word_start:])
+                descriptor = re.sub(
+                    re.escape(marker) + r"~\d+~", "", "".join(out[word_start:])
+                )
                 shells = _shells_passing_descriptor(descriptor, ampersand)
+                redirection = index
+                finish_word(index)
                 if shells != "zbod":
+                    redirection = word_index
                     del out[word_start:]
                     if shells:
+                        readable = False
                         out.append(f" {marker}{shells} {descriptor} {marker}> ")
                 if ampersand:
-                    out.append(f" {marker}%d ")
+                    # Readable only at the end of the command.
+                    out.append(f" {marker}%d{note(redirection, end)} ")
                 target = text[start:end]
                 passing = ""
                 if either:
@@ -2632,66 +2801,130 @@ def _mark_redirections(text: str, marker: str) -> str:
                     # What the command receives if the shell passes it on.
                     target = f"/dev/fd/63{kept}"
                 if passing and target:
+                    readable = False
                     out.append(f" {marker}{passing} {target} {marker}> ")
                 else:
                     out.append(f" {marker}{kept} ")
+                if not readable:
+                    out.append(f" {marker}{note(redirection, end)} ")
                 word_start = len(out)
+                word_index = end
                 index = end
                 continue
             end = operator.end()
         else:
             end = span_end(index)
             if end < 0:
-                out.append(text[index:])
+                leave_unclosed()
                 break
+            char = text[index]
+            if (
+                char in "*?[`"
+                or char == "$"
+                and text[index + 1 : index + 2] not in ("'", '"')
+                or char == '"'
+                and _has_zsh_modifier(text[index:end])
+            ):
+                mark_word()
+        if not glob and text[index] in " \t\r\n;&|()<>":
+            finish_word(index)
         if text[index] in "\r\n;&|()":
             out.append(moved)
             moved = ""
             command_start = len(out) + 1
+            command_index = end
         out.append(text[index:end])
-        if text[index] in " \t\r\n;&|()<>":
+        if not glob and text[index] in " \t\r\n;&|()<>":
             word_start = len(out)
+            word_index = end
         index = end
+    finish_word(index)
     out.append(moved)
     return "".join(out)
 
 
-def _redirection_readings(words: list[str], marker: str) -> list[list[str]]:
+# Commands that can start after one of the groups in a command. The last start
+# is always read; a push with more groups than this is refused.
+_GROUP_START_LIMIT = 4
+
+
+def _redirection_readings(
+    words: list[str], marker: str, notes: _SyntaxNotes
+) -> list[SimpleCommand]:
     """Return the commands that some shell can read in marked ``words``."""
-    readings: list[list[str]] = []
+    readings: list[SimpleCommand] = []
+    finding = ""
+
+    def spelling(tag: str) -> str:
+        number = tag.split("~")[1:2]
+        return notes.spellings[int(number[0])] if number else ""
+
+    # Each word without its tags, or the tag that stands in its place.
+    note_re = re.compile(re.escape(marker) + r"~\d+~")
+    marked: list[tuple[str | None, str]] = []
+    for word in words:
+        noted = note_re.search(word)
+        pieces = note_re.sub("", word).split(f"{marker}^")
+        text = "".join(pieces)
+        if text.startswith(marker):
+            marked.append((None, text.removeprefix(marker)))
+        elif noted and not text:
+            finding = finding or spelling(noted.group())
+        else:
+            if noted:
+                text = UnreadableWord(text, spelling(noted.group()))
+            marked.append((text, f"^{pieces[-1]}" if len(pieces) > 1 else ""))
     for shell in "zbod":
-        commands: list[list[str]] = [[]]
+        commands = [SimpleCommand()]
         current = [commands[0]]
+        # The first command without the groups that can match nothing.
+        ungrouped: SimpleCommand | None = None
         keep = True
-        for word in words:
-            tag = word.removeprefix(marker)
-            if tag == word:
+        ended = ""
+
+        def start(*words_after: str) -> None:
+            """Let another command start here, and keep reading the others."""
+            nonlocal current
+            if len(current) > _GROUP_START_LIMIT and not notes.unclosed:
+                notes.leave_unclosed("(", " ".join(words))
+            commands.append(SimpleCommand(words_after))
+            current = [*current[:_GROUP_START_LIMIT], commands[-1]]
+
+        for word, tag in marked:
+            if word is not None:
                 if keep:
-                    for command in current:
+                    finding = finding or ended
+                    for command in (*current, *([ungrouped] if ungrouped else [])):
                         command.append(word)
+                    if tag:
+                        # The command can also end before the group.
+                        commands.append(SimpleCommand(current[-1]))
+                        start(*filter(None, [tag[1:]]))
             elif tag == ">":
                 keep = True
             elif tag.startswith("%"):
                 if shell in tag:
-                    commands.append([])
+                    ended = spelling(tag)
+                    commands.append(SimpleCommand())
                     current = [commands[-1]]
-            elif tag == "*":
+                    ungrouped = None
+            elif tag.startswith("*"):
                 # The group is one word, or it matches nothing, or a command
                 # starts after it.
-                if len(current) == 1:
-                    commands.append(list(current[0]))
-                    current.append(commands[-1])
-                current[0].append("/dev/null")
-                commands.append([])
-                current = [*current[:2], commands[-1]]
+                if ungrouped is None:
+                    ungrouped = SimpleCommand(current[0])
+                    commands.append(ungrouped)
+                else:
+                    commands.append(SimpleCommand(current[-1]))
+                for command in current:
+                    command.append(UnreadableWord("/dev/null", spelling(tag)))
+                start()
             elif tag.isalpha():
                 keep = shell in tag
         readings.extend(c for c in commands if c and c not in readings)
+    for command in readings:
+        command.syntax_finding = finding
     return readings
-
-
-class _QuotedOutputWord(str):
-    """A word whose leading output operator was quoted or escaped."""
 
 
 def _shield_quoted_output_operators(command: str) -> tuple[str, str | None]:
@@ -3959,6 +4192,8 @@ class SimpleCommand(list[str]):
     piped_to: SimpleCommand | None = None
     # The words are a `case` pattern (`name)`), not a command.
     case_label = False
+    # A redirection that shells read differently, or that they can expand.
+    syntax_finding = ""
 
 
 def _checked_simple_commands(command: str) -> list[list[str]] | None:
@@ -4271,6 +4506,287 @@ def _escape_word_operators(text: str) -> str:
         out.append("\\" + char if char.isspace() or char in ";&|()<>'\"" else char)
         index += 1
     return "".join(out)
+
+
+def _mentions_push(text: str) -> bool:
+    """Whether ``git`` and then ``push`` occur as words, however quoted."""
+    # A word can also follow the operator `>&-`.
+    plain = re.sub(r"\\\n|[\\'\"]", "", text).replace("&-", "& ")
+    git = re.search(r"(?<![\w.-])git(?![\w.-])", plain)
+    return bool(
+        git and re.compile(r"(?<![\w-])push(?![\w-])").search(plain, git.end())
+    )
+
+
+class _OpenGroup:
+    """An unclosed quote, expansion, here-document, or pair of parentheses."""
+
+    def __init__(self, kind: str, start: int, body: int) -> None:
+        # `(`, `"`, `{` for `${`, or `<` for a here-document body.
+        self.kind = kind
+        self.start = start
+        self.body = body
+        self.command_start = body
+        # The current line, without the groups in it, up to ``line_start``.
+        self.line = ""
+        self.line_start = body
+        self.word_start = body
+        self.after_case = ""
+        self.depth = 0
+        self.quoted = False
+        self.delimiters: list[tuple[str, bool]] = []
+
+
+_LITERAL_PUSH_LINE_RE = re.compile(r"\n[ \t]*git push [\w./: -]+\n[ \t]*\)")
+
+
+def _unreadable_boundary(source: str) -> tuple[str, str, str]:
+    """Return ``source`` without its comments, with them, and what hides a push.
+
+    The second value is empty unless a comment in parentheses, or one after a
+    continued line, was removed. Those comments used to be read as words, and a
+    command that was refused for that reason stays refused. The exception is a
+    subshell that holds only a comment line and one literal push. There the
+    comment follows a ``:``, so that its ``#`` is not read as a command.
+
+    The third value is empty if every group around or before a push has a
+    certain end. Otherwise it is the text that makes an end uncertain: a
+    ``case`` in parentheses, whose patterns hold unbalanced parentheses, a
+    comment in parentheses that could hide a quote or parenthesis, a ``#`` that
+    may not start a comment, a continued line inside an operator, a push in
+    ``$((...))``, or a group that never closes. The scan does not try to find
+    that end. It only asks whether ``git`` and then ``push`` occur from there
+    on, or in a command around it.
+    """
+    if not _mentions_push(source):
+        return source, "", ""
+    kept: list[str] = []
+    commented: list[str] = []
+    typed = 0
+    copied = 0
+    continued = -1
+    groups = [_OpenGroup("", 0, 0)]
+    index = 0
+    length = len(source)
+
+    def result(cause: str) -> tuple[str, str, str]:
+        with_comments = "".join((*commented, source[typed:])) if commented else ""
+        return "".join((*kept, source[copied:])), with_comments, cause
+
+    def verdict(cause: str) -> tuple[str, str, str]:
+        # The command around the outermost open group, and all of the group.
+        affected = source[groups[0].command_start :]
+        hidden = _mentions_push(strip_heredoc_bodies(affected, inert_only=True))
+        return result(cause if hidden else "")
+
+    def leave_out(start: int, end: int) -> None:
+        # The here-documents of a nested group have their bodies in the group.
+        group = groups[-1]
+        if group.kind != "<":
+            group.line += source[group.line_start : start] + "_"
+            group.line_start = end
+
+    def unclosed(start: int) -> tuple[str, str, str]:
+        del groups[1:]
+        return verdict(source[start:])
+
+    while index < length:
+        group = groups[-1]
+        char = source[index]
+        if group.kind == "<" and group.line_start == index:
+            line_end = source.find("\n", index)
+            line_end = length if line_end < 0 else line_end
+            line = source[index:line_end].rstrip("\r")
+            delimiter, strip_tabs = group.delimiters[0]
+            if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                group.delimiters.pop(0)
+                index = group.line_start = min(line_end + 1, length)
+                if not group.delimiters:
+                    groups.pop()
+                    outer = groups[-1]
+                    outer.command_start = outer.line_start = outer.word_start = index
+                continue
+            if (
+                len(groups) > 2
+                and re.match(rf"\t*{re.escape(delimiter)}[\s;&|)]", line)
+                and _mentions_push(source[index:])
+            ):
+                # bash can end the here-document and the parentheses here.
+                return result(line)
+        if char == "\\":
+            following = re.compile(r"(?:\\\n)+").match(source, index)
+            if following and group.kind != "<":
+                before = source[group.word_start : index]
+                after = source[following.end() : following.end() + 1]
+                if after and (
+                    source[index - 1 : index] in ("<", ">")
+                    and after in "<>&(|"
+                    or source[index - 1 : index] == "$"
+                    and after in "({"
+                    or group.kind in ("", "(")
+                    and after in "<>&"
+                    and re.fullmatch(r"\d+|\{.*\}", before, re.DOTALL)
+                    or source[index - 1 : index] == "&"
+                    and after == ">"
+                ):
+                    start = min(group.word_start, index - 1)
+                    return verdict(source[start : following.end() + 1])
+                if index == group.word_start and (
+                    index == 0 or source[index - 1] in " \t\n;&"
+                ):
+                    # A comment can start on the next line.
+                    group.word_start = continued = following.end()
+                elif after == "#" and group.kind in ("", "("):
+                    return verdict(source[max(index - 1, 0) : following.end() + 1])
+            index = following.end() if following else index + 2
+            continue
+        if char == "`":
+            end = _backtick_end(source, index)
+            if end < 0:
+                return unclosed(index)
+            leave_out(index, end + 1)
+            index = end + 1
+            continue
+        if source.startswith(("$(", "${"), index):
+            inner = _OpenGroup(source[index + 1], index, index + 2)
+            inner.quoted = group.kind == '"' or group.kind == "{" and group.quoted
+            groups.append(inner)
+            index += 2
+            continue
+        if group.kind == "<":
+            index += 1
+            if char == "\n":
+                group.line_start = index
+            continue
+        if char == '"':
+            if group.kind == '"':
+                groups.pop()
+                leave_out(group.start, index + 1)
+            else:
+                groups.append(_OpenGroup('"', index, index + 1))
+            index += 1
+            continue
+        if group.kind == '"':
+            index += 1
+            continue
+        if char == "'" and not (group.kind == "{" and group.quoted):
+            ansi = source[index - 1 : index] == "$" and index > group.word_start
+            end = index + 1
+            while end < length and source[end] != "'":
+                end += 2 if ansi and source[end] == "\\" else 1
+            if end >= length:
+                return unclosed(index)
+            index = end + 1
+            continue
+        if group.kind == "{":
+            if char == "}" and not group.depth:
+                groups.pop()
+                leave_out(group.start, index + 1)
+            elif char in "{}":
+                group.depth += 1 if char == "{" else -1
+            index += 1
+            continue
+        # Unquoted text of a command, at the top level or in parentheses.
+        nested = len(groups) > 1
+        if char == "#" and index == group.word_start:
+            end = source.find("\n", index)
+            end = length if end < 0 else end
+            comment = source[index:end]
+            certain = index == 0 or source[index - 1] in " \t\n;&"
+            if (nested or not certain) and re.search(r"[()'\"`$\\]", comment):
+                return verdict(comment)
+            if not certain and (source[index - 1] in "<>" or "<" in comment):
+                return verdict(comment)
+            before = source[group.body : index]
+            if before.count("[") > before.count("]") and (
+                "]" in comment or "[[" in before
+            ):
+                # The `#` can be a part of `$[...]` or `[[...]]`.
+                return verdict(comment)
+            if certain and (nested or index == continued):
+                # No later step may read a word or an operator in it.
+                commented.append(source[typed:index])
+                typed = index
+                if (
+                    re.fullmatch(r"[ \t]*\n[ \t]*", source[group.body : index])
+                    and source[max(group.start - 1, 0)] in " \t\n;&|("
+                    and _LITERAL_PUSH_LINE_RE.match(source, end)
+                    and not _mentions_push(comment)
+                ):
+                    commented.append(": ")
+                kept.append(re.sub(r"(?<!\\)[ \t]+$", "", source[copied:index]))
+                if re.compile(r"\s*\)").match(source, end):
+                    # Without a blank, the last word of `a=(x # note\n)` would
+                    # be read as `x;)`.
+                    kept.append(" ")
+                copied = end
+            elif nested:
+                kept.extend((source[copied:index], "\\"))
+                copied = index
+            index = group.word_start = end
+            continue
+        if char not in " \t\r\n;&|()<>":
+            index += 1
+            continue
+        word = source[group.word_start : index].replace("\\\n", "")
+        if nested and word:
+            if group.after_case and (word == "in" or word.startswith("{")):
+                return verdict("case")
+            if word == "case":
+                group.after_case = "word"
+            elif group.after_case == "line":
+                group.after_case = ""
+        operator = _UNQUOTED_REDIRECT_RE.match(source, index)
+        if operator:
+            index = group.word_start = operator.end()
+            continue
+        if char == "(":
+            groups.append(_OpenGroup("(", index, index + 1))
+        elif char == ")" and nested:
+            groups.pop()
+            leave_out(group.start, index + 1)
+            if source[group.start] == "(":
+                # zsh can start a new word here, as in `f()case`.
+                groups[-1].word_start = index + 1
+            elif (
+                source.startswith("$((", group.start)
+                and source[index - 1] == ")"
+                and _mentions_push(source[group.start : index])
+            ):
+                # A shell runs the text as commands if it is not valid arithmetic.
+                return result("$((")
+        elif char in ";&|\n":
+            if char == "\n":
+                group.after_case = group.after_case and "line"
+                line = group.line + source[group.line_start : index]
+                group.line = ""
+                delimiters = [
+                    (delimiter, strip_tabs)
+                    for delimiter, strip_tabs, executed, *_rest in (
+                        _heredoc_delimiters_on_line(line) if "<<" in line else ()
+                    )
+                    if not executed
+                ]
+                group.line_start = index + 1
+                if delimiters:
+                    body = _OpenGroup("<", index, index + 1)
+                    body.delimiters = delimiters
+                    groups.append(body)
+            elif char == ";":
+                # zsh also accepts `case a; in`.
+                group.after_case = group.after_case and "line"
+            else:
+                group.after_case = ""
+            group.command_start = group.word_start = index + 1
+        else:
+            group.word_start = index + 1
+        index += 1
+    opened = [group for group in groups[1:] if group.kind != "<"]
+    if opened and groups[-1].kind == "<" and _mentions_push(source[groups[-1].body :]):
+        return result("<<" + groups[-1].delimiters[0][0])
+    if opened:
+        return unclosed(opened[0].start)
+    return result("")
 
 
 def extract_command_substitutions(
@@ -4865,6 +5381,8 @@ def skip_env_prefix(tokens: list[str], index: int) -> int:
 
 OPAQUE_WRAPPER_COMMAND = "__agent_runtime_opaque_wrapper__"
 OPAQUE_NESTED_SHELL_COMMAND = "__agent_runtime_opaque_nested_shell__"
+# A push may be in text whose bounds are uncertain. The next word names the cause.
+UNREADABLE_PUSH_COMMAND = "__agent_runtime_unreadable_push__"
 OPAQUE_CANDIDATE_TOKEN_LIMIT = 4096
 OPAQUE_CANDIDATE_WORK_LIMIT = 8192
 
@@ -5332,9 +5850,7 @@ def _xargs_target_tokens(tokens: list[str], index: int) -> list[str]:
         if not replacement:
             return _opaque_wrapper_invocation(payload)
         return [
-            _QuotedOutputWord(token.replace(replacement, XARGS_INPUT_TOKEN))
-            if isinstance(token, _QuotedOutputWord)
-            else token.replace(replacement, XARGS_INPUT_TOKEN)
+            _rebuilt_word(token, token.replace(replacement, XARGS_INPUT_TOKEN))
             for token in payload
         ]
     return [*payload, XARGS_INPUT_TOKEN]
@@ -5545,6 +6061,17 @@ def nested_shell_payload(invocation: list[str]) -> str | None:
     return None
 
 
+def nested_shell_push_payload(payload: str) -> str:
+    """Return ``payload`` as the nested shell receives it, if it may push.
+
+    In double quotes, the outer shell removes the backslash of an escaped ``$``
+    or backtick, and the tokenizer keeps it. The result is empty if nothing
+    changes, or if the payload cannot spell a push.
+    """
+    received = re.sub(r"\\([$`])", r"\1", payload)
+    return received if received != payload and _mentions_push(received) else ""
+
+
 def simple_commands_with_nested_shells(
     command: str,
     *,
@@ -5600,13 +6127,20 @@ def scoped_simple_commands_with_nested_shells(
     one. Commands of one scope are contiguous in the returned order.
 
     ``drop_redirections`` leaves unquoted redirections out of the words, so a
-    command reads the same with and without them.
+    command reads the same with and without them. It also records the syntax
+    that the parser cannot read with certainty: in an ``UnreadableWord``, in
+    ``SimpleCommand.syntax_finding``, or, if a push may be in text without
+    certain bounds, in an ``UNREADABLE_PUSH_COMMAND`` after all other commands.
     """
     commands: list[tuple[list[str], tuple[int, ...]]] = []
     scope_ids = itertools.count()
 
     def visit(
-        source: str, depth: int, scope: tuple[int, ...] = (), nesting: int = 0
+        source: str,
+        depth: int,
+        scope: tuple[int, ...] = (),
+        nesting: int = 0,
+        with_comments: bool = False,
     ) -> None:
         # No textual deduplication: identical text at another position is a
         # distinct execution under different inherited shell state. Recursion
@@ -5614,6 +6148,15 @@ def scoped_simple_commands_with_nested_shells(
         # substitution body is strictly shorter than its source.
         if depth > max_depth:
             return
+        boundary = ""
+        if drop_redirections:
+            if not with_comments:
+                source, typed_source, boundary = _unreadable_boundary(source)
+                if typed_source:
+                    # One more reading, whose shell state stays its own. Payloads
+                    # in it keep their comments too, so the readings do not
+                    # multiply with each level.
+                    visit(typed_source, depth, (*scope, next(scope_ids)), nesting, True)
         # Extraction reads here-document bodies itself (inert bodies stay
         # verbatim), so the inert strip runs on the rewritten text.
         try:
@@ -5624,6 +6167,24 @@ def scoped_simple_commands_with_nested_shells(
             commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
             return
         rewritten = _strip_heredocs_for_parse(rewritten, strip_heredocs)
+        typed = dict(substitutions)
+
+        def as_typed(text: str) -> str:
+            """Undo what the parser did to a source text."""
+
+            def body(match: re.Match[str]) -> str:
+                raw = typed.get(match.group(), "")
+                return f"`{raw}`" if f"`{raw}`" in source else f"$({raw})"
+
+            text = re.sub(
+                r"\$\\\(\\\((.*?)\\\)\\\)",
+                lambda match: "$((" + re.sub(r"\\(.)", r"\1", match[1]) + "))",
+                text,
+                flags=re.DOTALL,
+            )
+            return _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.sub(body, text)
+
+        notes = _SyntaxNotes()
         marker = ""
         if drop_redirections:
             # Unpredictable, so no word of the command can spell it.
@@ -5638,7 +6199,7 @@ def scoped_simple_commands_with_nested_shells(
             )
             try:
                 rewritten = _mark_redirections(
-                    normalize_command_separators(rewritten), marker
+                    normalize_command_separators(rewritten), marker, notes
                 )
             except (_SubstitutionTooDeep, RecursionError):
                 commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
@@ -5652,8 +6213,10 @@ def scoped_simple_commands_with_nested_shells(
                 if nesting >= COMMAND_SUBSTITUTION_NESTING_LIMIT:
                     commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
                     continue
-                visit(body, depth, (*scope, next(scope_ids)), nesting + 1)
+                inner = (*scope, next(scope_ids))
+                visit(body, depth, inner, nesting + 1, with_comments)
 
+        notes.spellings = [as_typed(text) for text in notes.spellings]
         parsed = _checked_simple_commands(rewritten)
         if parsed is None:
             parsed = []
@@ -5667,16 +6230,36 @@ def scoped_simple_commands_with_nested_shells(
                 for token in tokens
                 for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(token)
             )
-            for words in _redirection_readings(tokens, marker) if marker else [tokens]:
+            for words in (
+                _redirection_readings(tokens, marker, notes) if marker else [tokens]
+            ):
                 commands.append((words, scope))
                 payload = nested_shell_payload(invocation_tokens(words))
                 if payload:
                     if depth >= max_depth:
                         commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
                     else:
-                        visit(payload, depth + 1, scope, nesting)
+                        received = (
+                            nested_shell_push_payload(payload)
+                            if drop_redirections
+                            else ""
+                        )
+                        if received:
+                            # One more reading, whose shell state stays its own.
+                            inner = (*scope, next(scope_ids))
+                            visit(received, depth + 1, inner, nesting, with_comments)
+                        visit(payload, depth + 1, scope, nesting, with_comments)
         # A substitution whose word the tokenizer dropped still runs.
         expand(list(substitutions))
+        if (
+            notes.unclosed
+            and not boundary
+            and not with_comments
+            and _mentions_push(notes.affected)
+        ):
+            boundary = as_typed(notes.unclosed)
+        if boundary:
+            commands.append(([UNREADABLE_PUSH_COMMAND, boundary], scope))
 
     visit(command, 0)
     return commands
