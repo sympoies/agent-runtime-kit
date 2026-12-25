@@ -925,11 +925,17 @@ and devices, so an init system inside it changes host sysctls and logins. The
 message lists alternatives: a fake `systemctl` result, `systemd-analyze verify`,
 `systemd-run --user`, or an unprivileged LXD container.
 
-The check covers direct commands, shell strings, `ssh`, `remote-cli`, `timeout`
-and `systemd-run`. It does not read scripts or Compose files, and it does not
-check `docker start` or `docker restart` of an existing container. There is no
-allowlist or override. A script that needs a privileged container is reviewed
-in its own repository.
+The check covers direct commands, shell strings, `ssh`, and commands behind
+`sudo`, `flock`, `remote-cli`, `setsid`, `sg`, `stdbuf`, `su`, `systemd-run` and
+`timeout`, also in combination. A word that is only an expansion can hold
+options, so `docker run $IMAGE --privileged` is refused too. A command with more
+than 32 nested shell strings that mention the flag is refused unread.
+
+It does not read scripts, Compose files or a here-document sent to a remote
+shell. It does not see a command name held in a variable, or a command behind a
+launcher that is not listed. It does not check `docker start` or `docker restart`
+of an existing container. There is no allowlist or override. A script that needs
+a privileged container is reviewed in its own repository.
 
 ### Foreground Bash limit
 

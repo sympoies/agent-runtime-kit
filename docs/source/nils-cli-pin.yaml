@@ -20,7 +20,7 @@ nils_cli:
   # Oldest released surface allowed to run this repository's behavior gates.
   #
   # Earlier agent-hook releases reject the whole policy bundle because it
-  # registers the Claude Interrupt event (sympoies/nils-cli#5099).
+  # registers the block-privileged-containers handler (sympoies/nils-cli#5187).
   minimum_supported_tag: "v1.47.17"
   # Exact surface used by blocking validated CI and all packaged artifacts.
   validated_tag: "v1.47.17"

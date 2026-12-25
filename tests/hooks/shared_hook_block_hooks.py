@@ -1035,6 +1035,26 @@ class BlockHooksTests(HookTestCase):
             "ssh -o BatchMode=yes host.test 'cd /srv && docker run --privileged x'",
             "ssh host.test docker run --privileged x",
             "remote-cli exec host.test -- docker run --privileged x",
+            "ssh -p 22 host.test -l me docker run --privileged x",
+            # A shell string or ssh behind a launcher.
+            "timeout 60 ssh host.test 'docker run --privileged x'",
+            "timeout 60 bash -c 'docker run --privileged x'",
+            "sudo timeout 60 bash -c 'docker run --privileged x'",
+            "systemd-run --user --scope bash -c 'docker run --privileged x'",
+            "remote-cli exec host.test -- bash -lc 'docker run --privileged x'",
+            "setsid stdbuf -oL docker run --privileged x",
+            "flock /tmp/l -c 'docker run --privileged x'",
+            "sg docker -c 'docker run --privileged x'",
+            "sudo su -c 'docker run --privileged x' me",
+            # An expansion or a redirection is not the image.
+            "docker run $EXTRA --privileged x",
+            'docker run "${ARGS[@]}" --privileged x',
+            "docker run $(cat flags) --privileged x",
+            "docker run -d >log --privileged x",
+            "docker run -d >log 2>&1 --privileged x",
+            "docker run -d &>log --privileged x",
+            ">log docker run --privileged x",
+            "docker run -e 'A=>' --privileged x",
         ):
             with self.subTest(command=command):
                 code, decision, stderr = run_hook(
@@ -1058,7 +1078,11 @@ class BlockHooksTests(HookTestCase):
             # After the image the option belongs to the container's program.
             "docker run --rm ubuntu:26.04 tool --privileged",
             "docker run --name --privileged ubuntu:26.04",
+            'docker run --rm "$IMAGE" tool --privileged',
+            "docker run --rm $REGISTRY/tool --privileged",
             "ssh host.test docker ps",
+            "ssh -p 22 host.test grep -rn 'docker run --privileged' /srv",
+            "timeout 60 grep -rn 'docker run --privileged' /srv",
             "git grep -n -e 'docker run --privileged'",
             "cat > notes.md <<'EOF'\ndocker run --privileged ci-systemd\nEOF",
         ):
