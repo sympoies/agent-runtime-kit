@@ -179,6 +179,11 @@ class AgentHookSetupMigrationTests(unittest.TestCase):
             {
                 "HOME": str(self.home),
                 "CODEX_HOME": str(self.codex_home),
+                # agent-hook resolves the Claude provider config from an
+                # exported CLAUDE_CONFIG_DIR instead of $HOME/.claude (#539).
+                # Pin it to the fixture home so setup can never redirect to a
+                # live configuration the caller happens to export.
+                "CLAUDE_CONFIG_DIR": str(self.claude_home),
                 "XDG_CONFIG_HOME": str(self.config_home),
                 "XDG_DATA_HOME": str(self.data_home),
                 "XDG_STATE_HOME": str(self.state_home),
@@ -1049,6 +1054,98 @@ remove_agent_hook_cutover codex
             json.loads((self.claude_home / "settings.json").read_text(encoding="utf-8")),
             original,
         )
+
+    def test_caller_claude_config_dir_cannot_redirect_setup(self) -> None:
+        """A caller-exported CLAUDE_CONFIG_DIR must not redirect fixture setup (#539)."""
+        with tempfile.TemporaryDirectory() as caller_tmp:
+            sentinel = Path(caller_tmp) / "claude-config"
+            sentinel.mkdir()
+            sentinel_settings = sentinel / "settings.json"
+            sentinel_text = json.dumps(
+                {
+                    "permissions": {"allow": ["Read"]},
+                    "hooks": {
+                        "PreToolUse": [
+                            {
+                                "matcher": "Custom",
+                                "hooks": [
+                                    {
+                                        "type": "command",
+                                        "command": "sentinel-hook",
+                                        "timeout": 3,
+                                    }
+                                ],
+                            }
+                        ]
+                    },
+                },
+                indent=2,
+            ) + "\n"
+            write_private(sentinel_settings, sentinel_text)
+
+            # Simulate the managed-session export before the fixture copies
+            # the caller environment, then rebuild the fixture through the
+            # same setUp path every other test uses.
+            previous = os.environ.get("CLAUDE_CONFIG_DIR")
+            os.environ["CLAUDE_CONFIG_DIR"] = str(sentinel)
+            try:
+                stale = self.temporary
+                self.setUp()
+                stale.cleanup()
+
+                original = {
+                    "permissions": {"allow": ["Read"]},
+                    "hooks": {
+                        "PreToolUse": [
+                            {
+                                "matcher": "Custom",
+                                "hooks": [
+                                    {
+                                        "type": "command",
+                                        "command": "third-party-hook",
+                                        "timeout": 3,
+                                    }
+                                ],
+                            }
+                        ]
+                    },
+                }
+                write_private(
+                    self.claude_home / "settings.json",
+                    json.dumps(original, indent=2) + "\n",
+                )
+
+                preview = self.setup_preview("claude")
+                read_json(
+                    self.setup_apply("claude", preview["plan_digest"], "--apply")
+                )
+                settings = json.loads(
+                    (self.claude_home / "settings.json").read_text(encoding="utf-8")
+                )
+                commands = [
+                    hook["command"]
+                    for groups in settings["hooks"].values()
+                    for group in groups
+                    for hook in group["hooks"]
+                ]
+                owned = [
+                    command for command in commands if is_owned_dispatch(command, "claude")
+                ]
+                self.assertTrue(owned, "fixture Claude home received no owned hooks")
+                self.assertEqual(commands.count("third-party-hook"), 1)
+                # The sentinel was never the setup target: unchanged bytes and
+                # no files added beside its settings.json.
+                self.assertEqual(
+                    sentinel_settings.read_text(encoding="utf-8"), sentinel_text
+                )
+                self.assertEqual(
+                    [entry.name for entry in sentinel.iterdir()], ["settings.json"]
+                )
+            finally:
+                if previous is None:
+                    os.environ.pop("CLAUDE_CONFIG_DIR", None)
+                else:
+                    os.environ["CLAUDE_CONFIG_DIR"] = previous
 
 
 if __name__ == "__main__":
