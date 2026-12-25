@@ -13,7 +13,7 @@
   word and was never read as a command.
 - Each substitution body is read as one more command, in addition to the old
   reading, so no earlier result is lost. It takes the directory at the command
-  that holds it.
+  that holds it, or that opens its here-document, found in one pass.
 - The extra reading joins the comment and here-document readings. A body is
   read once for each of them, because without that limit the cost grew much
   faster with each level of nesting.
@@ -23,7 +23,9 @@
   each character differs far too much between real and nested commands.
 - The limit has to cover every step of the extra reading. A copy of the `mkdir`
   directories for each command, outside the checks, let one command pass the
-  deadline, so the walk now records only how many directories it has.
+  deadline, so the walk now records only how many directories it has. A line
+  with very many here-document operators costs far more than its length in one
+  step that cannot stop, so such a command gets no extra reading.
 
 ### Evidence
 

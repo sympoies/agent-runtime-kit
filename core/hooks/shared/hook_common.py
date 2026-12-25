@@ -12,6 +12,7 @@ stays in `targets/<product>/`.
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import fcntl
 import functools
@@ -7218,8 +7219,11 @@ def _touch_targets_from_invocation(invocation: list[str], cwd: str = "") -> list
 _SUBSTITUTION_READING_CPU_SECONDS = 0.5
 _substitution_reading_spent = 0.0
 _substitution_reading_started: float | None = None
-# Only these commands change the directories that a later body is read in.
-_DIRECTORY_COMMAND_RE = re.compile(r"(?<![\w.-])(?:cd|mkdir)(?![\w.-])")
+# Each here-document operator costs a read of its whole line, so a parsing step
+# on a long line with many of them costs far more than the text is long, and it
+# cannot stop at the time limit. This is the most operators times line length
+# that the added reading takes on; real commands stay far below it.
+_SUBSTITUTION_READING_HEREDOC_WORK = 200_000
 
 
 @contextlib.contextmanager
@@ -7246,15 +7250,75 @@ def _substitution_reading_time_left() -> bool:
     return spent < _SUBSTITUTION_READING_CPU_SECONDS
 
 
+def _heredoc_work(command: str) -> int:
+    """Return the sum over command lines of ``<<`` count times line length."""
+    lines = command.replace("\r\n", "\n").replace("\\\n", "").split("\n")
+    return sum(line.count("<<") * len(line) for line in lines)
+
+
+def _number_here_documents(
+    text: str, *, by_line: bool, marker: str = "", has_bodies: bool = True
+) -> tuple[str, dict[str, int], int]:
+    """Number the here-document operators of ``text`` in the order they open.
+
+    Return the command lines with ``marker`` and the number as one more word
+    before each operator, the number of the operator whose body holds each
+    substitution placeholder, and the count of operators. Text that already
+    has no bodies is read with ``has_bodies=False``. Lines are read once, as
+    ``strip_heredoc_bodies`` reads them.
+    """
+    lines = text.split("\n")
+    scan_lines = lines if by_line else _hide_quoted_heredoc_operators(text).split("\n")
+    marked: list[str] = []
+    owners: dict[str, int] = {}
+    # Delimiter, tabs stripped, body run as a script, operator number.
+    open_bodies: collections.deque[tuple[str, bool, bool, int]] = collections.deque()
+    count = 0
+    raw_parts: list[str] = []
+    scan_parts: list[str] = []
+    for raw, scan_line in zip(lines, scan_lines):
+        line = raw.rstrip("\r")
+        if open_bodies:
+            delimiter, strip_tabs, script, number = open_bodies[0]
+            if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                open_bodies.popleft()
+                continue
+            if not script:
+                for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(line):
+                    owners[match.group(0)] = number
+                continue
+        scanned = scan_line.rstrip("\r")
+        if _line_has_unquoted_continuation(scanned):
+            raw_parts.append(line[:-1])
+            scan_parts.append(scanned[:-1])
+            continue
+        logical_line = "".join([*raw_parts, line])
+        operators = _heredoc_delimiters_on_line("".join([*scan_parts, scanned]))
+        raw_parts, scan_parts = [], []
+        pieces, copied, opened = [], 0, []
+        for delimiter, strip_tabs, script, _quoted, start in operators:
+            pieces += [logical_line[copied:start], f" {marker}{count} "]
+            copied = start
+            if has_bodies:
+                opened.append((delimiter, strip_tabs, script, count))
+            count += 1
+        marked.append("".join([*pieces, logical_line[copied:]]))
+        # The bodies of this line come before those of a script that holds it.
+        open_bodies.extendleft(reversed(opened))
+    marked.extend(raw_parts)
+    return "\n".join(marked), owners, count
+
+
 def _commands_with_directories(
-    text: str, cwd: str, made: list[str]
+    text: str, cwd: str, made: list[str], marker: str
 ) -> Iterator[tuple[list[str], str, int]]:
     """Yield each simple command with the directory that it starts in.
 
     ``mkdir`` directories are appended to ``made``, and each command comes with
     the number of entries that ``made`` has then. A copy of the directories for
-    each command would cost commands times directories. The walk stops when the
-    CPU time of the added reading is used up.
+    each command would cost commands times directories. Words that start with
+    ``marker`` are not part of the command. The walk stops when the CPU time of
+    the added reading is used up.
     """
     current: list[str] = []
     for token in [*shell_tokens(normalize_command_separators(text)), ";"]:
@@ -7267,7 +7331,9 @@ def _commands_with_directories(
             return
         yield current, cwd, len(made)
         if token in {";", "&&"}:
-            invocation = invocation_tokens(current)
+            invocation = invocation_tokens(
+                [word for word in current if not (marker and word.startswith(marker))]
+            )
             made.extend(_mkdir_created_dirs_from_invocation(invocation, cwd))
             cwd = _cd_target_from_invocation(invocation, cwd) or cwd
         current = []
@@ -7287,7 +7353,7 @@ def _substitution_sites(
     The write readers read each body as one more command, so a write is seen
     in a quoted or backtick substitution too. Each body comes with the
     directory, and the directories made by ``mkdir``, at the command that
-    holds it or its here-document.
+    holds it or that opens its here-document.
 
     ``reading`` names the caller's reading. A body that ``seen`` already has
     for that reading is left out, so the joined readings do not multiply with
@@ -7301,6 +7367,8 @@ def _substitution_sites(
         return
     if not _substitution_reading_time_left():
         return
+    if _heredoc_work(command) > _SUBSTITUTION_READING_HEREDOC_WORK:
+        return
     with _substitution_reading():
         inherited = frozenset(known_dirs or ())
         try:
@@ -7308,55 +7376,50 @@ def _substitution_sites(
         except (_SubstitutionTooDeep, RecursionError):
             return
         unplaced = dict(bodies)
-        # The directories at a command: its cwd, and the first entries of the
-        # list of directories that its walk made.
-        sites: list[tuple[str, str, tuple[str, list[str], int] | None]] = []
         stripped = strip_heredoc_bodies(rewritten, by_line=by_line)
+        marker, owners = "", {}
+        if "<<" in rewritten:
+            # Random, so that no word of the command can pass for it.
+            marker = f"__heredoc_{secrets.token_hex(8)}_"
+            _, owners, count = _number_here_documents(rewritten, by_line=by_line)
+            marked, _, kept = _number_here_documents(
+                stripped, by_line=by_line, marker=marker, has_bodies=False
+            )
+            # The numbers name the same operators only if none was dropped.
+            if count == kept:
+                stripped = marked
+            else:
+                marker, owners = "", {}
+        # The directories at a command: its cwd, and how many of the ``mkdir``
+        # directories the walk had made then.
+        sites: list[tuple[str, tuple[str, int]]] = []
+        at_operator: dict[int, tuple[str, int]] = {}
         made: list[str] = []
-        for words, at, count in _commands_with_directories(stripped, cwd, made):
+        directories = (cwd, 0)
+        for words, at, count in _commands_with_directories(stripped, cwd, made, marker):
+            directories = (at, count)
             for word in words:
+                if marker and word.startswith(marker):
+                    at_operator[int(word[len(marker):])] = directories
+                    continue
                 for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(word):
                     body = unplaced.pop(match.group(0), None)
                     if body is not None:
-                        sites.append((match.group(0), body, (at, made, count)))
-        # A body in a here-document, or in text that does not split into words.
-        sites.extend((word, body, None) for word, body in unplaced.items())
-    # The directories at the last body that was not in the words of a command.
-    scanned, held = 0, (cwd, [], 0)
+                        sites.append((body, directories))
+        # A body in a here-document takes the directories at its operator.
+        # Other bodies that are not in a word take those at the last command.
+        sites.extend(
+            (body, at_operator.get(owners.get(placeholder), directories))
+            for placeholder, body in unplaced.items()
+        )
     # The last set of directories that was built, for the next body to use.
-    built: tuple[list[str] | None, int, frozenset[str]] = (None, 0, inherited)
-    for placeholder, body, directories in sites:
+    built, known = 0, inherited
+    for body, (at, count) in sites:
         if not _substitution_reading_time_left():
             return
         with _substitution_reading():
-            if directories is None:
-                position = rewritten.index(placeholder)
-                if _DIRECTORY_COMMAND_RE.search(rewritten, scanned, position):
-                    # The command with the last here-document before the body
-                    # holds it. Without one, the directory at the body counts.
-                    before = strip_heredoc_bodies(
-                        rewritten[:position], by_line=by_line
-                    )
-                    holder = None
-                    before_made: list[str] = []
-                    last = (cwd, before_made, 0)
-                    for words, at, count in _commands_with_directories(
-                        before, cwd, before_made
-                    ):
-                        last = (at, before_made, count)
-                        if any(
-                            word.startswith("<<") and word != "<<<"
-                            for word in words
-                        ):
-                            holder = last
-                    held = holder or last
-                    if not _substitution_reading_time_left():
-                        return
-                scanned, directories = position, held
-            at, walked, count = directories
-            if built[0] is not walked or built[1] != count:
-                built = (walked, count, inherited.union(walked[:count]))
-            known = built[2]
+            if count != built:
+                built, known = count, inherited.union(made[:count])
             # The hash, so that ``seen`` keeps no set of directories alive.
             key = (*reading, by_line, body, at, hash(known))
             if key not in seen:

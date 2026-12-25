@@ -2701,7 +2701,7 @@ class CommandGuardsTests(HookTestCase):
         hook_common.bash_write_operations(command)
         hook_common.bash_copy_style_write_targets(command)
         created = hook_common.bash_path_creation_targets(command)
-        self.assertLess(time.process_time() - start, 4.0)
+        self.assertLess(time.process_time() - start, 3.0)
         self.assertIn("agent-out/x", created)
         hook_common.reset_handler_state()
 
@@ -2714,7 +2714,7 @@ class CommandGuardsTests(HookTestCase):
         names = [a + b + c for a in letters for b in letters for c in letters]
         command = (
             "mkdir " + " ".join(names[:17000]) + "\n" + ":\n" * 20000
-            + "echo $(touch x)\ntouch agent-out/x"
+            + "echo $(:)\ntouch agent-out/x"
         )
         hook_common.reset_handler_state()
         created = hook_common.bash_path_creation_targets(command)
@@ -2728,12 +2728,42 @@ class CommandGuardsTests(HookTestCase):
             ("cat <<E\n$(touch x)\nE\ncd /tmp", "x"),
             ("cd /repo\ncat <<E\n$(touch x)\nE\ncd /", "/repo/x"),
             ("cd /repo && cat <<E; cd /\n$(touch x)\nE", "/repo/x"),
+            # Each body belongs to its own operator, in the order they open.
+            ("cat <<A; cd /tmp; cat <<B\n$(touch x)\nA\ny\nB", "x"),
+            ("cat <<A; cd /tmp; cat <<B\ny\nA\n$(touch x)\nB", "/tmp/x"),
+            ("bash <<E\ncd /repo\ncat <<F\n$(touch x)\nF\nE", "/repo/x"),
         ):
             with self.subTest(command=command):
                 hook_common.reset_handler_state()
                 self.assertEqual(
                     hook_common.bash_path_creation_targets(command), [expected]
                 )
+
+    def test_heredoc_substitutions_do_not_use_up_the_reading_time(self) -> None:
+        # A script of ordinary size with a ``cd`` before each here-document.
+        command = "".join(
+            f'cd "$root/part{i}" # don\'t stop\n'
+            f'name{i}="$(basename "$f")"\n'
+            "cat <<EOF\nreport $(hostname) $(date +%F) $(id -un)\nEOF\n"
+            for i in range(60)
+        ) + 'echo "$(touch agent-out/x)"'
+        # One handler run calls all three readers, which share the time limit.
+        hook_common.reset_handler_state()
+        hook_common.bash_write_operations(command)
+        hook_common.bash_copy_style_write_targets(command)
+        created = hook_common.bash_path_creation_targets(command)
+        self.assertTrue(any(path.endswith("agent-out/x") for path in created))
+        hook_common.reset_handler_state()
+
+    def test_substitution_reading_skips_crowded_here_document_lines(self) -> None:
+        # The work to read a here-document operator grows with the length of its
+        # line, and one parsing step cannot stop at the time limit.
+        command = "touch agent-out/x\n" + "cat <<a; " * 200 + "echo $(touch x)"
+        hook_common.reset_handler_state()
+        created = hook_common.bash_path_creation_targets(command)
+        self.assertEqual(hook_common._substitution_reading_spent, 0.0)
+        self.assertIn("agent-out/x", created)
+        hook_common.reset_handler_state()
 
     def test_command_match_reads_past_a_heredoc_in_a_quoted_script(self) -> None:
         declared = "bash scripts/ci/all.sh"
