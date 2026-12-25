@@ -2701,7 +2701,25 @@ class CommandGuardsTests(HookTestCase):
         hook_common.bash_write_operations(command)
         hook_common.bash_copy_style_write_targets(command)
         created = hook_common.bash_path_creation_targets(command)
-        self.assertLess(time.process_time() - start, 6.0)
+        self.assertLess(time.process_time() - start, 4.0)
+        self.assertIn("agent-out/x", created)
+        hook_common.reset_handler_state()
+
+    def test_substitution_reading_does_not_multiply_commands_by_directories(
+        self,
+    ) -> None:
+        # The work of the added reading must not be the number of commands times
+        # the number of directories, and its time limit must cover all of it.
+        letters = "abcdefghijklmnopqrstuvwxyz"
+        names = [a + b + c for a in letters for b in letters for c in letters]
+        command = (
+            "mkdir " + " ".join(names[:17000]) + "\n" + ":\n" * 20000
+            + "echo $(touch x)\ntouch agent-out/x"
+        )
+        hook_common.reset_handler_state()
+        created = hook_common.bash_path_creation_targets(command)
+        # The CPU time of the added reading alone, so host speed matters less.
+        self.assertLess(hook_common._substitution_reading_spent, 1.5)
         self.assertIn("agent-out/x", created)
         hook_common.reset_handler_state()
 

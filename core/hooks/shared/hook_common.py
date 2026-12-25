@@ -7247,10 +7247,15 @@ def _substitution_reading_time_left() -> bool:
 
 
 def _commands_with_directories(
-    text: str, cwd: str, known_dirs: set[str]
-) -> Iterator[tuple[list[str], str, set[str]]]:
-    """Yield each simple command with the directories in effect when it starts."""
-    known = set(known_dirs)
+    text: str, cwd: str, made: list[str]
+) -> Iterator[tuple[list[str], str, int]]:
+    """Yield each simple command with the directory that it starts in.
+
+    ``mkdir`` directories are appended to ``made``, and each command comes with
+    the number of entries that ``made`` has then. A copy of the directories for
+    each command would cost commands times directories. The walk stops when the
+    CPU time of the added reading is used up.
+    """
     current: list[str] = []
     for token in [*shell_tokens(normalize_command_separators(text)), ";"]:
         if not is_shell_separator(token):
@@ -7258,10 +7263,12 @@ def _commands_with_directories(
             continue
         if not current:
             continue
-        yield current, cwd, set(known)
+        if not _substitution_reading_time_left():
+            return
+        yield current, cwd, len(made)
         if token in {";", "&&"}:
             invocation = invocation_tokens(current)
-            known.update(_mkdir_created_dirs_from_invocation(invocation, cwd))
+            made.extend(_mkdir_created_dirs_from_invocation(invocation, cwd))
             cwd = _cd_target_from_invocation(invocation, cwd) or cwd
         current = []
 
@@ -7273,8 +7280,8 @@ def _substitution_sites(
     reading: tuple,
     by_line: bool,
     cwd: str,
-    known_dirs: set[str] | None = None,
-) -> Iterator[tuple[str, str, set[str]]]:
+    known_dirs: set[str] | frozenset[str] | None = None,
+) -> Iterator[tuple[str, str, frozenset[str]]]:
     """Yield each command substitution body that the shell runs in ``command``.
 
     The write readers read each body as one more command, so a write is seen
@@ -7294,25 +7301,30 @@ def _substitution_sites(
         return
     if not _substitution_reading_time_left():
         return
-    known_dirs = set(known_dirs or ())
     with _substitution_reading():
+        inherited = frozenset(known_dirs or ())
         try:
             rewritten, bodies = extract_command_substitutions(command)
         except (_SubstitutionTooDeep, RecursionError):
             return
         unplaced = dict(bodies)
-        sites: list[tuple[str, str, tuple[str, set[str]] | None]] = []
+        # The directories at a command: its cwd, and the first entries of the
+        # list of directories that its walk made.
+        sites: list[tuple[str, str, tuple[str, list[str], int] | None]] = []
         stripped = strip_heredoc_bodies(rewritten, by_line=by_line)
-        for words, at, known in _commands_with_directories(stripped, cwd, known_dirs):
+        made: list[str] = []
+        for words, at, count in _commands_with_directories(stripped, cwd, made):
             for word in words:
                 for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(word):
                     body = unplaced.pop(match.group(0), None)
                     if body is not None:
-                        sites.append((match.group(0), body, (at, known)))
+                        sites.append((match.group(0), body, (at, made, count)))
         # A body in a here-document, or in text that does not split into words.
         sites.extend((word, body, None) for word, body in unplaced.items())
     # The directories at the last body that was not in the words of a command.
-    scanned, held = 0, (cwd, known_dirs)
+    scanned, held = 0, (cwd, [], 0)
+    # The last set of directories that was built, for the next body to use.
+    built: tuple[list[str] | None, int, frozenset[str]] = (None, 0, inherited)
     for placeholder, body, directories in sites:
         if not _substitution_reading_time_left():
             return
@@ -7326,20 +7338,27 @@ def _substitution_sites(
                         rewritten[:position], by_line=by_line
                     )
                     holder = None
-                    last = (cwd, known_dirs)
-                    for words, at, known in _commands_with_directories(
-                        before, cwd, known_dirs
+                    before_made: list[str] = []
+                    last = (cwd, before_made, 0)
+                    for words, at, count in _commands_with_directories(
+                        before, cwd, before_made
                     ):
-                        last = (at, known)
+                        last = (at, before_made, count)
                         if any(
                             word.startswith("<<") and word != "<<<"
                             for word in words
                         ):
                             holder = last
                     held = holder or last
+                    if not _substitution_reading_time_left():
+                        return
                 scanned, directories = position, held
-            at, known = directories
-            key = (*reading, by_line, body, at, frozenset(known))
+            at, walked, count = directories
+            if built[0] is not walked or built[1] != count:
+                built = (walked, count, inherited.union(walked[:count]))
+            known = built[2]
+            # The hash, so that ``seen`` keeps no set of directories alive.
+            key = (*reading, by_line, body, at, hash(known))
             if key not in seen:
                 seen.add(key)
                 yield body, at, known

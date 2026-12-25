@@ -21,6 +21,9 @@
   passes its deadline can only warn, and then a write that was refused before
   would be allowed. A count or depth limit was ruled out, because the cost for
   each character differs far too much between real and nested commands.
+- The limit has to cover every step of the extra reading. A copy of the `mkdir`
+  directories for each command, outside the checks, let one command pass the
+  deadline, so the walk now records only how many directories it has.
 
 ### Evidence
 
