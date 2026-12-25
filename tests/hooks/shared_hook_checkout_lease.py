@@ -2208,14 +2208,19 @@ class CheckoutLeaseTests(HookTestCase):
             (primary / "owned.txt").write_text("owner\n", encoding="utf-8")
 
             commit = f"semantic-commit commit --repo {target} -m"
+            remove = f"git-cli worktree remove {target} --format json"
+            add, abort = "git-cli worktree add ../lane", "git rebase --abort"
             quoted = "echo 'a\n1<<2'"
             for command, fragment in (
                 (f'{commit} "fix: a\n\nRead cat <<E in a script"', ""),
                 (f"{commit} x\n{quoted}", ""),
-                (f"git-cli worktree remove {target} --format json\n{quoted}", ""),
-                (f"git-cli worktree add ../lane\n{quoted}", ""),
-                (f"git rebase --abort\n{quoted}", ""),
+                (f"{remove}\n{quoted}", ""),
+                (f"{add}\n{quoted}", ""),
+                (f"{abort}\n{quoted}", ""),
                 (f"{commit} x\n{commit} y\n{quoted}", "exactly one repo-scoped commit"),
+                (f"{remove}\n{remove}\n{quoted}", "exactly one managed worktree removal"),
+                (f"{add}\n{add}\n{quoted}", "another agent session"),
+                (f"{abort}\n{abort}\n{quoted}", "another agent session"),
                 ("bash -c 'ls\ncat <<E\ny\nE\ntouch README.md'", "another agent session"),
                 # Only the old reading sees this write.
                 (

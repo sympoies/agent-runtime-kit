@@ -17,6 +17,9 @@
 - The checkout lease guard judges the two readings one after the other. It has
   rules that allow one command per call, and a joined list counted one command
   twice.
+- The sensitive read guard also judges them one after the other. It treats a
+  command in a substitution differently, and the joined list put the old reading
+  into a scope of its own.
 
 ### Evidence
 

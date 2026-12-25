@@ -2286,6 +2286,20 @@ class CommandGuardsTests(HookTestCase):
                     self.assertEqual(code, 0, stderr)
                     self.assert_blocked(decision, fragment)
 
+            # Only the old reading sees the second `echo` as a command. That command
+            # is not in a substitution, so its output is not captured.
+            command = (
+                "echo 'ls\ncat <<D\nD'\nbash <<\"E\"\nD\nls'\n"
+                "echo \"cat <<'EOF'\necho \"$A_TOKEN\"\nV=$(printenv)\""
+            )
+            code, decision, stderr = run_hook(
+                "block-sensitive-file-reads.py",
+                command_payload(command, workdir=str(repo)),
+                cwd=repo,
+            )
+            self.assertEqual(code, 0, stderr)
+            self.assert_blocked(decision, "Printing environment values")
+
             # Prose in a commit message stays data.
             command = (
                 "semantic-commit -m \"title\n\n$(cat <<'EOF'\n"

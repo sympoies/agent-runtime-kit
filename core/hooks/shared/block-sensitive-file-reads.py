@@ -8,6 +8,7 @@ import re
 import shlex
 import sys
 from pathlib import Path
+from typing import Any
 
 sys.dont_write_bytecode = True
 from hook_common import (
@@ -162,11 +163,22 @@ def prints_environment_values(simple: list[str], captured: bool) -> bool:
 
 def main() -> int:
     payload = read_payload()
+    # A scope must mean a substitution here, so judge each here-document reading
+    # alone. Either can refuse the command.
+    reason = block_reason(payload, by_line=False)
+    if not reason and "<<" in command_from(payload):
+        reason = block_reason(payload, by_line=True)
+    if reason:
+        emit_block(reason)
+    return ALLOW
+
+
+def block_reason(payload: dict[str, Any], *, by_line: bool) -> str:
     cwd_by_scope = {(): effective_workdir(payload)}
     patterns = sensitive_patterns()
     captured: set[tuple[int, ...]] = set()
     for simple, scope in scoped_simple_commands_with_nested_shells(
-        command_from(payload), strict=True, strip_heredocs=True
+        command_from(payload), strict=True, strip_heredocs=True, by_line=by_line
     ):
         if scope not in cwd_by_scope:
             cwd_by_scope[scope] = cwd_by_scope.get(scope[:-1], cwd_by_scope[()])
@@ -177,12 +189,11 @@ def main() -> int:
             if scope:
                 captured.add(scope)
                 continue
-            emit_block(
+            return (
                 "Printing environment values blocked: they would stay in the transcript. "
                 "List names with awk 'BEGIN { for (name in ENVIRON) print name }' or env -0 | cut -z -d= -f1, "
                 "read one ordinary variable with printenv NAME, and test a token with ${NAME:+set}."
             )
-            return ALLOW
         invocation = invocation_tokens(invocation_without_redirections(simple))
         if invocation and invocation[0] == "cd":
             args = invocation[1:]
@@ -209,9 +220,8 @@ def main() -> int:
                 operands.append(arg)
         if any(matches_path(arg, cwd, patterns) for arg in operands):
             helper = shlex.quote(str(Path(__file__).with_name("secret-structure")))
-            emit_block(f"Sensitive file read blocked. Use {helper} <file> to inspect names and line counts, or grep -c for counts.")
-            return ALLOW
-    return ALLOW
+            return f"Sensitive file read blocked. Use {helper} <file> to inspect names and line counts, or grep -c for counts."
+    return ""
 
 
 if __name__ == "__main__":
