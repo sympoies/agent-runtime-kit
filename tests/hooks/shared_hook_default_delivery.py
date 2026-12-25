@@ -2282,6 +2282,11 @@ class DefaultDeliveryTests(HookTestCase):
             # Each word next to a redirection can be passed on or not.
             (">! git 10>x push origin main", blocked),
             (">! git 10>x {fd}>y push >&-origin main", refused),
+            # A command can end at a redirection, and another one starts there.
+            ("git push origin main &>log --dry-run", blocked),
+            ("git 2&>log git push origin main", blocked),
+            ("git push origin main >&-#x --dry-run", blocked),
+            ("git (N) push origin main &>log --dry-run", blocked),
             # A command past a limit never hides that a later one passes it too.
             (
                 "ls 10>a 10>b 10>c 10>d; "
