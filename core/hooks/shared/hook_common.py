@@ -1245,6 +1245,49 @@ def git_toplevel(cwd: str | None = None) -> str | None:
     return top or None
 
 
+def is_checkout_root(directory: str) -> bool:
+    """Whether git resolves this physical directory as a work-tree root."""
+    top = git_toplevel(directory)
+    return top is not None and os.path.realpath(top) == directory
+
+
+def _git_output(cwd: str, *arguments: str) -> str:
+    return subprocess.run(
+        ["git", *arguments], capture_output=True, text=True, cwd=cwd, check=True
+    ).stdout
+
+
+def _git_common_dir(checkout: str) -> str:
+    common = _git_output(checkout, "rev-parse", "--git-common-dir").rstrip("\n")
+    return os.path.realpath(os.path.join(checkout, common))
+
+
+def is_worktree_of(repo_root: str, directory: str) -> bool:
+    """Whether a physical directory is a work-tree root of this repository.
+
+    The repository must list it: a `.git` file at a path that is not listed can
+    claim any common directory. The directory must also agree, because the list
+    keeps the path of a worktree that was deleted without `git worktree remove`,
+    and a separate clone may occupy it by now. A forged `.git` file at such a
+    path is not detected: it can be identical to the real one.
+    """
+    try:
+        listed = [
+            os.path.realpath(line[len("worktree ") :])
+            for line in _git_output(
+                repo_root, "worktree", "list", "--porcelain"
+            ).splitlines()
+            if line.startswith("worktree ")
+        ]
+        return (
+            directory in listed
+            and is_checkout_root(directory)
+            and _git_common_dir(directory) == _git_common_dir(repo_root)
+        )
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return False
+
+
 GIT_RECOVERY_SUBCOMMANDS = frozenset(
     {"rebase", "merge", "cherry-pick", "revert", "am"}
 )
@@ -1290,23 +1333,32 @@ def _runtime_product() -> str | None:
     return product if product in RUNTIME_PRODUCTS else None
 
 
-def validation_tombstone_dir(repo_root: str, session_key: str = "") -> str:
-    """Return shared runtime state for fail-closed validation attempts."""
+def _validation_state_root() -> str:
     override = (
         os.environ.get("AGENT_RUNTIME_VALIDATION_STATE_HOME", "").strip()
         or os.environ.get("AGENT_RUNTIME_STATE_HOME", "").strip()
     )
     if override:
-        state_root = os.path.realpath(os.path.expanduser(override))
-    else:
-        xdg_state = os.environ.get("XDG_STATE_HOME", "").strip()
-        if not xdg_state:
-            xdg_state = os.path.join(os.path.expanduser("~"), ".local", "state")
-        state_root = os.path.realpath(
-            os.path.join(os.path.expanduser(xdg_state), "agent-runtime-kit")
-        )
-    repo_key = hashlib.sha256(os.path.realpath(repo_root).encode("utf-8")).hexdigest()
-    directory = os.path.join(state_root, "validation-outcomes", repo_key)
+        return os.path.realpath(os.path.expanduser(override))
+    xdg_state = os.environ.get("XDG_STATE_HOME", "").strip()
+    if not xdg_state:
+        xdg_state = os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.realpath(
+        os.path.join(os.path.expanduser(xdg_state), "agent-runtime-kit")
+    )
+
+
+def _validation_repo_key(repo_root: str) -> str:
+    return hashlib.sha256(os.path.realpath(repo_root).encode("utf-8")).hexdigest()
+
+
+def validation_tombstone_dir(repo_root: str, session_key: str = "") -> str:
+    """Return shared runtime state for fail-closed validation attempts."""
+    directory = os.path.join(
+        _validation_state_root(),
+        "validation-outcomes",
+        _validation_repo_key(repo_root),
+    )
     if session_key:
         if re.fullmatch(r"[0-9a-f]{64}", session_key) is None:
             raise ValueError("invalid validation session key")
@@ -1337,6 +1389,68 @@ def acquire_validation_state_lock(repo_root: str):
         if descriptor >= 0:
             os.close(descriptor)
         raise
+
+
+SESSION_CHECKOUT_SCHEMA = "agent-runtime-validation.session-checkout.v1"
+
+
+def session_checkout_record(repo_root: str, session_key: str) -> str:
+    """Path of the record that says one session edited one checkout.
+
+    A session's records share one directory, so Stop finds the checkouts it
+    must gate without scanning worktrees or other sessions' state.
+    """
+    if re.fullmatch(r"[0-9a-f]{64}", session_key) is None:
+        raise ValueError("invalid validation session key")
+    return os.path.join(
+        _validation_state_root(),
+        "validation-sessions",
+        f"session-{session_key}",
+        f"{_validation_repo_key(repo_root)}.json",
+    )
+
+
+def session_checkouts(session_key: str) -> list[str]:
+    """Roots of the checkouts this session edited and has not settled.
+
+    The record of a checkout that was removed since is deleted. Raises OSError
+    or ValueError when a record cannot be read, so a caller cannot mistake
+    unreadable state for "no edits".
+    """
+    directory = os.path.dirname(session_checkout_record("/", session_key))
+    try:
+        names = sorted(os.listdir(directory))
+    except FileNotFoundError:
+        return []
+    roots: list[str] = []
+    for name in names:
+        if name.startswith(".") or not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(directory, name), encoding="utf-8") as handle:
+                body = json.load(handle)
+        except FileNotFoundError:
+            continue
+        root = body.get("repo_root") if isinstance(body, dict) else None
+        if (
+            not isinstance(root, str)
+            or body.get("schema_version") != SESSION_CHECKOUT_SCHEMA
+        ):
+            raise ValueError("invalid session checkout record")
+        if os.path.lexists(os.path.join(root, ".git")):
+            roots.append(root)
+        else:
+            forget_session_checkout(root, session_key)
+    return roots
+
+
+def forget_session_checkout(repo_root: str, session_key: str) -> None:
+    path = session_checkout_record(repo_root, session_key)
+    try:
+        os.unlink(path)
+        os.rmdir(os.path.dirname(path))
+    except OSError:
+        pass
 
 
 VALIDATION_FILE = "VALIDATION.toml"
@@ -1569,15 +1683,31 @@ def _read_contracts(path: str, product: str | None) -> list[dict[str, Any]]:
     return contracts
 
 
+SUPPRESS_ENVS = (
+    "AGENT_RUNTIME_SUPPRESS_FINISH_GATE",
+    "AGENT_KIT_SUPPRESS_FINISH_GATE",
+    "CLAUDE_KIT_SUPPRESS_FINISH_GATE",
+)
+
+
+def env_enabled(names: Iterable[str]) -> bool:
+    for name in names:
+        value = os.environ.get(name, "")
+        if value and value != "0":
+            return True
+    return False
+
+
 def load_validation_contracts(
-    repo_root: str,
+    repo_root: str, *, every_product: bool = False
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """The repo's declared validation contracts plus invalid declaration files.
 
     Returns one ``{"context": "...", "commands": [...], "marker": "..."}``
     record per declared context, read from the repository-root
     ``VALIDATION.toml`` (the agent-hook validation contract). Entries scoped
-    with ``product``/``products`` apply only to that runtime product.
+    with ``product``/``products`` apply only to that runtime product;
+    ``every_product`` returns them all.
 
     A declaration file that exists but cannot be read, parsed, or matched to
     the schema is reported in the second element, and no contract is taken
@@ -1587,8 +1717,9 @@ def load_validation_contracts(
     path = os.path.join(repo_root, VALIDATION_FILE)
     if not os.path.lexists(path):
         return [], []
+    product = None if every_product else _runtime_product()
     try:
-        return _read_contracts(path, _runtime_product()), []
+        return _read_contracts(path, product), []
     except (OSError, ValueError, UnicodeDecodeError):
         return [], [VALIDATION_FILE]
 

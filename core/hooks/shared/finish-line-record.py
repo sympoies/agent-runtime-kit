@@ -6,8 +6,9 @@ Stop gate (stop-finish-line-gate.py) can tell whether every declared validation
 contract has passed since code was last edited:
 
 - a session-scoped `session-<hash>/<stem>.dirty` marker, refreshed when a
-  non-Markdown file under the repo is edited
-  (Write/Edit/MultiEdit/NotebookEdit/apply_patch);
+  non-Markdown file is edited (Write/Edit/MultiEdit/NotebookEdit/apply_patch).
+  It is written in the checkout that contains the file, whatever the current
+  directory is, and a record in shared runtime state lets Stop find it;
 - a session- and product-scoped command marker per declared validation command,
   refreshed only after the completed command exits zero;
 - a matching failed-outcome marker containing bounded metadata when the latest
@@ -23,10 +24,11 @@ before the shell exits and preserves the original status, including for
 long-running commands completed through a later tool poll. If outcome metadata
 cannot persist, the pending attempt remains and the Stop gate fails closed.
 
-The recorder never persists command output. It no-ops outside a git repo or
-in a repo that declares no validation contract in VALIDATION.toml. A matching
-validation is blocked before execution only when its repo-local pending record
-or shared runtime tombstone cannot register safely.
+The recorder never persists command output. It no-ops for a command or an
+edited file outside a git repo that declares a validation contract in
+VALIDATION.toml. A matching validation is blocked before execution only when
+its repo-local pending record or shared runtime tombstone cannot register
+safely.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -58,14 +61,22 @@ from hook_common import (
     command_matches_validation,
     command_ran_marker,
     edited_file_digest,
+    effective_workdir,
     emit_block,
+    env_enabled,
     file_paths_from_payload,
     git_toplevel,
+    is_checkout_root,
+    is_worktree_of,
     normalize_command_separators,
     read_payload,
     read_validation_edits,
+    SESSION_CHECKOUT_SCHEMA,
+    session_checkout_record,
+    session_checkouts,
     session_marker_key,
     strip_heredoc_bodies,
+    SUPPRESS_ENVS,
     tool_input_dict,
     invalid_declaration_reason,
     load_validation_contracts,
@@ -86,6 +97,9 @@ PENDING_MAX_AGE_SECONDS = 24 * 60 * 60
 PENDING_MAX_RECORDS = 128
 TOMBSTONE_MAX_BYTES = 64 * 1024
 DIRTY_SNAPSHOT_MAX_BYTES = 64 * 1024
+# Stop evaluates every recorded checkout inside one handler deadline.
+SESSION_CHECKOUTS_MAX = 32
+SESSION_RECORDS_MAX = 512
 UNPROVABLE_VALIDATION_REASON = "validation_outcome_unprovable"
 ValidationMatch = tuple[dict[str, str], int, str]
 SHELL_EVALUATION_SENSITIVE_CHARS = frozenset("$`*?[]{}~<>!#\\\n\r")
@@ -137,16 +151,42 @@ def tool_use_id(payload: Mapping[str, Any]) -> str:
     return ""
 
 
-def under_repo(path: str, repo_root: str) -> bool:
-    if not path:
-        return False
-    absolute = path if os.path.isabs(path) else os.path.join(repo_root, path)
-    absolute = os.path.abspath(absolute)
-    root = os.path.abspath(repo_root)
-    try:
-        return os.path.commonpath([absolute, root]) == root
-    except ValueError:
-        return False
+def declared_checkout(path: str) -> str | None:
+    """The innermost checkout with a VALIDATION.toml that contains `path`."""
+    directory = os.path.dirname(path)
+    while True:
+        if os.path.lexists(
+            os.path.join(directory, VALIDATION_FILE)
+        ) and is_checkout_root(directory):
+            return directory
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return None
+        directory = parent
+
+
+def edits_by_checkout(payload: Mapping[str, Any]) -> dict[str, list[str]]:
+    """Edited non-Markdown paths, relative to the checkout containing each."""
+    workdir = ""
+    edits: dict[str, list[str]] = {}
+    for path in file_paths_from_payload(payload):
+        if path.endswith(".md"):
+            continue
+        if not os.path.isabs(path):
+            workdir = workdir or str(effective_workdir(payload))
+            path = os.path.join(workdir, path)
+        path = os.path.abspath(path)
+        path = os.path.join(
+            os.path.realpath(os.path.dirname(path)), os.path.basename(path)
+        )
+        repo_root = declared_checkout(path)
+        if repo_root is None:
+            continue
+        edited = edits.setdefault(repo_root, [])
+        relative = os.path.relpath(path, repo_root)
+        if relative not in edited:
+            edited.append(relative)
+    return edits
 
 
 def write_json_marker(
@@ -1130,6 +1170,50 @@ def outcome_status_is_provable(command: str, matches: list[ValidationMatch]) -> 
     return len(segments) > 1 and all(segment in declared for segment in segments)
 
 
+def worktree_validation(
+    repo_root: str, command: str, *, session_key: str
+) -> tuple[str, list[ValidationMatch]] | None:
+    """Resolve `cd <worktree root> && <declared command>` to that worktree.
+
+    The rewrite approves the command, so only a worktree of the current
+    repository qualifies: any other repository could otherwise approve what it
+    declares itself. The path must be literal, absolute, and free of `..`, which
+    a shell resolves differently from the file system.
+    """
+    tokens = normalized_shell_tokens(command)
+    if (
+        len(tokens) < 4
+        or tokens[0] != ("word", "cd")
+        or tokens[1][0] != "word"
+        or tokens[2] != ("operator", "&&")
+    ):
+        return None
+    path = tokens[1][1]
+    if (
+        not os.path.isabs(path)
+        or os.path.normpath(path) != path.rstrip("/")
+        or any(char in SHELL_EVALUATION_SENSITIVE_CHARS for char in path)
+    ):
+        return None
+    target = os.path.realpath(path)
+    matches: list[ValidationMatch] = []
+    for contract in load_validation_contracts(target)[0]:
+        try:
+            markers = validation_marker_set(
+                target, contract["marker"], session_key=session_key
+            )
+        except ValueError:
+            continue
+        matches.extend(
+            (markers, index, declared)
+            for index, declared in enumerate(contract["commands"])
+            if normalized_shell_tokens(declared) == tokens[3:]
+        )
+    if not matches or not is_worktree_of(repo_root, target):
+        return None
+    return target, matches
+
+
 def outcome_token(payload: Mapping[str, Any], command: str) -> str:
     identity = tool_use_id(payload)
     if identity:
@@ -1380,6 +1464,41 @@ def discard_registered_attempts(attempts: list[dict[str, Any]]) -> None:
                 pass
 
 
+def session_checkout_limit_reached(repo_roots: list[str], session_key: str) -> bool:
+    return (
+        len({*session_checkouts(session_key), *repo_roots}) > SESSION_CHECKOUTS_MAX
+    )
+
+
+def record_session_checkout(repo_root: str, session_key: str) -> bool:
+    """Tell Stop that this session has edits in this checkout."""
+    path = session_checkout_record(repo_root, session_key)
+    directory = os.path.dirname(path)
+    if not os.path.isdir(directory):
+        prune_session_records(os.path.dirname(directory))
+    return write_json_marker(
+        path,
+        {
+            "schema_version": SESSION_CHECKOUT_SCHEMA,
+            "repo_root": os.path.realpath(repo_root),
+        },
+    )
+
+
+def prune_session_records(directory: str) -> None:
+    """Make room for one more session by dropping the longest-idle ones."""
+    try:
+        sessions = sorted(
+            (entry.stat(follow_symlinks=False).st_mtime_ns, entry.path)
+            for entry in os.scandir(directory)
+        )
+    except OSError:
+        return
+    excess = len(sessions) - (SESSION_RECORDS_MAX - 1)
+    for _mtime, path in sessions[: max(0, excess)]:
+        shutil.rmtree(path, ignore_errors=True)
+
+
 def registration_block_reason() -> str:
     return (
         "Validation could not register authoritative outcome state. The command "
@@ -1399,6 +1518,16 @@ def edit_registration_block_reason(*, rollback_failed: bool = False) -> str:
         "Code edit could not register validation dirty state. The edit was not "
         "started; repair the validation marker path or directory and retry."
         f"{recovery}"
+    )
+
+
+def session_checkout_limit_reason() -> str:
+    return (
+        f"This session already has edits recorded in {SESSION_CHECKOUTS_MAX} "
+        "checkouts, the most the finish-line gate can follow. The edit was not "
+        "started. Validate or waive the checkouts that are done, finish the turn "
+        "so that they are released, then retry. Removing a checkout also releases "
+        "it."
     )
 
 
@@ -1462,6 +1591,169 @@ def emit_unprovable_validation_advisory() -> None:
     sys.stdout.write("\n")
 
 
+def register_edit(payload: Mapping[str, Any], active_session_key: str) -> None:
+    """Mark every checkout this edit touches dirty, or block the edit."""
+    edits = edits_by_checkout(payload)
+    contracts_by_checkout: dict[str, list[dict[str, Any]]] = {}
+    for repo_root, edited in edits.items():
+        contracts, invalid_declarations = load_validation_contracts(repo_root)
+        if contracts:
+            contracts_by_checkout[repo_root] = contracts
+        declaration = os.path.realpath(os.path.join(repo_root, VALIDATION_FILE))
+        if invalid_declarations and any(
+            os.path.realpath(os.path.join(repo_root, path)) != declaration
+            for path in edited
+        ):
+            emit_block(invalid_declaration_reason(repo_root, invalid_declarations))
+            return
+    # Stable lock order keeps two multi-checkout edits from deadlocking.
+    repo_roots = sorted(contracts_by_checkout)
+    if not repo_roots:
+        return
+    try:
+        # A suppressed session is never gated, so it needs no further record.
+        at_limit = bool(active_session_key) and session_checkout_limit_reached(
+            repo_roots, active_session_key
+        )
+        if at_limit and not env_enabled(SUPPRESS_ENVS):
+            emit_block(session_checkout_limit_reason())
+            return
+        state_locks = [acquire_validation_state_lock(root) for root in repo_roots]
+    except (OSError, ValueError):
+        emit_block(edit_registration_block_reason())
+        return
+    dirty_paths: list[str] = []
+    edit_records: dict[str, dict[str, str]] = {}
+    edit_roots: dict[str, str] = {}
+    for repo_root in repo_roots:
+        for contract in contracts_by_checkout[repo_root]:
+            try:
+                markers = validation_marker_set(
+                    repo_root,
+                    contract["marker"],
+                    session_key=active_session_key,
+                )
+            except ValueError:
+                emit_block(edit_registration_block_reason())
+                return
+            if markers["dirty"] not in dirty_paths:
+                dirty_paths.append(markers["dirty"])
+                edit_records[markers["dirty"]] = markers
+                edit_roots[markers["dirty"]] = repo_root
+    # Recorded before the markers, so no marker exists that Stop cannot find.
+    # A record without a marker is harmless: Stop drops it.
+    if active_session_key and not at_limit and not all(
+        [record_session_checkout(root, active_session_key) for root in repo_roots]
+    ):
+        emit_block(edit_registration_block_reason())
+        return
+    lock_handles = acquire_edit_locks(dirty_paths)
+    if lock_handles is None:
+        emit_block(edit_registration_block_reason())
+        return
+    registration_failed = False
+    rollback_failed = False
+    try:
+        terminal_paths = terminal_markers_for_edit(dirty_paths)
+        if terminal_paths is None:
+            registration_failed = True
+            terminal_paths = []
+        snapshots: dict[str, dict[str, Any]] = {}
+        if not registration_failed:
+            for dirty in dirty_paths:
+                snapshot = dirty_marker_snapshot(dirty)
+                if snapshot is None:
+                    registration_failed = True
+                    break
+                snapshots[dirty] = snapshot
+        terminal_snapshots: dict[str, dict[str, Any]] = {}
+        if not registration_failed:
+            for terminal in terminal_paths:
+                snapshot = dirty_marker_snapshot(terminal)
+                if snapshot is None:
+                    registration_failed = True
+                    break
+                terminal_snapshots[terminal] = snapshot
+        # Pre-edit content of every path this session's edit tools touch
+        # in the generation, kept from its first touch. A generation that
+        # predates its record stays unprovable, so no record is written.
+        baselines: dict[str, dict[str, str | None] | None] = {}
+        if not registration_failed:
+            for dirty in dirty_paths:
+                if snapshots[dirty]["kind"] == "missing":
+                    recorded: dict[str, str | None] | None = {}
+                else:
+                    record = read_validation_edits(edit_records[dirty])
+                    recorded = (
+                        None if record is None else dict(record["baselines"])
+                    )
+                if recorded is not None:
+                    repo_root = edit_roots[dirty]
+                    for relative in edits[repo_root]:
+                        if relative not in recorded:
+                            recorded[relative] = edited_file_digest(
+                                repo_root, relative
+                            )
+                baselines[dirty] = recorded
+        edit_generation_ns = time.time_ns()
+        touched: list[str] = []
+        removed_terminals: list[str] = []
+        if not registration_failed:
+            for dirty in dirty_paths:
+                if write_empty_marker(
+                    dirty, mtime_ns=edit_generation_ns
+                ):
+                    touched.append(dirty)
+                    continue
+                registration_failed = True
+                break
+        if not registration_failed:
+            for terminal in terminal_paths:
+                if remove_marker(terminal):
+                    if terminal_snapshots[terminal]["kind"] != "missing":
+                        removed_terminals.append(terminal)
+                    continue
+                registration_failed = True
+                break
+        if not registration_failed:
+            for dirty, recorded in baselines.items():
+                if recorded is None or write_json_marker(
+                    edit_records[dirty]["edits"],
+                    {
+                        "schema_version": VALIDATION_EDITS_SCHEMA,
+                        "edit_generation_ns": edit_generation_ns,
+                        "baselines": recorded,
+                    },
+                ):
+                    continue
+                registration_failed = True
+                break
+        if registration_failed:
+            for terminal in reversed(removed_terminals):
+                if not restore_dirty_marker(
+                    terminal,
+                    terminal_snapshots[terminal],
+                    expected_generation_ns=edit_generation_ns,
+                ):
+                    rollback_failed = True
+            for dirty in reversed(touched):
+                if not restore_dirty_marker(
+                    dirty,
+                    snapshots[dirty],
+                    expected_generation_ns=edit_generation_ns,
+                ):
+                    rollback_failed = True
+    finally:
+        for handle in reversed(lock_handles):
+            handle.close()
+    if registration_failed:
+        emit_block(
+            edit_registration_block_reason(
+                rollback_failed=rollback_failed
+            )
+        )
+
+
 def main() -> int:
     if len(sys.argv) > 1:
         return record_outcome_cli(sys.argv)
@@ -1471,30 +1763,25 @@ def main() -> int:
     tool = tool_name(payload)
     event = hook_event(payload)
     command = command_from(payload) if tool == "Bash" else ""
+    if tool in EDIT_TOOLS:
+        register_edit(payload, active_session_key)
+        return ALLOW
     # Validation credit needs the PreToolUse outcome wrapper's observed exit
     # status; provider payloads always name their event, so any other or
     # missing event is a no-op.
-    if tool == "Bash" and event != "PreToolUse":
+    if tool != "Bash" or event != "PreToolUse":
         return ALLOW
 
     repo_root = git_toplevel()
     if not repo_root:
         return ALLOW
-    contracts, invalid_declarations = load_validation_contracts(repo_root)
-    if invalid_declarations:
-        declaration = os.path.realpath(os.path.join(repo_root, VALIDATION_FILE))
-        if tool in EDIT_TOOLS and any(
-            not path.endswith(".md")
-            and under_repo(path, repo_root)
-            and os.path.realpath(os.path.join(repo_root, path)) != declaration
-            for path in file_paths_from_payload(payload)
-        ):
-            emit_block(invalid_declaration_reason(repo_root, invalid_declarations))
-        return ALLOW
-    if not contracts:
-        return ALLOW
-
-    if tool == "Bash":
+    worktree_run = worktree_validation(
+        repo_root, command, session_key=active_session_key
+    )
+    if worktree_run is not None:
+        repo_root, matches = worktree_run
+    else:
+        contracts, _invalid_declarations = load_validation_contracts(repo_root)
         matches = validation_matches(
             repo_root, contracts, command, session_key=active_session_key
         )
@@ -1505,156 +1792,19 @@ def main() -> int:
         if not outcome_status_is_provable(command, matches):
             emit_unprovable_validation_advisory()
             return ALLOW
-        try:
-            state_lock = acquire_validation_state_lock(repo_root)
-        except OSError:
-            emit_block(registration_block_reason())
-            return ALLOW
-        token = outcome_token(payload, command)
-        pending, registration_failed = pending_records(repo_root, matches, token)
-        if registration_failed:
-            discard_registered_attempts(pending)
-            emit_block(registration_block_reason())
-            return ALLOW
-        if pending:
-            emit_rewrite(payload, wrapped_command(command, token, pending))
-    elif tool in EDIT_TOOLS:
-        edited: list[str] = []
-        for path in file_paths_from_payload(payload):
-            if path.endswith(".md") or not under_repo(path, repo_root):
-                continue
-            absolute = os.path.abspath(
-                path if os.path.isabs(path) else os.path.join(repo_root, path)
-            )
-            relative = os.path.relpath(absolute, os.path.abspath(repo_root))
-            if relative not in edited:
-                edited.append(relative)
-        if edited:
-            try:
-                state_lock = acquire_validation_state_lock(repo_root)
-            except OSError:
-                emit_block(edit_registration_block_reason())
-                return ALLOW
-            dirty_paths: list[str] = []
-            edit_records: dict[str, dict[str, str]] = {}
-            for contract in contracts:
-                try:
-                    markers = validation_marker_set(
-                        repo_root,
-                        contract["marker"],
-                        session_key=active_session_key,
-                    )
-                except ValueError:
-                    emit_block(edit_registration_block_reason())
-                    return ALLOW
-                if markers["dirty"] not in dirty_paths:
-                    dirty_paths.append(markers["dirty"])
-                    edit_records[markers["dirty"]] = markers
-            lock_handles = acquire_edit_locks(dirty_paths)
-            if lock_handles is None:
-                emit_block(edit_registration_block_reason())
-                return ALLOW
-            registration_failed = False
-            rollback_failed = False
-            try:
-                terminal_paths = terminal_markers_for_edit(dirty_paths)
-                if terminal_paths is None:
-                    registration_failed = True
-                    terminal_paths = []
-                snapshots: dict[str, dict[str, Any]] = {}
-                if not registration_failed:
-                    for dirty in dirty_paths:
-                        snapshot = dirty_marker_snapshot(dirty)
-                        if snapshot is None:
-                            registration_failed = True
-                            break
-                        snapshots[dirty] = snapshot
-                terminal_snapshots: dict[str, dict[str, Any]] = {}
-                if not registration_failed:
-                    for terminal in terminal_paths:
-                        snapshot = dirty_marker_snapshot(terminal)
-                        if snapshot is None:
-                            registration_failed = True
-                            break
-                        terminal_snapshots[terminal] = snapshot
-                # Pre-edit content of every path this session's edit tools touch
-                # in the generation, kept from its first touch. A generation that
-                # predates its record stays unprovable, so no record is written.
-                baselines: dict[str, dict[str, str | None] | None] = {}
-                if not registration_failed:
-                    for dirty in dirty_paths:
-                        if snapshots[dirty]["kind"] == "missing":
-                            recorded: dict[str, str | None] | None = {}
-                        else:
-                            record = read_validation_edits(edit_records[dirty])
-                            recorded = (
-                                None if record is None else dict(record["baselines"])
-                            )
-                        if recorded is not None:
-                            for relative in edited:
-                                if relative not in recorded:
-                                    recorded[relative] = edited_file_digest(
-                                        repo_root, relative
-                                    )
-                        baselines[dirty] = recorded
-                edit_generation_ns = time.time_ns()
-                touched: list[str] = []
-                removed_terminals: list[str] = []
-                if not registration_failed:
-                    for dirty in dirty_paths:
-                        if write_empty_marker(
-                            dirty, mtime_ns=edit_generation_ns
-                        ):
-                            touched.append(dirty)
-                            continue
-                        registration_failed = True
-                        break
-                if not registration_failed:
-                    for terminal in terminal_paths:
-                        if remove_marker(terminal):
-                            if terminal_snapshots[terminal]["kind"] != "missing":
-                                removed_terminals.append(terminal)
-                            continue
-                        registration_failed = True
-                        break
-                if not registration_failed:
-                    for dirty, recorded in baselines.items():
-                        if recorded is None or write_json_marker(
-                            edit_records[dirty]["edits"],
-                            {
-                                "schema_version": VALIDATION_EDITS_SCHEMA,
-                                "edit_generation_ns": edit_generation_ns,
-                                "baselines": recorded,
-                            },
-                        ):
-                            continue
-                        registration_failed = True
-                        break
-                if registration_failed:
-                    for terminal in reversed(removed_terminals):
-                        if not restore_dirty_marker(
-                            terminal,
-                            terminal_snapshots[terminal],
-                            expected_generation_ns=edit_generation_ns,
-                        ):
-                            rollback_failed = True
-                    for dirty in reversed(touched):
-                        if not restore_dirty_marker(
-                            dirty,
-                            snapshots[dirty],
-                            expected_generation_ns=edit_generation_ns,
-                        ):
-                            rollback_failed = True
-            finally:
-                for handle in reversed(lock_handles):
-                    handle.close()
-            if registration_failed:
-                emit_block(
-                    edit_registration_block_reason(
-                        rollback_failed=rollback_failed
-                    )
-                )
-
+    try:
+        state_lock = acquire_validation_state_lock(repo_root)
+    except OSError:
+        emit_block(registration_block_reason())
+        return ALLOW
+    token = outcome_token(payload, command)
+    pending, registration_failed = pending_records(repo_root, matches, token)
+    if registration_failed:
+        discard_registered_attempts(pending)
+        emit_block(registration_block_reason())
+        return ALLOW
+    if pending:
+        emit_rewrite(payload, wrapped_command(command, token, pending))
     return ALLOW
 
 
