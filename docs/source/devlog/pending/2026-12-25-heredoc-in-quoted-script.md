@@ -14,6 +14,9 @@
   end, so the rest of the script was dropped as its body.
 - The hooks also keep the old reading as a second one, so a command that was
   refused because of it stays refused.
+- The checkout lease guard judges the two readings one after the other. It has
+  rules that allow one command per call, and a joined list counted one command
+  twice.
 
 ### Evidence
 

@@ -4367,12 +4367,19 @@ def strip_heredoc_bodies(
     return result
 
 
-def simple_commands(command: str, *, strip_heredocs: bool = False) -> list[list[str]]:
+def simple_commands(
+    command: str, *, strip_heredocs: bool = False, by_line: bool | None = None
+) -> list[list[str]]:
     # Inert here-doc bodies (quoted delimiter, not shell-executed) are pure
     # data by shell semantics and must never be classified as commands;
     # `strip_heredocs=True` additionally drops expandable bodies for callers
     # that only credit, never block (see strip_heredoc_bodies).
-    commands = _split_simple_commands(_strip_heredocs_for_parse(command, strip_heredocs))
+    # The default joins both readings; ``by_line`` selects one of them.
+    commands = _split_simple_commands(
+        _strip_heredocs_for_parse(command, strip_heredocs, bool(by_line))
+    )
+    if by_line is not None:
+        return commands
     if not strip_heredocs and by_line_reading_differs(command, inert_only=True):
         commands += _split_simple_commands(_strip_heredocs_for_parse(command, False, True))
     return commands
@@ -6374,6 +6381,7 @@ def simple_commands_with_nested_shells(
     strip_heredocs: bool = False,
     max_depth: int = 5,
     strict: bool = False,
+    by_line: bool | None = None,
 ) -> list[list[str]]:
     """Return simple commands, recursively descending into shell command strings.
 
@@ -6393,6 +6401,9 @@ def simple_commands_with_nested_shells(
     ``strict`` is for enforcing guards: shell comments are dropped before
     tokenizing, and a source the tokenizer cannot parse yields an
     ``OPAQUE_NESTED_SHELL_COMMAND`` marker instead of no commands.
+
+    ``by_line`` selects one here-document reading. The default joins both, so a
+    caller that counts commands must select one: a command can be in both.
     """
     return [
         tokens
@@ -6401,6 +6412,7 @@ def simple_commands_with_nested_shells(
             strip_heredocs=strip_heredocs,
             max_depth=max_depth,
             strict=strict,
+            by_line=by_line,
         )
     ]
 
@@ -6412,6 +6424,7 @@ def scoped_simple_commands_with_nested_shells(
     max_depth: int = 5,
     strict: bool = False,
     drop_redirections: bool = False,
+    by_line: bool | None = None,
 ) -> list[tuple[list[str], tuple[int, ...]]]:
     """Return ``simple_commands_with_nested_shells`` with substitution scopes.
 
@@ -6430,6 +6443,7 @@ def scoped_simple_commands_with_nested_shells(
     """
     commands: list[tuple[list[str], tuple[int, ...]]] = []
     scope_ids = itertools.count()
+    join_readings = by_line is None
 
     def visit(
         source: str,
@@ -6464,7 +6478,7 @@ def scoped_simple_commands_with_nested_shells(
         except _SubstitutionTooDeep:
             commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
             return
-        if not by_line and by_line_reading_differs(
+        if join_readings and not by_line and by_line_reading_differs(
             rewritten, inert_only=not strip_heredocs
         ):
             # One more reading, whose shell state stays its own.
@@ -6565,7 +6579,7 @@ def scoped_simple_commands_with_nested_shells(
         if boundary:
             commands.append(([UNREADABLE_PUSH_COMMAND, boundary], scope))
 
-    visit(command, 0)
+    visit(command, 0, by_line=bool(by_line))
     return commands
 
 
