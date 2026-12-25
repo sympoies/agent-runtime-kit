@@ -2892,6 +2892,9 @@ class DefaultDeliveryTests(HookTestCase):
             "2>&1 bash <<'EOF'\n{body}\nEOF",
             "bash >log 2>&1 <<'EOF'\n{body}\nEOF",
             "cat 2>&1 <<'EOF' | bash\n{body}\nEOF",
+            # A quoted `>` before `&` is an operand, not part of `>&`.
+            "echo '>' & <<'EOF' bash\n{body}\nEOF",
+            "{body}; echo '>' & <<'EOF' cat\nx\nEOF",
         )
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"

@@ -3814,7 +3814,11 @@ def _indirect_heredoc_executes(
     # the joined form as well, so a body that either form runs counts.
     joined = list(tokens)
     for index in range(len(joined) - 2, 0, -1):
-        if joined[index] == "&" and re.fullmatch(r"\d*[<>]", joined[index - 1]):
+        if (
+            joined[index] == "&"
+            and re.fullmatch(r"\d*[<>]", joined[index - 1])
+            and joined[index + 1] not in marker_names
+        ):
             joined[index - 1 : index + 2] = ["".join(joined[index - 1 : index + 2])]
     if joined != tokens and _indirect_heredoc_executes(joined, marker, marker_names):
         return True

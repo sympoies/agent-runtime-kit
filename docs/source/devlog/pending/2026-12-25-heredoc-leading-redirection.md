@@ -19,7 +19,7 @@
 ### Evidence
 
 - The new refusal cases failed on main before the change and passed afterward.
-  A comparison of 38,000 generated here-document commands found none that main
+  A comparison of 58,000 generated here-document commands found none that main
   refuses and the change allows.
 
 ### Links
