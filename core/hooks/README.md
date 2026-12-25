@@ -936,9 +936,9 @@ refused too: `docker run $IMAGE --privileged`, and a search for the text over
 
 It does not read scripts, Compose files or a here-document sent to a remote
 shell. It does not see a command name or the flag held in a variable, or a
-command behind a launcher that is not listed. It does not check `docker start` or `docker restart`
-of an existing container. There is no allowlist or override. A script that needs
-a privileged container is reviewed in its own repository.
+command behind a launcher that is not listed. It does not check `docker start` or
+`docker restart` of an existing container. There is no allowlist or override. A
+script that needs a privileged container is reviewed in its own repository.
 
 ### Foreground Bash limit
 
