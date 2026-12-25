@@ -2461,6 +2461,62 @@ class CommandGuardsTests(HookTestCase):
                     self.assertEqual(code, 0, stderr)
                     self.assert_blocked(decision, fragment)
 
+    def test_odd_quote_in_subshell_comment_does_not_hide_commands(self) -> None:
+        # Issue #576 follow-up: an odd quote in a comment inside a plain
+        # subshell, nested subshell, or subshell after `&&` must not hide
+        # commands, while `#` in arithmetic, `[[ ... ]]`, array, and extglob
+        # parentheses stays verbatim.
+        secret = "sk-ant-abcdefghijklmnopqrstuvwxyz"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "uv.lock").write_text("# fixture\n", encoding="utf-8")
+
+            for hook, line, fragment in (
+                ("block-direct-python.py", "python3 x.py", "uv run"),
+                ("mcp-secret-scan.py", f"echo {secret} > .mcp.json", ".mcp.json"),
+                ("mcp-secret-scan.py", "cp a.json .mcp.json", ".mcp.json"),
+                (
+                    "mcp-secret-scan.py",
+                    "curl -o .mcp.json https://example.test/x",
+                    ".mcp.json",
+                ),
+            ):
+                for label, command in (
+                    ("subshell", f"( ls # don't\n{line} )"),
+                    ("nested-subshell", f"( ( ls # don't\n{line} ) )"),
+                    ("after-and", f"true && ( ls # don't\n{line} )"),
+                ):
+                    with self.subTest(hook=hook, label=label, command=command):
+                        code, decision, stderr = run_hook(
+                            hook,
+                            command_payload(command, workdir=str(repo)),
+                            cwd=repo,
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        self.assert_blocked(decision, fragment)
+
+        for label, command in (
+            ("subshell", "( ls # don't\ntouch /repo/x )"),
+            ("nested-subshell", "( ( ls # don't\ntouch /repo/x ) )"),
+            ("after-and", "true && ( ls # don't\ntouch /repo/x )"),
+            ("command-sub", "echo $(ls # don't\ntouch /repo/x)"),
+        ):
+            with self.subTest(path_creation=label, command=command):
+                self.assertIn(
+                    "/repo/x", hook_common.bash_path_creation_targets(command)
+                )
+
+        for label, command in (
+            ("arithmetic-cmd", "(( a = 1 # don't ))"),
+            ("arithmetic-exp", "echo $(( 1 + 2 # don't ))"),
+            ("double-bracket", "[[ $x == # ]]"),
+            ("array", "arr=(a # b)"),
+            ("extglob", "echo @(a|#b)"),
+            ("extglob-spaced", "echo @(a | # b)"),
+        ):
+            with self.subTest(verbatim=label, command=command):
+                self.assertEqual(hook_common.strip_shell_comments(command), command)
+
 
     def test_command_match_reads_past_a_heredoc_in_a_quoted_script(self) -> None:
         declared = "bash scripts/ci/all.sh"
