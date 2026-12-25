@@ -13,8 +13,8 @@ count = 2
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "AGENTS.md"
@@ -23,8 +23,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "README.md"
@@ -33,8 +34,9 @@ count = 2
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "core/agents/code-review/reviewer-api-contract/AGENT.md.tera"
@@ -43,7 +45,7 @@ count = 2
 kind = "guidance"
 reason = "Neutral review/design guidance for arbitrary consumer repositories; does not declare support for a retired kit contract."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
-expires = "2026-12-31"
+expires = "2027-06-23"
 
 [[allow]]
 path = "core/agents/code-review/reviewer-security/AGENT.md.tera"
@@ -52,7 +54,7 @@ count = 2
 kind = "guidance"
 reason = "Neutral review/design guidance for arbitrary consumer repositories; does not declare support for a retired kit contract."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
-expires = "2026-12-31"
+expires = "2027-06-23"
 
 [[allow]]
 path = "core/hooks/shared/block-direct-pr-create.py"
@@ -61,7 +63,7 @@ count = 2
 kind = "external"
 reason = "Classifies external GitLab verb spellings for write enforcement; does not accept a retired kit contract."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
-expires = "2026-12-31"
+expires = "2027-06-09"
 external = "GitLab API v4 / glab 1.x"
 
 [[allow]]
@@ -71,8 +73,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "core/policies/agent-hook/README.md"
@@ -81,8 +84,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "core/policies/agent-hook/runtime-kit-v1.toml"
@@ -91,8 +95,9 @@ count = 51
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "core/policies/agent-hook/runtime-kit-v1.toml"
@@ -101,8 +106,8 @@ count = 5
 kind = "external"
 reason = "Current external hook runner ownership/liveness policy, not obsolete kit enforce-mode support."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
-expires = "2026-12-31"
-external = "nils-cli agent-hook 1.36.21"
+expires = "2027-04-28"
+external = "nils-cli agent-hook 1.47.17"
 
 [[allow]]
 path = "core/policies/forge-label-taxonomy.md"
@@ -111,18 +116,19 @@ count = 1
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "core/skills/code-review/code-review-specialists/references/REVIEW_OUTCOME_POSTING_CONTRACT.md"
 match = "compatibility alias"
 count = 1
 kind = "external"
-reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
+reason = "External review-specialists still ships pr-comment as a render profile name; this documents that CLI surface. Review with the pin owner."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-03-31"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "core/skills/code-review/code-review-specialists/references/specialists/api-contract.md"
@@ -131,7 +137,7 @@ count = 1
 kind = "guidance"
 reason = "Neutral review/design guidance for arbitrary consumer repositories; does not declare support for a retired kit contract."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
-expires = "2026-12-31"
+expires = "2027-06-23"
 
 [[allow]]
 path = "core/skills/code-review/code-review-specialists/references/specialists/security.md"
@@ -140,7 +146,7 @@ count = 1
 kind = "guidance"
 reason = "Neutral review/design guidance for arbitrary consumer repositories; does not declare support for a retired kit contract."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
-expires = "2026-12-31"
+expires = "2027-06-23"
 
 [[allow]]
 path = "core/skills/conversation/guided-feature-build/SKILL.md.tera"
@@ -149,7 +155,7 @@ count = 1
 kind = "guidance"
 reason = "Neutral review/design guidance for arbitrary consumer repositories; does not declare support for a retired kit contract."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
-expires = "2026-12-31"
+expires = "2027-06-23"
 
 [[allow]]
 path = "core/skills/reporting/topic-radar/bin/topic_radar.py"
@@ -158,7 +164,7 @@ count = 2
 kind = "current-default"
 reason = "Current preset/source shorthand vocabulary, not a retired profile or version reader; preserve supported explicit presets and sources."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/327"
-expires = "2026-12-31"
+expires = "2027-06-09"
 
 [[allow]]
 path = "core/skills/reporting/topic-radar/bin/topic_radar.py"
@@ -167,7 +173,7 @@ count = 2
 kind = "current-default"
 reason = "Current preset/source shorthand vocabulary, not a retired profile or version reader; preserve supported explicit presets and sources."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/327"
-expires = "2026-12-31"
+expires = "2027-06-09"
 
 [[allow]]
 path = "docker/Dockerfile"
@@ -176,8 +182,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "docker/entrypoint.sh"
@@ -186,8 +193,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "docs/source/development-reference.md"
@@ -196,8 +204,8 @@ count = 1
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "docs/source/nils-cli-minimum-digest.yaml"
@@ -206,8 +214,8 @@ count = 2
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "docs/source/nils-cli-pin.yaml"
@@ -216,38 +224,38 @@ count = 2
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "docs/source/nils-cli-surface.md"
 match = "backward compatible"
 count = 2
 kind = "external"
-reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
+reason = "Release-history note about external nils-cli behaviour; the kit retains no old form of its own. Review with the pin owner."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-03-31"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "docs/source/nils-cli-surface.md"
 match = "backward-compatible"
 count = 1
 kind = "external"
-reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
+reason = "Release-history note about external nils-cli behaviour; the kit retains no old form of its own. Review with the pin owner."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-03-31"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "docs/source/nils-cli-surface.md"
 match = "compatibility shim"
 count = 1
 kind = "external"
-reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
+reason = "Release-history note about external nils-cli behaviour; the kit retains no old form of its own. Review with the pin owner."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-03-31"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "docs/source/nils-cli-surface.md"
@@ -256,8 +264,8 @@ count = 3
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "docs/source/nils-cli-version-workflows.md"
@@ -266,8 +274,8 @@ count = 4
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "manifests/forge-labels.yaml"
@@ -276,8 +284,9 @@ count = 1
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "manifests/hook-rules.yaml"
@@ -286,8 +295,9 @@ count = 51
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "manifests/hook-rules.yaml"
@@ -296,8 +306,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "manifests/hook-rules.yaml"
@@ -306,8 +317,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "manifests/hook-rules.yaml"
@@ -316,8 +328,8 @@ count = 5
 kind = "external"
 reason = "Current external hook runner ownership/liveness policy, not obsolete kit enforce-mode support."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
-expires = "2026-12-31"
-external = "nils-cli agent-hook 1.36.21"
+expires = "2027-04-28"
+external = "nils-cli agent-hook 1.47.17"
 
 [[allow]]
 path = "scripts/ci/all.sh"
@@ -326,8 +338,8 @@ count = 1
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "scripts/ci/nils-cli-policy-matrix.py"
@@ -336,8 +348,8 @@ count = 12
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "scripts/ci/security-hardening-audit.py"
@@ -346,8 +358,8 @@ count = 4
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "scripts/ci/version-baseline-audit.py"
@@ -356,8 +368,8 @@ count = 4
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "scripts/dev/hook_policy_inventory.py"
@@ -366,8 +378,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "scripts/dev/hook_policy_inventory.py"
@@ -376,8 +389,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "scripts/dev/hook_policy_inventory.py"
@@ -386,8 +400,9 @@ count = 3
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "scripts/dev/hook_policy_inventory.py"
@@ -396,8 +411,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "scripts/dev/hook_policy_inventory.py"
@@ -406,8 +422,9 @@ count = 2
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "scripts/setup.sh"
@@ -416,8 +433,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -426,8 +444,9 @@ count = 2
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -436,8 +455,9 @@ count = 4
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -446,8 +466,9 @@ count = 3
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -456,8 +477,9 @@ count = 2
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -466,8 +488,9 @@ count = 9
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -476,8 +499,8 @@ count = 1
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "scripts/sync-runtime-surfaces.sh"
@@ -486,8 +509,9 @@ count = 4
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_cutover_contract.py"
@@ -496,8 +520,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_executable_contract.py"
@@ -506,8 +531,8 @@ count = 2
 kind = "external"
 reason = "Current external hook runner ownership/liveness policy, not obsolete kit enforce-mode support."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
-expires = "2026-12-31"
-external = "nils-cli agent-hook 1.36.21"
+expires = "2027-04-28"
+external = "nils-cli agent-hook 1.47.17"
 
 [[allow]]
 path = "tests/agent-hook/test_executable_contract.py"
@@ -516,8 +541,8 @@ count = 1
 kind = "external"
 reason = "Current external hook runner ownership/liveness policy, not obsolete kit enforce-mode support."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
-expires = "2026-12-31"
-external = "nils-cli agent-hook 1.36.21"
+expires = "2027-04-28"
+external = "nils-cli agent-hook 1.47.17"
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -526,7 +551,7 @@ count = 2
 kind = "provenance"
 reason = "Immutable registration/retirement evidence or its refusal fixture; K5 may rename annotations while preserving provenance bytes."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-02-24"
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -535,8 +560,9 @@ count = 8
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -545,7 +571,7 @@ count = 6
 kind = "provenance"
 reason = "Immutable registration/retirement evidence or its refusal fixture; K5 may rename annotations while preserving provenance bytes."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-02-24"
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -554,8 +580,9 @@ count = 2
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -564,8 +591,9 @@ count = 10
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -574,8 +602,9 @@ count = 3
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -584,8 +613,9 @@ count = 3
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -594,8 +624,9 @@ count = 3
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -604,8 +635,9 @@ count = 3
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -614,7 +646,7 @@ count = 1
 kind = "provenance"
 reason = "Immutable registration/retirement evidence or its refusal fixture; K5 may rename annotations while preserving provenance bytes."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-02-24"
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -623,8 +655,9 @@ count = 2
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_policy_contract.py"
@@ -633,7 +666,7 @@ count = 1
 kind = "provenance"
 reason = "Immutable registration/retirement evidence or its refusal fixture; K5 may rename annotations while preserving provenance bytes."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-02-24"
 
 [[allow]]
 path = "tests/agent-hook/test_setup_migration.py"
@@ -642,8 +675,9 @@ count = 3
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_setup_migration.py"
@@ -652,8 +686,9 @@ count = 1
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_setup_migration.py"
@@ -662,8 +697,9 @@ count = 1
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/agent-hook/test_setup_migration.py"
@@ -672,8 +708,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/ci/test_nils_cli_version_policy.py"
@@ -682,8 +719,8 @@ count = 9
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "tests/hooks/shared_hook_command_guards.py"
@@ -692,8 +729,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/hooks/shared_hook_finish_line.py"
@@ -702,8 +740,9 @@ count = 2
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/hooks/shared_hook_finish_line.py"
@@ -712,8 +751,9 @@ count = 2
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/hooks/shared_hook_finish_line.py"
@@ -722,8 +762,9 @@ count = 2
 kind = "scheduled"
 reason = "K6 owns migration-era marker/snapshot/provider restore contracts and their fixtures. Local rollback is scheduled debt, not a cross-host exception."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/332"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/hooks/shared_hook_helpers.py"
@@ -732,8 +773,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/dispatch/run.sh"
@@ -742,8 +784,8 @@ count = 1
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "tests/runtime-smoke/cases/issue/run.sh"
@@ -752,8 +794,8 @@ count = 1
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -762,8 +804,9 @@ count = 1
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -772,8 +815,9 @@ count = 1
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -782,8 +826,9 @@ count = 9
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -792,8 +837,9 @@ count = 3
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -802,8 +848,9 @@ count = 3
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -812,8 +859,9 @@ count = 3
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -822,8 +870,9 @@ count = 3
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/cases/meta/run.sh"
@@ -832,8 +881,8 @@ count = 2
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "tests/runtime-smoke/codex-agent/run.py"
@@ -842,8 +891,8 @@ count = 1
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"
 
 [[allow]]
 path = "tests/runtime-smoke/convergence/run.sh"
@@ -852,8 +901,9 @@ count = 2
 kind = "scheduled"
 reason = "Migrate historical identifiers and their active callers together under K5."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/331"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/lib/runtime-home.sh"
@@ -862,8 +912,9 @@ count = 1
 kind = "scheduled"
 reason = "K4 owns completed layout/managed-link migration cleanup and its disposable acceptance fixtures; preserve ownership and restore safety."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/330"
-expires = "2026-12-31"
+expires = "2027-01-31"
 extension = "Coordinator one-time extension, decision 2026-11-30: rows expired at the date rollover and blocked every PR; removal stays in its slice."
+final_extension = "Maintainer decision 2026-12-24 (sympoies/agent-runtime-kit#550): final extension, 2027-01-31 at the latest, no third one; removal stays in its slice."
 
 [[allow]]
 path = "tests/runtime-smoke/lib/tracker-commands.sh"
@@ -872,5 +923,5 @@ count = 2
 kind = "external"
 reason = "Named external CLI support surface; canonical version-policy keys remain current. Review with the pin owner, not as a kit old-form alias."
 issue = "https://github.com/sympoies/agent-runtime-kit/issues/329"
-expires = "2026-12-31"
-external = "nils-cli 1.36.21"
+expires = "2027-05-26"
+external = "nils-cli 1.47.17"

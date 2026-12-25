@@ -65,8 +65,10 @@ counts and expired rows fail; rows within 14 days of expiry print a warning.
 When fetched `origin/main` is available, the audit also rejects new baselined
 occurrences and weakened scheduled removal deadlines or ownership. A scheduled
 row may move its expiry later once, by at most 31 days, by adding an `extension`
-field that records the coordinator decision; once `main` has that field it cannot
-be changed or removed.
+field that records the coordinator decision. A row that `main` already records as
+extended may move one last time, also by at most 31 days, by adding a
+`final_extension` field that names the maintainer decision. Once `main` has either
+field it cannot be changed or removed, and there is no third extension.
 
 External rows name supported versions. Narrow negative declarations are ignored;
 other current defaults, rejection fixtures and immutable provenance references

@@ -59,6 +59,7 @@ KINDS = {"scheduled", "external", "rollback-window", "current-default", "provena
 ISSUE = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[1-9][0-9]*\Z")
 COMMON = {"path", "match", "count", "kind", "reason", "issue", "expires"}
 WINDOW = {"previous_release", "current_release", "remove_before_release", "transport"}
+EXTENSIONS = ("extension", "final_extension")
 
 
 def release(value):
@@ -138,18 +139,19 @@ def ratchet(rows):
         limit = old["count"] if old else cache[path][row["match"]]
         if row["count"] > limit:
             errors.append(f"ratchet: {path} {row['match']} adds occurrences beyond fetched main")
-        # A deadline may move later only as a row's one-time extension: the
-        # fetched-main row must not already carry one, and the move is bounded
-        # to 31 days. Once main records an extension the field is immutable —
-        # stripping or rewriting it would re-arm a "first" extension. Ownership
-        # never moves.
-        old_expiry = dt.date.fromisoformat(old["expires"]) if old else None
-        later = old is not None and row["expiry"] > old_expiry
-        extended = (later and "extension" in row and "extension" not in old
-                    and row["expiry"] <= old_expiry + dt.timedelta(days=31))
-        if old and old["kind"] == "scheduled" and (
-            row["kind"] != "scheduled" or row["issue"] != old["issue"] or (later and not extended)
-            or ("extension" in old and row.get("extension") != old["extension"])
+        # A deadline moves later at most twice, each time by at most 31 days
+        # and in its own field: `extension`, then `final_extension` on a row
+        # that fetched main already extended. A field main records is
+        # immutable, so no move can be re-armed. Ownership never moves.
+        if not old or old["kind"] != "scheduled":
+            continue
+        old_expiry = dt.date.fromisoformat(old["expires"])
+        recorded = any(field in row and field not in old for field in EXTENSIONS)
+        if (row["kind"] != "scheduled" or row["issue"] != old["issue"]
+            or (row["expiry"] > old_expiry
+                and not (recorded and row["expiry"] <= old_expiry + dt.timedelta(days=31)))
+            or ("final_extension" in row and "extension" not in old)
+            or any(field in old and row.get(field) != old[field] for field in EXTENSIONS)
         ):
             errors.append(f"ratchet: {path} {row['match']} weakens scheduled removal ownership/deadline")
     return errors
@@ -173,11 +175,12 @@ def load_baseline(path):
         if not isinstance(kind, str) or kind not in KINDS:
             raise ValueError("unknown kind")
         extra = {"external"} if kind == "external" else WINDOW if kind == "rollback-window" else set()
-        optional = {"extension"} if kind == "scheduled" else set()
+        optional = set(EXTENSIONS) if kind == "scheduled" else set()
         if not COMMON | extra <= set(row) or set(row) - (COMMON | extra | optional):
             raise ValueError("malformed kind fields")
-        if "extension" in row and (not isinstance(row["extension"], str) or not row["extension"].strip()):
-            raise ValueError("extension must record the coordinator decision")
+        if any(field in row and (not isinstance(row[field], str) or not row[field].strip())
+               for field in EXTENSIONS):
+            raise ValueError("extension fields must record the approving decision")
         if any(not isinstance(row[key], str) or not row[key].strip()
                for key in COMMON - {"count"}):
             raise ValueError("baseline string fields must be nonempty")
