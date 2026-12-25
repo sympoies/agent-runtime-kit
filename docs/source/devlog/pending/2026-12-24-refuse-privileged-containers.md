@@ -12,7 +12,8 @@
   unit file. They changed a kernel setting on the shared host and stopped its
   console login.
 - The handler id is compiled into `agent-hook`, so the policy needs the
-  nils-cli release that admits it. Older releases reject the whole bundle.
+  nils-cli release that admits it. Older releases reject the whole bundle, so
+  the minimum and validated release moved to `v1.47.17`.
 - Every repository was searched for scripts that need the flag. None was found,
   so there is no allowlist.
 

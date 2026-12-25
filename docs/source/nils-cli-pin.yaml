@@ -21,16 +21,16 @@ nils_cli:
   #
   # Earlier readers require a third product in capabilities and runtime roots
   # and reject this kit before rendering (sympoies/nils-cli#4670).
-  minimum_supported_tag: "v1.47.1"
+  minimum_supported_tag: "v1.47.17"
   # Exact surface used by blocking validated CI and all packaged artifacts.
-  validated_tag: "v1.47.1"
+  validated_tag: "v1.47.17"
   # Release artifact SHA256 pins consumed by docker/build.sh and the GHCR
   # publish workflow. Keep these in lock-step with validated_tag so the Docker
   # image build verifies nils-cli against an in-repo digest, not only the
   # release sidecar downloaded from the same server.
   release_sha256:
-    linux_amd64: "67a703e2278186ab5d1d8d0155abce9563bf7008308f80ed2cf769340426fd77"
-    linux_arm64: "93f7c72cf330874296d87c2f25d7ec1e0012a04888b7c0f7d41cdd7c786fcc29"
+    linux_amd64: "2b15c965ad62e85d25ea71c6645bc09c2055077824e6a5d6d7a2c8f015408790"
+    linux_arm64: "6cf4d1d9b54ae5370cc152bc2979818ea12d946d71c5aecfa6faedf7aac22d9c"
 
 # Optional per-binary floors for the downstream-consumed CLIs. nils-cli
 # ships every crate in lock-step, so the two version roles above are the
@@ -40,7 +40,7 @@ nils_cli:
 # surface-introduction versions recorded in docs/source/nils-cli-surface.md.
 required_clis:
   - bin: agent-hook       # strict shared policy/config control plane + setup-owned exact provider ingress + native aggregate-context preservation + typed post-allow agent-session coordination transaction + execution.read-only.v1 shadow evaluation + Codex Interrupt normalization and metadata-only activity
-    min: "1.46.14"
+    min: "1.47.17"
   - bin: agent-out        # canonical agent artifact allocator, including path-for compatibility for rendered state_out(...) skill instructions and reviewed cleanup plan/apply
     min: "1.19.3"
   - bin: forge-cli        # pr/issue lifecycle + label list/audit/ensure surfaces + provider payload privacy gate + GitLab MR check/merge API path + review-thread/task merge gates + exact requested-base binding across lookup/adopt/create readback/ready/merge + strict config-gated test-first evidence v2 consumption across create/adopt/dry-run/deliver + pr review-threads list/resolve/reply + fork-safe remote-derived --repo targeting + review outcome/issue mirror + native actionable review threads + native review summaries and config-gated observed review convergence + trusted-head native review binding + immutable-body guarded exact-node pending-review recovery + reviewed-head final-merge compare-and-swap + governed repo push-default direct-main delivery + durable review-loop ledger with faithful observe dry-run preflight + CLI-owned review-loop compare-and-swap (`observe --auto-state` / `--preflight`) and guarded pending-review recovery (`pr review --recover-pending`)
