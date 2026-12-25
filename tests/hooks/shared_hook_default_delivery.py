@@ -8,9 +8,11 @@ from shared_hook_helpers import (
     HookTestCase,
     Path,
     command_payload,
+    gate_env,
     hook_common,
     importlib,
     json,
+    mock,
     os,
     re,
     run_hook,
@@ -2085,23 +2087,36 @@ class DefaultDeliveryTests(HookTestCase):
     def _assert_delivery_verdicts(
         self, rows: tuple[tuple[str, str | None], ...]
     ) -> None:
-        """Check each command from the primary checkout and a feature worktree."""
-        with tempfile.TemporaryDirectory() as tmp:
+        """Check each command from the primary checkout and a feature worktree.
+
+        The classifier runs in this process, because a new process for each row
+        would take most of the time.
+        """
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "default_delivery_verdict_table_test",
+            HOOK_DIR / "block-unsafe-default-delivery.py",
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.dict(sys.modules, {spec.name: module}),
+            mock.patch.dict(os.environ, gate_env(), clear=True),
+        ):
+            spec.loader.exec_module(module)
             primary = Path(tmp) / "repo"
             self._init_checkout_lease_repo(primary)
             feature = self._add_checkout_lease_worktree(primary, "feat/topic")
             for (command, marker), cwd in itertools.product(rows, (primary, feature)):
                 with self.subTest(command=command, cwd=cwd.name):
-                    code, decision, stderr = run_hook(
-                        "block-unsafe-default-delivery.py",
-                        command_payload(command),
-                        cwd=cwd,
-                    )
-                    self.assertEqual(code, 0, stderr)
+                    hook_common.reset_handler_state()
+                    reason = module.command_block_reason(command, cwd)
                     if marker is None:
-                        self.assert_allowed(decision)
+                        self.assertEqual(reason, "")
                     else:
-                        self.assert_blocked(decision, marker)
+                        self.assertIn(marker, reason)
 
 
     def test_default_delivery_refuses_unreadable_push_syntax(self) -> None:
@@ -2314,6 +2329,7 @@ class DefaultDeliveryTests(HookTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             primary = Path(tmp) / "repo"
             self._init_checkout_lease_repo(primary)
+            suggested = set()
             for command, word in (
                 ("git push origin $SRC:refs/heads/feat/x", "$SRC:refs/heads/feat/x"),
                 ("git push origin \"a\"$(echo b):v1", '"a"$(echo b):v1'),
@@ -2339,17 +2355,18 @@ class DefaultDeliveryTests(HookTestCase):
                     self.assertIn(f"`{word}`", reason)
                     self.assertIn("git-cli push", reason)
                     self.assertNotIn("__agent_runtime", reason)
-                    # Each push that the refusal suggests passes the hook.
-                    suggested = re.findall(r"`(git push [^`]+)`", reason)
-                    self.assertTrue(suggested, reason)
-                    for form in suggested:
-                        code, decision, stderr = run_hook(
-                            "block-unsafe-default-delivery.py",
-                            command_payload(form),
-                            cwd=primary,
-                        )
-                        self.assertEqual(code, 0, stderr)
-                        self.assert_allowed(decision)
+                    suggested.update(re.findall(r"`(git push [^`]+)`", reason))
+            # Each push that the refusals suggest passes the hook.
+            self.assertTrue(suggested)
+            for form in suggested:
+                with self.subTest(form=form):
+                    code, decision, stderr = run_hook(
+                        "block-unsafe-default-delivery.py",
+                        command_payload(form),
+                        cwd=primary,
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_allowed(decision)
 
 
     def test_default_delivery_reads_syntax_through_a_git_alias(self) -> None:
