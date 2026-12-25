@@ -4601,6 +4601,39 @@ def _comment_starts_at(text: str, index: int, start: int = 0) -> bool:
     return backslashes % 2 == 0
 
 
+_SUBSHELL_PRECEDING_KEYWORDS = frozenset(
+    {"!", "{", "then", "do", "else", "elif", "time"}
+)
+
+
+def _open_paren_kind(text: str, index: int) -> str:
+    """Classify an unquoted ``(`` at ``index`` as ``subshell`` or ``other``.
+
+    Only a plain subshell ``( ... )`` at command position treats an unquoted
+    ``#`` at word start as a shell comment. Array assignments (``arr=(...)``),
+    extglob patterns (``@(a|#b)``), and argument-position parentheses return
+    ``other`` so ``#`` inside them stays verbatim.
+    """
+    if index == 0:
+        return "subshell"
+    prev = text[index - 1]
+    if prev in ";|&(\n{":
+        return "subshell"
+    if prev not in " \t":
+        return "other"
+    cursor = index - 1
+    while cursor >= 0 and text[cursor] in " \t":
+        cursor -= 1
+    if cursor < 0 or text[cursor] in ";|&(\n{":
+        return "subshell"
+    end = cursor + 1
+    while cursor >= 0 and text[cursor] not in " \t\n;&|(){}":
+        cursor -= 1
+    if text[cursor + 1 : end] in _SUBSHELL_PRECEDING_KEYWORDS:
+        return "subshell"
+    return "other"
+
+
 def strip_shell_comments(command: str) -> str:
     """Remove shell comments that start outside quotes, words, and heredoc data.
 
@@ -4608,15 +4641,18 @@ def strip_shell_comments(command: str) -> str:
     ``extract_command_substitutions(..., drop_comments=True)`` without
     rewriting command substitutions, so comment prose containing an odd quote
     (such as ``ls # don't``) cannot break tokenization of surrounding commands.
-    ``#`` inside quotes, inside a word, inside ``${...}`` / ``[[ ... ]]`` /
-    parentheses, or inside non-executed here-document bodies is kept verbatim.
+    Comments inside plain subshells ``( ... )`` and ``$(...)`` bodies are also
+    stripped, while ``#`` inside quotes, inside a word, inside ``${...}`` /
+    ``[[ ... ]]`` / arithmetic ``(( ... ))`` / ``$(( ... ))`` / array or
+    extglob parentheses, or inside non-executed here-document bodies is kept
+    verbatim.
     """
     if "#" not in command:
         return command
     out: list[str] = []
     double_quoted = False
     parameter_quotes: list[bool] = []
-    paren_depth = 0
+    paren_kinds: list[str] = []
     open_tests = 0
     out_line_start = 0
     index = 0
@@ -4655,7 +4691,7 @@ def strip_shell_comments(command: str) -> str:
             if (
                 not double_quoted
                 and not parameter_quotes
-                and not paren_depth
+                and all(kind == "subshell" for kind in paren_kinds)
                 and not open_tests
                 and char == "#"
                 and _comment_starts_at(command, index)
@@ -4707,13 +4743,14 @@ def strip_shell_comments(command: str) -> str:
                     continue
                 out.append("$((")
                 if not double_quoted:
-                    paren_depth += 2
+                    paren_kinds.append("arith")
                 index += 3
                 continue
             if command.startswith("$(", index):
                 end = _command_substitution_end(command, index + 2)
                 if end >= 0:
-                    out.append(command[index : end + 1])
+                    body = strip_shell_comments(command[index + 2 : end])
+                    out.append(f"$({body})")
                     index = end + 1
                     continue
             elif char == "`":
@@ -4722,10 +4759,27 @@ def strip_shell_comments(command: str) -> str:
                     out.append(command[index : end + 1])
                     index = end + 1
                     continue
-            if not double_quoted and char == "(":
-                paren_depth += 1
-            elif not double_quoted and char == ")":
-                paren_depth = max(paren_depth - 1, 0)
+            if not double_quoted:
+                if paren_kinds and paren_kinds[-1] == "arith":
+                    if command.startswith("))", index):
+                        paren_kinds.pop()
+                        out.append("))")
+                        index += 2
+                        continue
+                    if char == "(":
+                        paren_kinds.append("arith-inner")
+                        out.append(char)
+                        index += 1
+                        continue
+                elif command.startswith("((", index):
+                    paren_kinds.append("arith")
+                    out.append("((")
+                    index += 2
+                    continue
+                if char == "(":
+                    paren_kinds.append(_open_paren_kind(command, index))
+                elif char == ")" and paren_kinds:
+                    paren_kinds.pop()
             out.append(char)
             index += 1
     except _SubstitutionTooDeep:
@@ -5154,7 +5208,10 @@ def _unreadable_boundary(source: str) -> tuple[str, str, str]:
 
 
 def extract_command_substitutions(
-    command: str, *, drop_comments: bool = False
+    command: str,
+    *,
+    drop_comments: bool = False,
+    drop_subshell_comments: bool = False,
 ) -> tuple[str, dict[str, str]]:
     """Replace each command substitution the shell would run with a placeholder.
 
@@ -5183,8 +5240,10 @@ def extract_command_substitutions(
     # same state, so a quoted `}` inside the expansion stays literal.
     parameter_quotes: list[bool] = []
     # Open unquoted parentheses (subshells, arithmetic, extglob groups) and
-    # `[[` tests: a `#` inside them is never treated as a comment.
-    paren_depth = 0
+    # `[[` tests: a `#` inside them is never treated as a comment unless
+    # ``drop_subshell_comments`` is enabled and every open group is a plain
+    # subshell.
+    paren_kinds: list[str] = []
     open_tests = 0
     out_line_start = 0
     index = 0
@@ -5292,7 +5351,11 @@ def extract_command_substitutions(
         if (
             not double_quoted
             and not parameter_quotes
-            and not paren_depth
+            and (
+                all(kind == "subshell" for kind in paren_kinds)
+                if drop_subshell_comments
+                else not paren_kinds
+            )
             and not open_tests
             and char == "#"
             and _comment_starts_at(command, index)
@@ -5344,12 +5407,29 @@ def extract_command_substitutions(
                 continue
         if take_substitution(double_quoted):
             if out[-1] == "$((" and not double_quoted:
-                paren_depth += 2
+                paren_kinds.append("arith")
             continue
-        if not double_quoted and char == "(":
-            paren_depth += 1
-        elif not double_quoted and char == ")":
-            paren_depth = max(paren_depth - 1, 0)
+        if not double_quoted:
+            if paren_kinds and paren_kinds[-1] == "arith":
+                if command.startswith("))", index):
+                    paren_kinds.pop()
+                    out.append("))")
+                    index += 2
+                    continue
+                if char == "(":
+                    paren_kinds.append("arith-inner")
+                    out.append(char)
+                    index += 1
+                    continue
+            elif command.startswith("((", index):
+                paren_kinds.append("arith")
+                out.append("((")
+                index += 2
+                continue
+            if char == "(":
+                paren_kinds.append(_open_paren_kind(command, index))
+            elif char == ")" and paren_kinds:
+                paren_kinds.pop()
         out.append(char)
         index += 1
     return "".join(out), bodies
@@ -6638,7 +6718,9 @@ def scoped_simple_commands_with_nested_shells(
         # verbatim), so the inert strip runs on the rewritten text.
         try:
             rewritten, substitutions = extract_command_substitutions(
-                source, drop_comments=drop_comments
+                source,
+                drop_comments=drop_comments,
+                drop_subshell_comments=drop_comments and not strict,
             )
         except _SubstitutionTooDeep:
             commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
