@@ -17,6 +17,7 @@ sys.dont_write_bytecode = True
 
 from hook_common import (
     ALLOW,
+    by_line_reading_differs,
     command_from,
     effective_workdir,
     emit_block,
@@ -97,11 +98,11 @@ def find_python_manager(start: Path) -> PythonManager | None:
     return None
 
 
-def shell_tokens(command: str) -> list[str]:
+def shell_tokens(command: str, by_line: bool = False) -> list[str]:
     # Inert here-doc bodies (quoted delimiter, not shell-executed) are data,
     # not commands; without this strip a body line such as `env python3 ...`
     # inside a commit-message heredoc reads as a direct invocation.
-    command = strip_heredoc_bodies(command, inert_only=True)
+    command = strip_heredoc_bodies(command, inert_only=True, by_line=by_line)
     # Treat unquoted newlines as command separators so a blocked command on a
     # later physical line (after a `cd` or other preamble) cannot slip past the
     # guard. See hook_common.normalize_command_separators.
@@ -195,9 +196,21 @@ def direct_python_invocation(
     inherited_bypass_environment: Mapping[str, str] | None = None,
     depth: int = 0,
     max_depth: int = 5,
+    by_line: bool = False,
 ) -> PythonInvocation | None:
     if depth > max_depth:
         return None
+    if not by_line and by_line_reading_differs(command, inert_only=True):
+        found = direct_python_invocation(
+            command,
+            start_cwd,
+            inherited_bypass_environment=inherited_bypass_environment,
+            depth=depth,
+            max_depth=max_depth,
+            by_line=True,
+        )
+        if found:
+            return found
     base_environment = (
         dict(inherited_bypass_environment)
         if inherited_bypass_environment is not None
@@ -226,10 +239,11 @@ def direct_python_invocation(
                 inherited_bypass_environment=command_environment,
                 depth=depth + 1,
                 max_depth=max_depth,
+                by_line=by_line,
             )
         return None
 
-    for token in shell_tokens(command):
+    for token in shell_tokens(command, by_line):
         if is_separator(token):
             found = inspect(simple_command, current_cwd)
             if found:

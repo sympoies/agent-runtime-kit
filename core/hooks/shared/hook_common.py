@@ -4066,8 +4066,141 @@ def _indirect_heredoc_executes(
     return False
 
 
+_QUOTE_SCAN_RE = re.compile(r"[\\#\n'\"]")
+
+
+def _hide_quoted_heredoc_operators(command: str) -> str:
+    """Return ``command`` with ``__`` for each ``<<`` in quotes on a later line.
+
+    The callers look for here-documents one line at a time and do not see a
+    quote that an earlier line opened. Without this step, they take a ``<<`` in
+    a quoted script for an operator of the outer command. Substitutions in
+    double quotes stay as they are, and so does all text from an unclosed quote
+    on.
+    """
+    hidden: list[tuple[int, int]] = []
+    # The current command line without continuations and quoted substitutions.
+    line: list[str] = []
+    copied = 0
+    line_broken = False
+    index = 0
+    length = len(command)
+
+    def hide(start: int, end: int) -> None:
+        nonlocal line_broken
+        if not line_broken:
+            start = command.find("\n", start, end)
+            if start < 0:
+                return
+            line_broken = True
+        hidden.append((start, end))
+
+    def leave_out(start: int, end: int) -> None:
+        nonlocal copied
+        line.append(command[copied:start])
+        copied = end
+
+    def double_quoted_end(cursor: int) -> int:
+        """Hide the text of the string that starts at ``cursor``."""
+        nonlocal line_broken
+        start = cursor
+        cursor += 1
+        while cursor < length:
+            char = command[cursor]
+            if char == '"':
+                hide(start, cursor)
+                return cursor
+            if char == "`":
+                end = _backtick_end(command, cursor)
+            elif command.startswith("${", cursor):
+                end = _parameter_expansion_end(command, cursor, 0, True)
+            elif command.startswith("$(", cursor):
+                end = _command_substitution_end(command, cursor + 2)
+            else:
+                cursor += 2 if char == "\\" else 1
+                continue
+            if end < 0:
+                return -1
+            hide(start, cursor)
+            leave_out(cursor, end + 1)
+            line_broken = line_broken or "\n" in command[cursor:end]
+            cursor = start = end + 1
+        return -1
+
+    while match := _QUOTE_SCAN_RE.search(command, index):
+        # The `$` of an escaped `\$` is before ``index``, so it does not count.
+        ansi = command[index : match.start()].endswith("$")
+        index = match.start()
+        char = match.group()
+        if char == "\\":
+            if command.startswith("\n", index + 1):
+                leave_out(index, index + 2)
+            index += 2
+        elif char == "#":
+            end = -1
+            if _comment_starts_at(command, index):
+                end = command.find("\n", index)
+            index = end if end >= 0 else index + 1
+        elif char == "\n":
+            leave_out(index, index + 1)
+            index += 1
+            for delimiter, strip_tabs, *_rest in _heredoc_delimiters_on_line(
+                "".join(line).rstrip("\r")
+            ):
+                while index < length:
+                    end = command.find("\n", index)
+                    end = length if end < 0 else end
+                    text = command[index:end].rstrip("\r")
+                    index = end + 1
+                    if (text.lstrip("\t") if strip_tabs else text) == delimiter:
+                        break
+            line = []
+            copied = index
+            line_broken = False
+        else:
+            if char == '"':
+                try:
+                    end = double_quoted_end(index)
+                except _SubstitutionTooDeep:
+                    end = -1
+            else:
+                end = index + 1
+                while end < length and command[end] != "'":
+                    end += 2 if ansi and command[end] == "\\" else 1
+                end = end if end < length else -1
+                hide(index, end)
+            if end < 0:
+                break
+            index = end + 1
+    out: list[str] = []
+    copied = 0
+    for start, end in hidden:
+        out += (command[copied:start], command[start:end].replace("<<", "__"))
+        copied = end
+    return "".join((*out, command[copied:]))
+
+
+def by_line_reading_differs(command: str, *, inert_only: bool = False) -> bool:
+    """Whether ``by_line`` changes how a guard reads ``command``.
+
+    The guard then reads the command both ways, and the stricter verdict counts.
+    So no command is allowed that was refused because of a ``<<`` in quotes.
+    """
+    if "<<" not in command:
+        return False
+    # The body of a here-document that a shell runs has quotes of its own.
+    return _hide_quoted_heredoc_operators(command) != command or (
+        strip_heredoc_bodies(command, inert_only=inert_only)
+        != strip_heredoc_bodies(command, inert_only=inert_only, by_line=True)
+    )
+
+
 def strip_heredoc_bodies(
-    command: str, *, inert_only: bool = False, reduce_data_bodies: bool = True
+    command: str,
+    *,
+    inert_only: bool = False,
+    reduce_data_bodies: bool = True,
+    by_line: bool = False,
 ) -> str:
     """Drop here-doc body (and closing-delimiter) lines from ``command``.
 
@@ -4088,10 +4221,14 @@ def strip_heredoc_bodies(
     modes. An unquoted body fed to a ``HEREDOC_DATA_CONSUMERS`` command keeps
     only its command substitutions, so prose or Python in it is not misread as
     shell. ``simple_commands`` applies the inert strip unconditionally.
+
+    ``by_line=True`` also takes a ``<<`` in a quote that an earlier line opened
+    for an operator. No shell does. See ``by_line_reading_differs``.
     """
     if "<<" not in command:
         return command
     lines = command.split("\n")
+    scan_lines = lines if by_line else _hide_quoted_heredoc_operators(command).split("\n")
     pending: list[tuple[str, bool, bool, bool, bool, list[str]]] = []
     reduced: list[bool] = []
     kept: list[str] = []
@@ -4114,7 +4251,9 @@ def strip_heredoc_bodies(
         if preserve_body:
             if body:
                 kept.append(
-                    strip_heredoc_bodies("\n".join(body), inert_only=inert_only)
+                    strip_heredoc_bodies(
+                        "\n".join(body), inert_only=inert_only, by_line=by_line
+                    )
                 )
             return
         if inert_only and not delimiter_quoted:
@@ -4125,7 +4264,7 @@ def strip_heredoc_bodies(
             # Expandable body: keep it visible to the guards verbatim.
             kept.extend(body)
 
-    for raw in lines:
+    for raw, scan_line in zip(lines, scan_lines):
         line = raw.rstrip("\r")
         if pending:
             (
@@ -4148,6 +4287,7 @@ def strip_heredoc_bodies(
             continue
 
         logical_raw_lines.append(raw)
+        line = scan_line.rstrip("\r")
         if _line_has_unquoted_continuation(line):
             logical_scan_parts.append(line[:-1])
             continue
@@ -4216,11 +4356,13 @@ def strip_heredoc_bodies(
         marker_names = frozenset(marker for marker, _, _ in indirect)
         for marker, position, body in reversed(indirect):
             if marker in tokens and _indirect_heredoc_executes(tokens, marker, marker_names):
-                kept[position:position] = [strip_heredoc_bodies("\n".join(body), inert_only=True)]
+                kept[position:position] = [
+                    strip_heredoc_bodies("\n".join(body), inert_only=True, by_line=by_line)
+                ]
     result = "\n".join(kept)
     if reduced and (_command_runs_a_shell(result) or _command_writes_a_file(result)):
         return strip_heredoc_bodies(
-            command, inert_only=inert_only, reduce_data_bodies=False
+            command, inert_only=inert_only, reduce_data_bodies=False, by_line=by_line
         )
     return result
 
@@ -4230,13 +4372,18 @@ def simple_commands(command: str, *, strip_heredocs: bool = False) -> list[list[
     # data by shell semantics and must never be classified as commands;
     # `strip_heredocs=True` additionally drops expandable bodies for callers
     # that only credit, never block (see strip_heredoc_bodies).
-    return _split_simple_commands(_strip_heredocs_for_parse(command, strip_heredocs))
+    commands = _split_simple_commands(_strip_heredocs_for_parse(command, strip_heredocs))
+    if not strip_heredocs and by_line_reading_differs(command, inert_only=True):
+        commands += _split_simple_commands(_strip_heredocs_for_parse(command, False, True))
+    return commands
 
 
-def _strip_heredocs_for_parse(command: str, strip_heredocs: bool) -> str:
-    if strip_heredocs:
-        return strip_heredoc_bodies(command)
-    return strip_heredoc_bodies(command, inert_only=True)
+def _strip_heredocs_for_parse(
+    command: str, strip_heredocs: bool, by_line: bool = False
+) -> str:
+    return strip_heredoc_bodies(
+        command, inert_only=not strip_heredocs, by_line=by_line
+    )
 
 
 def _split_simple_commands(command: str) -> list[list[str]]:
@@ -6290,6 +6437,7 @@ def scoped_simple_commands_with_nested_shells(
         scope: tuple[int, ...] = (),
         nesting: int = 0,
         with_comments: bool = False,
+        by_line: bool = False,
     ) -> None:
         # No textual deduplication: identical text at another position is a
         # distinct execution under different inherited shell state. Recursion
@@ -6305,7 +6453,8 @@ def scoped_simple_commands_with_nested_shells(
                     # One more reading, whose shell state stays its own. Payloads
                     # in it keep their comments too, so the readings do not
                     # multiply with each level.
-                    visit(typed_source, depth, (*scope, next(scope_ids)), nesting, True)
+                    inner = (*scope, next(scope_ids))
+                    visit(typed_source, depth, inner, nesting, True, by_line)
         # Extraction reads here-document bodies itself (inert bodies stay
         # verbatim), so the inert strip runs on the rewritten text.
         try:
@@ -6315,7 +6464,13 @@ def scoped_simple_commands_with_nested_shells(
         except _SubstitutionTooDeep:
             commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
             return
-        rewritten = _strip_heredocs_for_parse(rewritten, strip_heredocs)
+        if not by_line and by_line_reading_differs(
+            rewritten, inert_only=not strip_heredocs
+        ):
+            # One more reading, whose shell state stays its own.
+            inner = (*scope, next(scope_ids))
+            visit(source, depth, inner, nesting, with_comments, True)
+        rewritten = _strip_heredocs_for_parse(rewritten, strip_heredocs, by_line)
         typed = dict(substitutions)
 
         def as_typed(text: str) -> str:
@@ -6361,7 +6516,7 @@ def scoped_simple_commands_with_nested_shells(
                     commands.append(([OPAQUE_NESTED_SHELL_COMMAND], scope))
                     continue
                 inner = (*scope, next(scope_ids))
-                visit(body, depth, inner, nesting + 1, with_comments)
+                visit(body, depth, inner, nesting + 1, with_comments, by_line)
 
         notes.spellings = [as_typed(text) for text in notes.spellings]
         parsed = _checked_simple_commands(rewritten)
@@ -6394,8 +6549,10 @@ def scoped_simple_commands_with_nested_shells(
                         if received:
                             # One more reading, whose shell state stays its own.
                             inner = (*scope, next(scope_ids))
-                            visit(received, depth + 1, inner, nesting, with_comments)
-                        visit(payload, depth + 1, scope, nesting, with_comments)
+                            visit(
+                                received, depth + 1, inner, nesting, with_comments, by_line
+                            )
+                        visit(payload, depth + 1, scope, nesting, with_comments, by_line)
         # A substitution whose word the tokenizer dropped still runs.
         expand(list(substitutions))
         if (
@@ -6670,7 +6827,9 @@ def _touch_targets_from_invocation(invocation: list[str], cwd: str = "") -> list
     return targets
 
 
-def bash_path_creation_targets(command: str, *, directories_only: bool = False) -> list[str]:
+def bash_path_creation_targets(
+    command: str, *, directories_only: bool = False, by_line: bool = False
+) -> list[str]:
     """Return paths a command brings into existence without writing content.
 
     ``bash_write_operations`` models content writes and
@@ -6680,6 +6839,10 @@ def bash_path_creation_targets(command: str, *, directories_only: bool = False) 
     lands inside it.
     """
     targets: list[str] = []
+    if not by_line and by_line_reading_differs(command):
+        targets = bash_path_creation_targets(
+            command, directories_only=directories_only, by_line=True
+        )
     cwd = ""
     current: list[str] = []
 
@@ -6694,12 +6857,13 @@ def bash_path_creation_targets(command: str, *, directories_only: bool = False) 
         payload = nested_shell_payload(invocation)
         if payload:
             targets.extend(bash_path_creation_targets(
-                payload, directories_only=directories_only))
+                payload, directories_only=directories_only, by_line=by_line))
         if separator in {";", "&&"}:
             cwd = _cd_target_from_invocation(invocation, cwd) or cwd
         current = []
 
-    for token in shell_tokens(normalize_command_separators(strip_heredoc_bodies(command))):
+    text = strip_heredoc_bodies(command, by_line=by_line)
+    for token in shell_tokens(normalize_command_separators(text)):
         if is_shell_separator(token):
             flush(token)
             continue
@@ -6709,9 +6873,16 @@ def bash_path_creation_targets(command: str, *, directories_only: bool = False) 
 
 
 def bash_copy_style_write_targets(
-    command: str, *, non_regular_source_root: Path | None = None,
+    command: str,
+    *,
+    non_regular_source_root: Path | None = None,
+    by_line: bool = False,
 ) -> list[str]:
     targets: list[str] = []
+    if not by_line and by_line_reading_differs(command):
+        targets = bash_copy_style_write_targets(
+            command, non_regular_source_root=non_regular_source_root, by_line=True
+        )
     known_dirs: set[str] = set()
     cwd = ""
     current: list[str] = []
@@ -6732,13 +6903,17 @@ def bash_copy_style_write_targets(
         payload = nested_shell_payload(invocation)
         if payload:
             targets.extend(bash_copy_style_write_targets(
-                payload, non_regular_source_root=non_regular_source_root))
+                payload,
+                non_regular_source_root=non_regular_source_root,
+                by_line=by_line,
+            ))
         if separator in {";", "&&"}:
             known_dirs.update(_mkdir_created_dirs_from_invocation(invocation, cwd))
             cwd = _cd_target_from_invocation(invocation, cwd) or cwd
         current = []
 
-    for token in shell_tokens(normalize_command_separators(strip_heredoc_bodies(command))):
+    text = strip_heredoc_bodies(command, by_line=by_line)
+    for token in shell_tokens(normalize_command_separators(text)):
         if is_shell_separator(token):
             flush(token)
             continue
@@ -6790,7 +6965,9 @@ def _literal_stdout_from_tokens(tokens: list[str]) -> str:
     return ""
 
 
-def _record_literal_bash_writes(command: str) -> list[tuple[str, str]]:
+def _record_literal_bash_writes(
+    command: str, by_line: bool = False
+) -> list[tuple[str, str]]:
     writes: list[tuple[str, str]] = []
     current: list[str] = []
     piped_content: str | None = None
@@ -6822,7 +6999,8 @@ def _record_literal_bash_writes(command: str) -> list[tuple[str, str]]:
         piped_content = content if separator == "|" else None
         current = []
 
-    for token in shell_tokens(normalize_command_separators(strip_heredoc_bodies(command))):
+    text = strip_heredoc_bodies(command, by_line=by_line)
+    for token in shell_tokens(normalize_command_separators(text)):
         if is_shell_separator(token):
             flush(token)
             continue
@@ -6932,16 +7110,24 @@ def _record_heredoc_bash_writes(command: str, depth: int) -> list[tuple[str, str
 
 
 def _bash_write_operations(
-    command: str, *, depth: int = 0, max_depth: int = 5
+    command: str, *, depth: int = 0, max_depth: int = 5, by_line: bool = False
 ) -> list[tuple[str, str]]:
     if depth > max_depth:
         return []
-    writes = _record_heredoc_bash_writes(command, depth)
-    writes.extend(_record_literal_bash_writes(command))
-    for tokens in simple_commands(command, strip_heredocs=True):
+    writes: list[tuple[str, str]] = []
+    scan_text = command
+    if not by_line and by_line_reading_differs(command):
+        writes = _bash_write_operations(command, depth=depth, by_line=True)
+        scan_text = _hide_quoted_heredoc_operators(command)
+    writes.extend(_record_heredoc_bash_writes(scan_text, depth))
+    writes.extend(_record_literal_bash_writes(command, by_line))
+    text = _strip_heredocs_for_parse(command, True, by_line)
+    for tokens in _split_simple_commands(text):
         payload = nested_shell_payload(invocation_tokens(tokens))
         if payload:
-            writes.extend(_bash_write_operations(payload, depth=depth + 1))
+            writes.extend(
+                _bash_write_operations(payload, depth=depth + 1, by_line=by_line)
+            )
     return writes
 
 

@@ -2218,6 +2218,95 @@ class CommandGuardsTests(HookTestCase):
         self.assert_blocked(decision, "could not inspect")
 
 
+    def test_command_hooks_read_past_a_heredoc_in_a_quoted_script(self) -> None:
+        # Issue #558: these hooks share the here-document step.
+        secret = "sk-ant-abcdefghijklmnopqrstuvwxyz"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "uv.lock").write_text("# fixture\n", encoding="utf-8")
+            for hook, last, fragment in (
+                ("block-direct-python.py", "python3 x.py", "uv run"),
+                ("block-direct-git-commit.py", "git commit -m x", "semantic-commit"),
+                ("block-sensitive-file-reads.py", "cat ~/.ssh/id_rsa", "Sensitive file"),
+                ("mcp-secret-scan.py", f"echo {secret} > .mcp.json", ".mcp.json"),
+                ("mcp-secret-scan.py", "cp a.json .mcp.json", ".mcp.json"),
+                (
+                    "mcp-secret-scan.py",
+                    "curl -o .mcp.json https://example.test/x",
+                    ".mcp.json",
+                ),
+            ):
+                command = f"bash -c 'ls\ncat <<E\ny\nE\n{last}'"
+                with self.subTest(hook=hook, command=command):
+                    code, decision, stderr = run_hook(
+                        hook,
+                        command_payload(command, workdir=str(repo)),
+                        cwd=repo,
+                        env={"XDG_STATE_HOME": tmp},
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assertIn(fragment, json.dumps(decision))
+
+            # This hook gives no advice next to a `<`, but it counts the call.
+            code, _, stderr = run_hook(
+                "remote-ssh-advisory.py",
+                command_payload("bash -c 'ls\ncat <<E\ny\nE\nssh example.test ls'"),
+                env={"XDG_STATE_HOME": tmp},
+            )
+            self.assertEqual(code, 0, stderr)
+            counts = [json.loads(path.read_text()) for path in repo.rglob("*.json")]
+            self.assertEqual(counts, [{"raw_ssh": 1, "remote_cli": 0}])
+
+            # The body of a real here-document after the script is scanned too.
+            command = (
+                "bash -c 'ls\ncat <<E\ny\nE'\n"
+                f"cat > .mcp.json <<'X'\n{secret}\nX"
+            )
+            code, decision, stderr = run_hook(
+                "mcp-secret-scan.py", command_payload(command), cwd=repo
+            )
+            self.assertEqual(code, 0, stderr)
+            self.assert_blocked(decision, ".mcp.json")
+
+            # Refused before this change, because the old reading dropped the end
+            # of the script and with it the second odd quote. It stays refused.
+            for hook, line, fragment in (
+                ("mcp-secret-scan.py", f"echo {secret} > .mcp.json", ".mcp.json"),
+                ("block-direct-python.py", "python3 x.py", "uv run"),
+            ):
+                command = f"ls # don't\nbash -c 'ls\n{line}\ncat <<E\ny\nE'"
+                with self.subTest(hook=hook, command=command):
+                    code, decision, stderr = run_hook(
+                        hook, command_payload(command, workdir=str(repo)), cwd=repo
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, fragment)
+
+            # Prose in a commit message stays data.
+            command = (
+                "semantic-commit -m \"title\n\n$(cat <<'EOF'\n"
+                "env python3 x.py; say \"hi\nEOF\n)\""
+            )
+            code, decision, stderr = run_hook(
+                "block-direct-python.py",
+                command_payload(command, workdir=str(repo)),
+                cwd=repo,
+            )
+            self.assertEqual(code, 0, stderr)
+            self.assert_allowed(decision)
+
+
+    def test_command_match_reads_past_a_heredoc_in_a_quoted_script(self) -> None:
+        declared = "bash scripts/ci/all.sh"
+        script = "bash -c 'ls\ncat <<E\ny\nE'"
+        self.assertTrue(command_matches_validation(f"{script}\n{declared}", declared))
+        self.assertFalse(
+            command_matches_validation(
+                f"{script}\ncat <<'X'\ndon't\n{declared}\nX", declared
+            )
+        )
+
+
     def test_command_match_requires_declared_shell_heredoc_body(self) -> None:
         declared = "bash <<'EOF'\nbash scripts/ci/all.sh\nEOF"
         self.assertTrue(command_matches_validation(declared, declared))
