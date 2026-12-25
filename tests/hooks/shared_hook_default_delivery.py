@@ -5874,6 +5874,13 @@ class DefaultDeliveryTests(HookTestCase):
             (f"{before}\ncat <<'E'\ngit push origin main\nE", None)
             for before in ("echo 'a\nb'", "ls # don't", "cat <<D\ndon't\nD")
         ]
+        # An expanding body for another program is refused, as outside quotes.
+        ruby = 'x="$(\nruby <<{}\nFile.open("${{X}}", "rb")\nE\n)"\nls'
+        rows += [
+            (ruby.format("E"), "[default-delivery: unverified]"),
+            (f"bash -c '{ruby.format('E')}'", "[default-delivery: unverified]"),
+            (ruby.format("'E'"), None),
+        ]
         # The old reading lost the closing quote here. A refusal stays one.
         rows.append(
             ("echo 'a\ncat <<\\E\ny\nE'", "[default-delivery: unverified]")
