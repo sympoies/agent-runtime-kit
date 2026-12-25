@@ -1,5 +1,5 @@
 ## 2026-12-25 - Deny zsh expansion flags in Claude Bash calls
-<!-- devlog-id: 2026-12-25-2026-12-25-deny-zsh-expansion-flags -->
+<!-- devlog-id: 2026-12-25-deny-zsh-expansion-flags -->
 
 ### Result
 
