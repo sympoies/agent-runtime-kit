@@ -39,6 +39,7 @@ command it is written on. A proven default-branch target never waives.
 from __future__ import annotations
 
 import fnmatch
+import itertools
 import os
 import re
 import selectors
@@ -2839,8 +2840,20 @@ def push_shape(arguments: list[str]) -> tuple[bool, bool, bool, bool, str, list[
 
 
 def push_is_non_publishing(arguments: list[str]) -> bool:
-    """A dry run, or help as the whole argv, publishes nothing."""
-    return push_shape(arguments)[0] or arguments in (["-h"], ["--help"])
+    """A dry run, or help as the whole argv, publishes nothing.
+
+    An unquoted expansion can give no word. In `-o $X --dry-run`, the option
+    then becomes the value of `-o`, so only a dry run before it is certain.
+    """
+    certain = itertools.takewhile(
+        lambda word: not (
+            isinstance(word, UnreadableWord)
+            and not word.quoted
+            or BRACE_EXPANSION_RE.search(word)
+        ),
+        arguments,
+    )
+    return push_shape(list(certain))[0] or arguments in (["-h"], ["--help"])
 
 
 # With no explicit refspec, Git may select a destination from
@@ -2862,13 +2875,22 @@ def push_classification(
     """Classify a push, and name the condition when it cannot be classified."""
     dry_run, all_or_mirror, _delete, tags_only, remote, refspecs = push_shape(arguments)
     if dry_run:
-        return False, ""
-    if tags_only and not refspecs:
+        if push_is_non_publishing(arguments):
+            return False, ""
+        return None, (
+            "a shell expansion comes before the dry-run option and can change "
+            "what that option means. Put `--dry-run` first, as in `git push "
+            "--dry-run origin HEAD:feat/topic`"
+        )
+    if tags_only and refspecs in ([], ["}"]):
         return False, ""
     # An all-refs or mirror push moves every branch there is, so it needs no
     # default-branch name to be proven bad.
     if all_or_mirror:
         return True, ""
+    # In zsh, the first `}` ends the block in `{ git push origin }`.
+    if refspecs[:1] == ["}"]:
+        return None, NO_REFSPEC_DETAIL
     # Decided before the non-branch exit below, because an expansion can also
     # turn a tag destination into a branch.
     if any(refspec_destination_is_expanded(refspec) for refspec in refspecs):

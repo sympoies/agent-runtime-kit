@@ -2471,17 +2471,20 @@ class UnreadableWord(_QuotedOutputWord):
     """
 
     finding: str
+    # Only quoted text is uncertain, so a shell passes exactly one word.
+    quoted: bool
 
-    def __new__(cls, text: str, finding: str) -> UnreadableWord:
+    def __new__(cls, text: str, finding: str, quoted: bool) -> UnreadableWord:
         word = super().__new__(cls, text)
         word.finding = finding
+        word.quoted = quoted
         return word
 
 
 def _rebuilt_word(word: str, text: str) -> str:
     """Return ``text`` with the origin that ``word`` carries."""
     if isinstance(word, UnreadableWord):
-        return UnreadableWord(text, word.finding)
+        return UnreadableWord(text, word.finding, word.quoted)
     return _QuotedOutputWord(text) if isinstance(word, _QuotedOutputWord) else text
 
 
@@ -2490,6 +2493,8 @@ class _SyntaxNotes:
 
     def __init__(self) -> None:
         self.spellings: list[str] = []
+        # Numbers of the words that are uncertain only inside quotes.
+        self.quoted: set[int] = set()
         # The text from an unclosed quote, expansion, or group on, and the text
         # from the start of the command that holds it.
         self.unclosed = ""
@@ -2536,21 +2541,9 @@ def _has_zsh_modifier(quoted: str) -> bool:
     return False
 
 
-def _shells_passing_descriptor(word: str, ampersand: bool) -> str:
-    """Return the shells that pass the word before a redirection to the command.
-
-    ``z`` is zsh, ``b`` is bash 4.1 and later, ``o`` is bash 3.2, and ``d`` is
-    dash. ``ampersand`` is true for ``&>`` and ``&>>``.
-    """
-    if re.fullmatch(r"[0-9]", word):
-        return "bod" if ampersand else ""
-    if re.fullmatch(r"[0-9]+", word):
-        return "zbod" if ampersand else "zd"
-    if re.fullmatch(r"\{[^\W\d]\w*(?:\[[^]]*\])?\}", word):
-        return "bod" if ampersand else "od"
-    if re.fullmatch(r"\{\w+\}", word):
-        return "bod"
-    return "zbod"
+# A word before a redirection that some shells pass to the command. A single
+# digit is certain, except before ``&>``.
+_PASSED_DESCRIPTOR_RE = re.compile(r"[0-9]{2,}|\{\w+(?:\[[^]]*\])?\}")
 
 
 def _mark_redirections(
@@ -2563,16 +2556,10 @@ def _mark_redirections(
     command substitutions of the target. The body of a process substitution in
     the target, as in ``> >(tee log)``, moves behind its command.
 
-    Shells disagree on some forms. A word that only some shells pass to the
-    command stays between ``marker`` plus the letters of those shells, as in
-    ``_shells_passing_descriptor``, and ``marker>``:
-
-    * ``>! word``: the target is ``word`` in zsh, and ``!`` in bash and dash.
-    * ``>&-word``: the target is ``-word`` in zsh, and ``-`` in bash.
-    * ``{fd}>file`` and ``10>file``: some shells pass the descriptor on.
-
-    ``marker%`` plus letters shows where only those shells end the command: dash
-    at the ``&`` of ``&>file``, and bash at the comment in ``>&-#text``.
+    Shells disagree on some forms. ``marker?`` stands before a word that is
+    either passed to the command or a part of the redirection, as in ``>! word``,
+    ``>&-word``, ``{fd}>file`` and ``10>file``. ``marker%`` shows where the
+    command may end: at the ``&`` of ``&>file``, or at the ``#`` of ``>&-#text``.
 
     A process substitution can also be an argument, as in ``-o <(cat log)``. One
     word takes its place, so the command goes on after it. ``marker*`` stands for
@@ -2604,11 +2591,14 @@ def _mark_redirections(
         notes.spellings.append(text[start:end])
         return f"~{len(notes.spellings) - 1}~"
 
-    def mark_word() -> None:
+    def mark_word(quoted: bool = False) -> None:
         nonlocal word_note
         if word_note < 0:
             word_note = len(notes.spellings)
             out.append(marker + note(word_index, word_index))
+            notes.quoted.add(word_note)
+        if not quoted:
+            notes.quoted.discard(word_note)
 
     def finish_word(end: int) -> None:
         nonlocal word_note
@@ -2773,25 +2763,25 @@ def _mark_redirections(
                 descriptor = re.sub(
                     re.escape(marker) + r"~\d+~", "", "".join(out[word_start:])
                 )
-                shells = _shells_passing_descriptor(descriptor, ampersand)
+                digit = re.fullmatch(r"[0-9]", descriptor)
                 redirection = index
                 finish_word(index)
-                if shells != "zbod":
+                if digit or _PASSED_DESCRIPTOR_RE.fullmatch(descriptor):
                     redirection = word_index
                     del out[word_start:]
-                    if shells:
+                    if ampersand or not digit:
                         readable = False
-                        out.append(f" {marker}{shells} {descriptor} {marker}> ")
+                        out.append(f" {marker}? {descriptor} ")
                 if ampersand:
                     # Readable only at the end of the command.
-                    out.append(f" {marker}%d{note(redirection, end)} ")
+                    out.append(f" {marker}%{note(redirection, end)} ")
                 target = text[start:end]
-                passing = ""
-                if either:
-                    passing = "bod"
-                elif operator.group() in {">&", "<&"} and target.startswith("-"):
+                passed = either
+                if operator.group() in {">&", "<&"} and target.startswith("-"):
+                    passed = True
                     target = target[1:]
-                    passing = "%bo" if target.startswith("#") else "bo"
+                    if target.startswith("#"):
+                        out.append(f" {marker}% ")
                 kept = "".join(
                     match.group()
                     for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(target)
@@ -2800,9 +2790,9 @@ def _mark_redirections(
                     moved += bodies
                     # What the command receives if the shell passes it on.
                     target = f"/dev/fd/63{kept}"
-                if passing and target:
+                if passed and target:
                     readable = False
-                    out.append(f" {marker}{passing} {target} {marker}> ")
+                    out.append(f" {marker}? {target} ")
                 else:
                     out.append(f" {marker}{kept} ")
                 if not readable:
@@ -2822,10 +2812,10 @@ def _mark_redirections(
                 char in "*?[`"
                 or char == "$"
                 and text[index + 1 : index + 2] not in ("'", '"')
-                or char == '"'
-                and _has_zsh_modifier(text[index:end])
             ):
                 mark_word()
+            elif char == '"' and _has_zsh_modifier(text[index:end]):
+                mark_word(quoted=True)
         if not glob and text[index] in " \t\r\n;&|()<>":
             finish_word(index)
         if text[index] in "\r\n;&|()":
@@ -2844,20 +2834,32 @@ def _mark_redirections(
 
 
 # Commands that can start after one of the groups in a command. The last start
-# is always read; a push with more groups than this is refused.
+# is always read. Past this limit, ``_redirection_readings`` leaves some out.
 _GROUP_START_LIMIT = 4
+# Uncertain words that are read both ways, independently of each other. Past this
+# limit, only two readings are left.
+_UNCERTAIN_WORD_LIMIT = 3
 
 
 def _redirection_readings(
     words: list[str], marker: str, notes: _SyntaxNotes
 ) -> list[SimpleCommand]:
-    """Return the commands that some shell can read in marked ``words``."""
+    """Return the commands that a shell can read in marked ``words``.
+
+    If there are more than the limits above allow, an ``UNREADABLE_PUSH_COMMAND``
+    stands for those that are left out.
+    """
     readings: list[SimpleCommand] = []
     finding = ""
+    left_out = ""
 
     def spelling(tag: str) -> str:
         number = tag.split("~")[1:2]
         return notes.spellings[int(number[0])] if number else ""
+
+    def unreadable(text: str, tag: str) -> UnreadableWord:
+        quoted = int(tag.split("~")[1]) in notes.quoted
+        return UnreadableWord(text, spelling(tag), quoted)
 
     # Each word without its tags, or the tag that stands in its place.
     note_re = re.compile(re.escape(marker) + r"~\d+~")
@@ -2872,21 +2874,35 @@ def _redirection_readings(
             finding = finding or spelling(noted.group())
         else:
             if noted:
-                text = UnreadableWord(text, spelling(noted.group()))
+                text = unreadable(text, noted.group())
             marked.append((text, f"^{pieces[-1]}" if len(pieces) > 1 else ""))
-    for shell in "zbod":
+    # Whether each uncertain word is first read as passed. The order matters,
+    # because the first refusal counts: `10` can be a command, `{fd}` cannot.
+    first = [
+        bool(re.fullmatch(r"[0-9]{2,}", following or ""))
+        for (word, tag), (following, _) in zip(marked, marked[1:])
+        if word is None and tag == "?"
+    ]
+    choices: Iterable[tuple[bool, ...]] = itertools.product(
+        *((passed, not passed) for passed in first)
+    )
+    if len(first) > _UNCERTAIN_WORD_LIMIT:
+        left_out = finding
+        choices = ((False,) * len(first), (True,) * len(first))
+    for choice in choices:
+        passed = iter(choice)
         commands = [SimpleCommand()]
         current = [commands[0]]
-        # The first command without the groups that can match nothing.
-        ungrouped: SimpleCommand | None = None
+        # Each command without its groups, which can match nothing.
+        ungrouped: dict[int, SimpleCommand] = {}
         keep = True
         ended = ""
 
         def start(*words_after: str) -> None:
             """Let another command start here, and keep reading the others."""
-            nonlocal current
-            if len(current) > _GROUP_START_LIMIT and not notes.unclosed:
-                notes.leave_unclosed("(", " ".join(words))
+            nonlocal current, left_out
+            if len(current) > _GROUP_START_LIMIT:
+                left_out = left_out or ended or "("
             commands.append(SimpleCommand(words_after))
             current = [*current[:_GROUP_START_LIMIT], commands[-1]]
 
@@ -2894,34 +2910,37 @@ def _redirection_readings(
             if word is not None:
                 if keep:
                     finding = finding or ended
-                    for command in (*current, *([ungrouped] if ungrouped else [])):
+                    for command in current:
                         command.append(word)
+                        if id(command) in ungrouped:
+                            ungrouped[id(command)].append(word)
                     if tag:
                         # The command can also end before the group.
                         commands.append(SimpleCommand(current[-1]))
                         start(*filter(None, [tag[1:]]))
-            elif tag == ">":
                 keep = True
+            elif tag == "?":
+                keep = next(passed)
             elif tag.startswith("%"):
-                if shell in tag:
-                    ended = spelling(tag)
-                    commands.append(SimpleCommand())
-                    current = [commands[-1]]
-                    ungrouped = None
+                ended = ended or spelling(tag)
+                for command in current:
+                    commands.append(SimpleCommand(command))
+                    commands.append(SimpleCommand(ungrouped.get(id(command), ())))
+                start()
             elif tag.startswith("*"):
                 # The group is one word, or it matches nothing, or a command
                 # starts after it.
-                if ungrouped is None:
-                    ungrouped = SimpleCommand(current[0])
-                    commands.append(ungrouped)
-                else:
-                    commands.append(SimpleCommand(current[-1]))
+                ended_before = SimpleCommand(current[-1])
                 for command in current:
-                    command.append(UnreadableWord("/dev/null", spelling(tag)))
+                    if id(command) not in ungrouped:
+                        ungrouped[id(command)] = SimpleCommand(command)
+                        commands.append(ungrouped[id(command)])
+                    command.append(unreadable("/dev/null", tag))
+                commands.append(ended_before)
                 start()
-            elif tag.isalpha():
-                keep = shell in tag
         readings.extend(c for c in commands if c and c not in readings)
+    if left_out:
+        readings.append(SimpleCommand((UNREADABLE_PUSH_COMMAND, left_out)))
     for command in readings:
         command.syntax_finding = finding
     return readings
@@ -4697,6 +4716,9 @@ def _unreadable_boundary(source: str) -> tuple[str, str, str]:
                 return verdict(comment)
             if not certain and (source[index - 1] in "<>" or "<" in comment):
                 return verdict(comment)
+            if index == continued and "<<" in comment:
+                # The line before it goes on, so this can look like an operator.
+                return result(comment)
             before = source[group.body : index]
             if before.count("[") > before.count("]") and (
                 "]" in comment or "[[" in before
@@ -6278,11 +6300,9 @@ def scoped_simple_commands_with_nested_shells(
         if drop_redirections:
             # Unpredictable, so no word of the command can spell it.
             marker = f"__agent_runtime_redirection_{secrets.token_hex(8)}_"
-            # After a continued line, zsh reads `(` as the target of `>` and
-            # bash reads `>(` as an argument, which is how they read `>! (`.
+            # A continued line next to an operator makes a digit before it, or a
+            # group after it, as uncertain as in `10>file` and `>! (`.
             rewritten = re.sub(r"(?<=[<>])(?:\\\n)+(?=\()", "! ", rewritten)
-            # Before a continued line, zsh passes a digit on, as it does with a
-            # longer number.
             rewritten = re.sub(
                 r"(?<![^\s;&|()])([0-9])(?=(?:\\\n)+[<>&])", r"0\1", rewritten
             )

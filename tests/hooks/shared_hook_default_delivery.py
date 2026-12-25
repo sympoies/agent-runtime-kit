@@ -2259,6 +2259,56 @@ class DefaultDeliveryTests(HookTestCase):
             ("x=(a># x\ngit push origin main\n)", refused),
             # A word can follow `>&-`, also where the bounds are uncertain.
             ("cat <(if case a in a) git 2>&-push origin main;; esac)", refused),
+            # An expansion before `--dry-run` can make it the value of `-o`.
+            ("git push origin HEAD:main -o $X --dry-run", unverified),
+            ("git push origin HEAD:main -o $(true) -n", unverified),
+            ("git push origin HEAD:main -o * --dry-run", unverified),
+            ("git push origin HEAD:main -o {,} --dry-run", unverified),
+            ("git -c alias.p=push p origin HEAD:main -o $X --dry-run", unverified),
+            # zsh ends the block at `}`, so this push has no refspec.
+            ("{ git push origin }", unverified),
+            ("{ git push -u origin 2>&1 }", unverified),
+            ("{ { git push origin } }", unverified),
+            ("{ git push origin } always { ls }", unverified),
+            ("{ git push }", unverified),
+            ("{ git push --all origin }", blocked),
+            # `<<` in a comment after a continued line starts no here-document.
+            ("ls \\\n# <<E\ngit push origin main \\\n# --dry-run", refused),
+            (
+                "ls \\\n# <<E\n"
+                "cat <(if case a in a) git push origin main;; esac; then true; fi)",
+                refused,
+            ),
+            # Each word next to a redirection can be passed on or not.
+            (">! git 10>x push origin main", blocked),
+            (">! git 10>x {fd}>y push >&-origin main", refused),
+            # A command can end at a redirection, and another one starts there.
+            ("git push origin main &>log --dry-run", blocked),
+            ("git 2&>log git push origin main", blocked),
+            ("git push origin main >&-#x --dry-run", blocked),
+            ("git (N) push origin main &>log --dry-run", blocked),
+            # A command past a limit is refused, whatever it runs, and it never
+            # hides that a later one passes a limit too.
+            ("ls 10>a 10>b 10>c 10>d", refused),
+            ("ls &>a &>b &>c &>d &>e", refused),
+            (
+                "ls 10>a 10>b 10>c 10>d; "
+                "{fd}>log >! git 10>log 10>log push origin HEAD:main",
+                refused,
+            ),
+            (
+                "ls &>a &>b &>c &>d &>e; for a (x) for b (x) for c (x) for d (x) "
+                "git &>log push origin HEAD:main",
+                refused,
+            ),
+            ("{fd}>log >! git 10>log 10>log merge feat/topic", refused),
+            ("10>log >! $G 10>log 10>log push origin HEAD:main", refused),
+            (
+                "10>log >! cd 10>log 10>log /tmp; git push origin HEAD:feat/x",
+                refused,
+            ),
+            ("11>a 11>a 11>a >&-/usr/bin/gi[t] push origin HEAD:main", refused),
+            ("env -u >! X 11>a 11>a 11>a $G push origin HEAD:main", refused),
             # A finding survives each wrapper.
             ("env A=1 git push origin $SRC:refs/heads/feat/x", unverified),
             ("timeout 5 git push origin $SRC:refs/heads/feat/x", unverified),
@@ -2304,6 +2354,15 @@ class DefaultDeliveryTests(HookTestCase):
                 'bash -c "git push origin HEAD:feat/x; cd \\$DIR"',
                 "git push origin v1.2.3",
                 "git push --dry-run origin $BRANCH",
+                "git push -n origin HEAD:main -o $X",
+                'git push origin HEAD:main -o "$X" --dry-run',
+                'git push origin "$REF:t" --dry-run',
+                "git push origin HEAD:feat/x --dry-run > $LOG",
+                "{ git push origin HEAD:feat/x }",
+                "{ git push --tags origin }",
+                "{ git push origin HEAD:feat/x; }",
+                "{ git push origin HEAD:feat/x } always { ls }",
+                "ls \\\n# see <file>\ngit push origin HEAD:feat/x",
                 # Quotes and braces make the value readable.
                 'git push origin "${REF}:t"',
                 'git push origin "$REF":t',
@@ -2343,6 +2402,8 @@ class DefaultDeliveryTests(HookTestCase):
                 "(\n  git push origin HEAD:feat/x  # see [docs] <<E\n)",
                 "echo $((1 + 2)); git push origin HEAD:feat/x",
                 "(git push origin HEAD:feat/x); echo $((1 + 2))",
+                "ls *.py 10>a 10>b 10>c",
+                "ls *.py &>a &>b &>c &>d",
                 "ls *(.om[1])",
                 "x=(-S '')",
                 "x=($^y/(a|b)(N:t))",

@@ -750,17 +750,20 @@ actually commits in. Ambiguous pushes without an explicit refspec fail closed
 because Git configuration can retarget them. So does any refspec destination
 that contains a shell expansion. The hook drops redirections before it reads a
 command. zsh, bash, and dash read some forms differently, such as `>! word`,
-`{fd}>file`, `10>file`, and `&>file`. The hook reads such a command once per
-shell and refuses it if any reading is refused. It also refuses a push whose
+`{fd}>file`, `10>file`, and `&>file`. The hook reads such a command with and
+without each word that a shell may pass on, and refuses it if any reading is
+refused. It refuses every command that has too many of these forms to try them
+all, whatever the command runs. The hook also refuses a push whose
 text it cannot read with certainty: an unquoted expansion, glob, or parenthesis
 in a push word or redirection target, a quoted `"$NAME:x"` that zsh can read as
 a modifier, or an uncertain boundary around the push, such as a `case` or a
 comment with quotes inside parentheses. A push proven to target the default
-branch keeps its `blocked` marker. Other commands are not affected.
+branch keeps its `blocked` marker.
 PreToolUse performs no live `ls-remote` or provider probe; implicit, all/mirror,
 delete, matching, wildcard, and missing-cache cases fail closed, while live
 remote truth remains owned by the delivery CLI. It leaves explicit
-feature-branch pushes, `git push --dry-run`, `git push --help`, semantic-commit
+feature-branch pushes, `git push --dry-run` (unless an unquoted expansion comes
+before the option), `git push --help`, semantic-commit
 help/dry-run, and the governed `forge-cli repo push-default` invocation
 available. On the checked-out default branch it also leaves `git pull --dry-run`
 (with only value-less flags, since a value option could take `--dry-run` as its
