@@ -2449,6 +2449,10 @@ class CommandGuardsTests(HookTestCase):
             f"(cat <<'EOF'\n{declared}\nEOF\n) | sh",
             f"bash <(cat <<'EOF'\n{declared}\nEOF\n)",
             f"cat <<'EOF' > x.sh\n{declared}\nEOF\nbash x.sh",
+            f">log bash <<'EOF'\n{declared}\nEOF",
+            f"<<'EOF' bash\n{declared}\nEOF",
+            f">log source /dev/stdin <<'EOF'\n{declared}\nEOF",
+            f"bash 2>&1 <<'EOF'\n{declared}\nEOF",
         ):
             with self.subTest(actual=actual):
                 self.assertFalse(command_matches_validation(actual, declared))

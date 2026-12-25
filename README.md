@@ -34,7 +34,7 @@ auth, sessions, logs, caches, generated backups, or secrets.
 | component | floor | source |
 |---|---|---|
 | Codex CLI (`codex --version`) | `0.153.0` (effective 2026-09-21) | `manifests/runtime-roots.yaml` |
-| Claude Code (`claude --version`) | `2.1.261` (effective 2026-09-19) | `manifests/runtime-roots.yaml` |
+| Claude Code (`claude --version`) | `2.1.335` (effective 2026-12-26) | `manifests/runtime-roots.yaml` |
 | `nils-cli` surface (`agent-runtime --version`) | minimum `v1.47.15`; validated `v1.47.15` | `docs/source/nils-cli-surface.md` |
 
 Per-skill `nils-cli` floors live in `manifests/skills.yaml` `required_clis`.
