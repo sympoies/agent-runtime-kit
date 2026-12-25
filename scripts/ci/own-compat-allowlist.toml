@@ -44,7 +44,7 @@ match = "Backward compatibility"
 count = 2
 kind = "guidance"
 reason = "Neutral review/design guidance for arbitrary consumer repositories; does not declare support for a retired kit contract."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
+issue = "https://github.com/sympoies/agent-runtime-kit/issues/579"
 expires = "2027-06-23"
 
 [[allow]]
@@ -53,7 +53,7 @@ match = "backwards-compatibility"
 count = 2
 kind = "guidance"
 reason = "Neutral review/design guidance for arbitrary consumer repositories; does not declare support for a retired kit contract."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
+issue = "https://github.com/sympoies/agent-runtime-kit/issues/579"
 expires = "2027-06-23"
 
 [[allow]]
@@ -62,7 +62,7 @@ match = "GLAB_VERB_ALIASES"
 count = 2
 kind = "external"
 reason = "Classifies external GitLab verb spellings for write enforcement; does not accept a retired kit contract."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
+issue = "https://github.com/sympoies/agent-runtime-kit/issues/579"
 expires = "2027-06-09"
 external = "GitLab API v4 / glab 1.x"
 
@@ -105,7 +105,7 @@ match = "legacy_ttl_seconds"
 count = 5
 kind = "external"
 reason = "Current external hook runner ownership/liveness policy, not obsolete kit enforce-mode support."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
+issue = "https://github.com/sympoies/agent-runtime-kit/issues/579"
 expires = "2027-04-28"
 external = "nils-cli agent-hook 1.47.17"
 
@@ -136,7 +136,7 @@ match = "Backward compatibility"
 count = 1
 kind = "guidance"
 reason = "Neutral review/design guidance for arbitrary consumer repositories; does not declare support for a retired kit contract."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
+issue = "https://github.com/sympoies/agent-runtime-kit/issues/579"
 expires = "2027-06-23"
 
 [[allow]]
@@ -145,7 +145,7 @@ match = "backwards-compatibility"
 count = 1
 kind = "guidance"
 reason = "Neutral review/design guidance for arbitrary consumer repositories; does not declare support for a retired kit contract."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
+issue = "https://github.com/sympoies/agent-runtime-kit/issues/579"
 expires = "2027-06-23"
 
 [[allow]]
@@ -154,7 +154,7 @@ match = "backward compatibility"
 count = 1
 kind = "guidance"
 reason = "Neutral review/design guidance for arbitrary consumer repositories; does not declare support for a retired kit contract."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
+issue = "https://github.com/sympoies/agent-runtime-kit/issues/579"
 expires = "2027-06-23"
 
 [[allow]]
@@ -163,7 +163,7 @@ match = "PRESET_ALIASES"
 count = 2
 kind = "current-default"
 reason = "Current preset/source shorthand vocabulary, not a retired profile or version reader; preserve supported explicit presets and sources."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/327"
+issue = "https://github.com/sympoies/agent-runtime-kit/issues/579"
 expires = "2027-06-09"
 
 [[allow]]
@@ -172,7 +172,7 @@ match = "SOURCE_ALIASES"
 count = 2
 kind = "current-default"
 reason = "Current preset/source shorthand vocabulary, not a retired profile or version reader; preserve supported explicit presets and sources."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/327"
+issue = "https://github.com/sympoies/agent-runtime-kit/issues/579"
 expires = "2027-06-09"
 
 [[allow]]
@@ -327,7 +327,7 @@ match = "legacy_ttl_seconds"
 count = 5
 kind = "external"
 reason = "Current external hook runner ownership/liveness policy, not obsolete kit enforce-mode support."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
+issue = "https://github.com/sympoies/agent-runtime-kit/issues/579"
 expires = "2027-04-28"
 external = "nils-cli agent-hook 1.47.17"
 
@@ -530,7 +530,7 @@ match = "legacy_ttl_seconds"
 count = 2
 kind = "external"
 reason = "Current external hook runner ownership/liveness policy, not obsolete kit enforce-mode support."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
+issue = "https://github.com/sympoies/agent-runtime-kit/issues/579"
 expires = "2027-04-28"
 external = "nils-cli agent-hook 1.47.17"
 
@@ -540,7 +540,7 @@ match = "test_owner_liveness_is_conservative_and_uses_five_minute_legacy_ttl"
 count = 1
 kind = "external"
 reason = "Current external hook runner ownership/liveness policy, not obsolete kit enforce-mode support."
-issue = "https://github.com/sympoies/agent-runtime-kit/issues/326"
+issue = "https://github.com/sympoies/agent-runtime-kit/issues/579"
 expires = "2027-04-28"
 external = "nils-cli agent-hook 1.47.17"
 
