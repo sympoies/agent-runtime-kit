@@ -4,7 +4,7 @@
 ### Result
 
 - The Claude minimum and recommended version and the container pin moved from
-  2.1.261 to 2.1.335, effective 2027-01-08.
+  2.1.261 to 2.1.335, effective 2026-12-26.
 
 ### Why / context
 
@@ -13,6 +13,8 @@
   start.
 - The baseline audit requires one version for minimum and recommended, so the
   floor did not move to a newer release that nothing here needs.
+- The effective date leaves one day instead of the usual 14, so that the documents
+  do not allow a version that stops at the dialog once the hook is on `main`.
 
 ### Evidence
 

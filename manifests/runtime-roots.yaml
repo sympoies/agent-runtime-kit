@@ -30,5 +30,5 @@ products:
     hook_config_strategy: "settings-json"
     min_version: "2.1.335"
     recommended_version: "2.1.335"
-    min_version_effective_from: "2027-01-08"
+    min_version_effective_from: "2026-12-26"
     version_probe: "claude --version"

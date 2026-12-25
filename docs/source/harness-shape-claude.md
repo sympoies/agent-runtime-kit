@@ -29,7 +29,7 @@ Scope rules:
 ## Version Floors (Claude side)
 
 - Claude product `min_version` / `recommended_version`: **2.1.335**;
-  `min_version_effective_from`: **2027-01-08**; probe: `claude --version`
+  `min_version_effective_from`: **2026-12-26**; probe: `claude --version`
   (`manifests/runtime-roots.yaml`).
 - `agent-runtime` orchestration binary (renders / installs the Claude surface)
   ships inside nils-cli; minimum supported **v1.47.1**; validated snapshot
