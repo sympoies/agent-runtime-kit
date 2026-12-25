@@ -68,8 +68,24 @@ and `refs/tags/$TAG` are refused too: an unquoted value can split into a second
 refspec, and Git takes the destination after the last colon, so `TAG=v1:main`
 pushes to `main`. The hook does not read an assignment earlier in the same
 command. Write the branch or tag name literally, or use the governed
-default-branch route. An expansion only in the source, such as
-`"$SHA:refs/heads/feat/topic"`, is not affected.
+default-branch route. An expansion only in the source is allowed when it is
+quoted, such as `"${SHA}:refs/heads/feat/topic"`.
+
+A push is also refused when shells can read its text in more than one way:
+
+- An unquoted `$`, command substitution, glob character or parenthesis in any
+  word after `git`. Its value can split into another refspec. Quote the word, as
+  in `--force-with-lease="feat/topic:${OLD}"`.
+- `"$NAME:x"` in quotes without braces, where zsh can apply `:x` as a modifier.
+  Write `"${NAME}:x"`. The form `"$NAME:refs/…"` is allowed.
+- A redirection target with an unquoted glob, command substitution, or other
+  expansion that is not a plain variable. `>$DIR/push.log` is allowed.
+- Text around the push that hides where it starts or ends: a `case` inside
+  parentheses, a comment inside parentheses with a quote, parenthesis, backslash
+  or `$`, an unclosed quote or group, a line continuation inside an operator, or
+  a push inside `$((...))`. Run the push in a separate tool call.
+
+`git push --dry-run` is refused only for the last of these.
 
 A push gets the verdict it would get without its redirections.
 `git push origin 2>&1` is refused because it gives no refspec, like the bare
@@ -110,6 +126,10 @@ The most common `unverified` cause is a shell-context change: a `cd`, `pushd`,
 the Git context unverifiable for everything after it. Run the Git command on its
 own with an explicit repository — `git -C /absolute/path …` — or in a separate
 tool call.
+
+`Unreadable push syntax:` names the text that shells can read differently.
+Restate the push as described in "Resolving The Remote's Default Branch", or run
+it in a separate tool call.
 
 An authoring `semantic-commit` after any other command in the same tool call is
 `unverified` with `rule=executable-resolution`: the guard cannot prove which
