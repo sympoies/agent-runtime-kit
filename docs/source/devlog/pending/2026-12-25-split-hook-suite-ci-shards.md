@@ -18,9 +18,9 @@
 
 ### Evidence
 
-- The last 20 successful runs on main took 529 to 874 seconds (median 695). The
-  recorded per-test times put the slowest of them at about 500 seconds after
-  the split. The pull request lists the measured times.
+- The last 20 successful runs on main took 529 to 894 seconds (median 695). In
+  the first three runs after the split, the slower job took 476 to 566 seconds.
+  The pull request lists all measured times.
 
 ### Links
 
