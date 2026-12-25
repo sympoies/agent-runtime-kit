@@ -35,12 +35,22 @@ jobs:
 
   gate-stack:
     needs: nils-cli-policy
-    name: scripts/ci/all.sh (${{ matrix.lane }} ${{ matrix.tag }})
+    name: ${{ matrix.part.name }} (${{ matrix.lane.lane }} ${{ matrix.lane.tag }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.nils-cli-policy.outputs.matrix) }}
+      # The shared-hook suite takes most of the gate time, so its cases are
+      # split over two runners. The shards must together cover every case.
+      matrix:
+        lane: ${{ fromJSON(needs.nils-cli-policy.outputs.matrix).include }}
+        part:
+          - name: scripts/ci/all.sh
+            command: bash scripts/ci/all.sh
+            hooks_shard: 1/2
+          - name: tests/hooks/run.sh 2/2
+            command: bash tests/hooks/run.sh
+            hooks_shard: 2/2
 
     steps:
       - name: Checkout
@@ -65,15 +75,15 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.local/state/agent-runtime-kit/out/nils-versions/${{ matrix.tag }}/*.tar.gz
-            ~/.local/state/agent-runtime-kit/out/nils-versions/${{ matrix.tag }}/*.tgz
-            ~/.local/state/agent-runtime-kit/out/nils-versions/${{ matrix.tag }}/*.zip
-          key: nils-cli-${{ runner.os }}-${{ runner.arch }}-${{ matrix.tag }}-${{ matrix.sha256 }}
+            ~/.local/state/agent-runtime-kit/out/nils-versions/${{ matrix.lane.tag }}/*.tar.gz
+            ~/.local/state/agent-runtime-kit/out/nils-versions/${{ matrix.lane.tag }}/*.tgz
+            ~/.local/state/agent-runtime-kit/out/nils-versions/${{ matrix.lane.tag }}/*.zip
+          key: nils-cli-${{ runner.os }}-${{ runner.arch }}-${{ matrix.lane.tag }}-${{ matrix.lane.sha256 }}
 
-      - name: Print toolchain versions and run scripts/ci/all.sh
+      - name: Print toolchain versions and run ${{ matrix.part.name }}
         env:
           GH_TOKEN: ${{ github.token }}
-          NILS_RELEASE_SHA256: ${{ matrix.sha256 }}
+          NILS_RELEASE_SHA256: ${{ matrix.lane.sha256 }}
           # Run the shared-hook suite serially on CI. Its process-sharding
           # (default: min(nproc,16)) is a real local speedup, but on the
           # 2-4 core hosted runner the oversubscribed hook subprocesses expose
@@ -81,13 +91,14 @@ jobs:
           # (advisory intermittently empty). Serial here keeps CI reliable;
           # local runs keep the fast default. See issue #689.
           HOOKS_TEST_JOBS: "1"
+          HOOKS_TEST_SHARD: ${{ matrix.part.hooks_shard }}
         run: |
           set -euo pipefail
           echo "bash: $(bash --version | head -1)"
           echo "git: $(git --version)"
-          echo "nils-cli lane: ${{ matrix.lane }} (roles: ${{ matrix.roles }})"
-          scripts/dev/with-nils-version.sh "release:${{ matrix.tag }}" -- bash -c '
+          echo "nils-cli lane: ${{ matrix.lane.lane }} (roles: ${{ matrix.lane.roles }})"
+          scripts/dev/with-nils-version.sh "release:${{ matrix.lane.tag }}" -- bash -c '
             set -euo pipefail
             agent-runtime --version
-            bash scripts/ci/all.sh
+            ${{ matrix.part.command }}
           '

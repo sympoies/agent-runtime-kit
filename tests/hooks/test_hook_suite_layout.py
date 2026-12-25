@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Keep hook test modules within the provider input budget."""
 from pathlib import Path
+import contextlib
 import importlib
+import io
 import sys
 import unittest
 
@@ -40,6 +42,18 @@ class HookSuiteLayoutTests(unittest.TestCase):
         self.assertEqual(len(domain_names), len(set(domain_names)))
         self.assertEqual(sorted(domain_names), sorted(case._testMethodName for case in aggregate))
         self.assertEqual([case.id() for case in discovered], [case.id() for case in aggregate])
+
+    def test_shards_cover_every_case_once_and_reject_malformed_values(self) -> None:
+        entrypoint = importlib.import_module("test_shared_hooks")
+        names = entrypoint._collect_test_names()
+        self.assertEqual(entrypoint._select_shard(names, None), names)
+        with contextlib.redirect_stdout(io.StringIO()):
+            sharded = [name for shard in ("1/2", "2/2")
+                       for name in entrypoint._select_shard(names, shard)]
+        self.assertEqual(sorted(sharded), names)
+        for malformed in ("", "0/2", "3/2", "2", "1/0", "a/b"):
+            with self.subTest(shard=malformed), self.assertRaises(SystemExit):
+                entrypoint._select_shard(names, malformed)
 
 
 if __name__ == "__main__":
