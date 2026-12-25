@@ -13,9 +13,11 @@ removes a worktree, branch, or lease.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import functools
 import hashlib
+import io
 import json
 import os
 import re
@@ -903,10 +905,17 @@ def coresident_command_is_repo_mutation(tokens: list[str], base: Path) -> bool:
     return simple_command_mutates(tokens, base)
 
 
+# The here-document reading that ``judge`` uses. Some rules allow one command per
+# call, so the readings are not joined: a command would count in both.
+_by_line_reading = False
+
+
 @functools.lru_cache(maxsize=32)
 def parsed_shell_commands(command: str) -> tuple[list[str], ...]:
     """Parse one shell command once for all admission decisions."""
-    return tuple(simple_commands_with_nested_shells(command))
+    return tuple(
+        simple_commands_with_nested_shells(command, by_line=_by_line_reading)
+    )
 
 
 def source_has_parenthesized_redirect_word(source: str) -> bool:
@@ -999,7 +1008,7 @@ def shell_command_has_parenthesized_redirect_word(command: str) -> bool:
             return True
         if depth >= 5:
             continue
-        for tokens in simple_commands(source):
+        for tokens in simple_commands(source, by_line=_by_line_reading):
             payload = nested_shell_payload(invocation_tokens(tokens))
             if payload:
                 pending.append((payload, depth + 1))
@@ -3507,13 +3516,41 @@ def raw_worktree_deletion_reason(command: str, base: Path) -> str:
     return ""
 
 
+def select_reading(by_line: bool) -> None:
+    """Select the reading for the cached parsers (see ``by_line_reading_differs``)."""
+    global _by_line_reading
+    _by_line_reading = by_line
+    parsed_shell_commands.cache_clear()
+    shell_command_has_parenthesized_redirect_word.cache_clear()
+    shell_command_exceeds_redirect_budget.cache_clear()
+
+
 def main() -> int:
+    """Judge the command in both readings, if they differ. Either can refuse it."""
     if len(sys.argv) > 1 and sys.argv[1] == DIRTY_ADOPTION_LAUNCHER_ACTION:
         return run_dirty_adoption_launcher(sys.argv[2:])
     payload = read_payload()
     if len(sys.argv) == 2 and sys.argv[1] == "diagnose-removal":
         sys.stdout.write(json.dumps(diagnose_worktree_removal(payload), sort_keys=True) + "\n")
         return ALLOW
+    refusal = io.StringIO()
+    if tool_name(payload) in COMMAND_TOOLS and "<<" in command_from(payload):
+        command = command_from(payload)
+        commands = parsed_shell_commands(command)
+        select_reading(True)
+        try:
+            if parsed_shell_commands(command) != commands:
+                with contextlib.redirect_stdout(refusal):
+                    judge(payload)
+        finally:
+            select_reading(False)
+    if refusal.getvalue():
+        sys.stdout.write(refusal.getvalue())
+        return ALLOW
+    return judge(payload)
+
+
+def judge(payload: dict[str, Any]) -> int:
     mode = os.environ.get("AGENT_SESSION_COORDINATION_MODE", "").strip().lower()
     if hook_event(payload) == "PreToolUse" and tool_name(payload) in COMMAND_TOOLS:
         command = command_from(payload)

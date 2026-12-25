@@ -2184,6 +2184,61 @@ class CheckoutLeaseTests(HookTestCase):
             bare_refusal = module.managed_removal_refusal("echo ok", primary)
             self.assertIn("explicit target", bare_refusal)
 
+    def test_checkout_lease_reads_past_a_heredoc_in_a_quoted_script(self) -> None:
+        # Issue #558. The guard judges two here-document readings of a command.
+        # A rule that allows one command per call must not count it in both.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            primary = root / "primary"
+            self._init_checkout_lease_repo(primary)
+            linked = self._add_checkout_lease_worktree(primary, "feature/free")
+            target = shlex.quote(str(linked))
+            env = {"AGENT_RUNTIME_STATE_HOME": str(root / "state")}
+
+            def run(payload: dict[str, Any]) -> dict[str, object] | None:
+                code, decision, stderr = run_enforced_hook(
+                    "checkout-lease-guard.py", payload, cwd=primary, env=env
+                )
+                self.assertEqual(code, 0, stderr)
+                return decision
+
+            self.assert_allowed(
+                run(self._checkout_lease_payload("owner", primary / "README.md"))
+            )
+            (primary / "owned.txt").write_text("owner\n", encoding="utf-8")
+
+            commit = f"semantic-commit commit --repo {target} -m"
+            remove = f"git-cli worktree remove {target} --format json"
+            add, abort = "git-cli worktree add ../lane", "git rebase --abort"
+            quoted = "echo 'a\n1<<2'"
+            for command, fragment in (
+                (f'{commit} "fix: a\n\nRead cat <<E in a script"', ""),
+                (f"{commit} x\n{quoted}", ""),
+                (f"{remove}\n{quoted}", ""),
+                (f"{add}\n{quoted}", ""),
+                (f"{abort}\n{quoted}", ""),
+                (f"{commit} x\n{commit} y\n{quoted}", "exactly one repo-scoped commit"),
+                (f"{remove}\n{remove}\n{quoted}", "exactly one managed worktree removal"),
+                (f"{add}\n{add}\n{quoted}", "another agent session"),
+                (f"{abort}\n{abort}\n{quoted}", "another agent session"),
+                ("bash -c 'ls\ncat <<E\ny\nE\ntouch README.md'", "another agent session"),
+                # Only the old reading sees this write.
+                (
+                    "ls # don't\nbash -c 'ls\ntouch README.md\ncat <<E\ny\nE'",
+                    "another agent session",
+                ),
+            ):
+                with self.subTest(command=command):
+                    decision = run(
+                        self._checkout_lease_payload(
+                            "foreign", primary, tool_name="Bash", command=command
+                        )
+                    )
+                    if fragment:
+                        self.assert_blocked(decision, fragment)
+                    else:
+                        self.assert_allowed(decision)
+
     def test_checkout_lease_removal_refusals_pin_exact_bodies(self) -> None:
         # Issue #459 (F7): every reachable managed-removal refusal must pin its
         # FULL message body, so neither the condition sentence nor the shared

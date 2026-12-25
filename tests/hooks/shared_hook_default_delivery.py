@@ -5836,6 +5836,58 @@ class DefaultDeliveryTests(HookTestCase):
                     self.assert_blocked(decision, "Do not author or push")
 
 
+    def test_default_delivery_reads_past_a_heredoc_in_a_quoted_script(self) -> None:
+        # Issue #558: a line of a quoted script is not a line of the outer
+        # command, so a here-document in it hides nothing after it.
+        blocked = "[default-delivery: blocked]"
+        rows: list[tuple[str, str | None]] = []
+        for refspec, marker in (("main", blocked), ("HEAD:feat/x", None)):
+            push = f"git push origin {refspec}"
+            for quote in "'\"":
+                rows += [
+                    (f"bash -c {quote}ls\ncat <<E\ny\nE\n{push}{quote}", marker),
+                    (f"bash -c {quote}cat <<E\ny\nE\n{push}{quote}", marker),
+                    (f"bash -c {quote}ls\n{push}{quote}", marker),
+                    # The closing line of an outer reading would be `E` + quote.
+                    (f"echo {quote}a\nb <<E{quote}\n{push}", marker),
+                ]
+            rows += [
+                (f"ls\ncat <<E\ny\nE\n{push}", marker),
+                (f"bash -c \"ls\ncat <<'E'\ny\nE\n{push}\"", marker),
+                # The quote opens on a line that continues, or after a
+                # here-document, a comment, or a substitution with a quote.
+                (f"bash \\\n-c 'ls\ncat <<E\ny\nE\n{push}'", marker),
+                (
+                    f"cat <<'D'\ndon't\nD\nbash -c 'ls\ncat <<E\ny\nE\n{push}'",
+                    marker,
+                ),
+                (f"ls # don't\nbash -c 'ls\ncat <<E\ny\nE\n{push}'", marker),
+                (
+                    f"echo \"$(echo '\"')\"\nbash -c 'ls\ncat <<E\ny\nE\n{push}'",
+                    marker,
+                ),
+                # A here-document outside quotes keeps its handling.
+                (f"echo 'a\nb'\nbash <<'E'\n{push}\nE", marker),
+                (f"echo 'a\nb'\ncat <<'E'\ndon't\nE\n{push}", marker),
+            ]
+        rows += [
+            (f"{before}\ncat <<'E'\ngit push origin main\nE", None)
+            for before in ("echo 'a\nb'", "ls # don't", "cat <<D\ndon't\nD")
+        ]
+        # An expanding body for another program is refused, as outside quotes.
+        ruby = 'x="$(\nruby <<{}\nFile.open("${{X}}", "rb")\nE\n)"\nls'
+        rows += [
+            (ruby.format("E"), "[default-delivery: unverified]"),
+            (f"bash -c '{ruby.format('E')}'", "[default-delivery: unverified]"),
+            (ruby.format("'E'"), None),
+        ]
+        # The old reading lost the closing quote here. A refusal stays one.
+        rows.append(
+            ("echo 'a\ncat <<\\E\ny\nE'", "[default-delivery: unverified]")
+        )
+        self._assert_delivery_verdicts(tuple(rows))
+
+
     def test_default_delivery_hook_prefixes_every_refusal_marker(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
