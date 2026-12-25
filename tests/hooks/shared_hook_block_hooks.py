@@ -1020,3 +1020,52 @@ class BlockHooksTests(HookTestCase):
                 self.assertEqual(code, 0, stderr)
                 self.assert_blocked(decision, fragment)
 
+    def test_privileged_container_guard_refuses_run_and_create(self) -> None:
+        for command in (
+            # The two forms that changed a shared host.
+            "docker run -d --name ci --privileged --cgroupns=private "
+            "--tmpfs /run --tmpfs /tmp ci-systemd",
+            "docker create --privileged ci-systemd",
+            "docker container run -itv /a:/b --privileged=true ci-systemd",
+            "docker --context lab run --rm --privileged ci-systemd",
+            "sudo docker run --privileged ci-systemd",
+            "timeout 60 docker run --privileged ci-systemd",
+            "docker build -t x . && docker run --privileged x",
+            "bash -c 'docker run --privileged ci-systemd'",
+            "ssh -o BatchMode=yes host.test 'cd /srv && docker run --privileged x'",
+            "ssh host.test docker run --privileged x",
+            "remote-cli exec host.test -- docker run --privileged x",
+        ):
+            with self.subTest(command=command):
+                code, decision, stderr = run_hook(
+                    "block-privileged-containers.py", command_payload(command)
+                )
+                self.assertEqual(code, 0, stderr)
+                for alternative in (
+                    "fake `systemctl` result",
+                    "systemd-analyze verify",
+                    "systemd-run --user",
+                    "unprivileged LXD container",
+                ):
+                    self.assert_blocked(decision, alternative)
+
+    def test_privileged_container_guard_allows_other_docker_calls(self) -> None:
+        for command in (
+            "docker run --rm -it -v /a:/b ubuntu:26.04 bash",
+            "docker run --privileged=false ubuntu:26.04",
+            "docker ps -a",
+            "docker inspect --format '{{.HostConfig.Privileged}}' ci",
+            # After the image the option belongs to the container's program.
+            "docker run --rm ubuntu:26.04 tool --privileged",
+            "docker run --name --privileged ubuntu:26.04",
+            "ssh host.test docker ps",
+            "git grep -n -e 'docker run --privileged'",
+            "cat > notes.md <<'EOF'\ndocker run --privileged ci-systemd\nEOF",
+        ):
+            with self.subTest(command=command):
+                code, decision, stderr = run_hook(
+                    "block-privileged-containers.py", command_payload(command)
+                )
+                self.assertEqual(code, 0, stderr)
+                self.assert_allowed(decision)
+

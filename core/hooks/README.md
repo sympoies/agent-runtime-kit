@@ -917,6 +917,20 @@ The hook records only UTC daily counts of detected raw SSH and `remote-cli exec`
 `shell` invocations under `${AGENT_RUNTIME_REMOTE_SSH_COUNTS_DIR}`, defaulting to `${XDG_STATE_HOME}/remote-ssh-advisory/`.
 Counts describe detected tool invocations, not successful remote operations.
 
+### Privileged containers
+
+The Bash pre-tool hook refuses `docker run` and `docker create` with
+`--privileged`, for Codex and Claude. Such a container shares the host kernel
+and devices, so an init system inside it changes host sysctls and logins. The
+message lists alternatives: a fake `systemctl` result, `systemd-analyze verify`,
+`systemd-run --user`, or an unprivileged LXD container.
+
+The check covers direct commands, shell strings, `ssh`, `remote-cli`, `timeout`
+and `systemd-run`. It does not read scripts or Compose files, and it does not
+check `docker start` or `docker restart` of an existing container. There is no
+allowlist or override. A script that needs a privileged container is reviewed
+in its own repository.
+
 ### Foreground Bash limit
 
 The Bash pre-tool hook denies a foreground call whose timeout exceeds the

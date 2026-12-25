@@ -237,6 +237,31 @@
       "disposition": "typed-capability"
     },
     {
+      "id": "runtime.codex.pre-tool-use.bash.block-privileged-containers",
+      "products": [
+        "codex"
+      ],
+      "events": [
+        "PreToolUse"
+      ],
+      "matcher": "Bash",
+      "capability": {
+        "id": "runtime-kit.handler.v1",
+        "handler_id": "block-privileged-containers"
+      },
+      "mode": "enforce",
+      "priority": 177,
+      "failure_posture": "closed",
+      "timeout_posture": "closed",
+      "override_class": "locked",
+      "state_owner": "none",
+      "transformation": "block",
+      "recovery": "exact-capability-only",
+      "docs": "core/hooks/README.md",
+      "test_owner": "tests/hooks/test_shared_hooks.py",
+      "disposition": "typed-capability"
+    },
+    {
       "id": "runtime.codex.pre-tool-use.bash.block-project-memory-write",
       "products": [
         "codex"
@@ -1131,6 +1156,31 @@
       },
       "mode": "enforce",
       "priority": 175,
+      "failure_posture": "closed",
+      "timeout_posture": "closed",
+      "override_class": "locked",
+      "state_owner": "none",
+      "transformation": "block",
+      "recovery": "exact-capability-only",
+      "docs": "core/hooks/README.md",
+      "test_owner": "tests/hooks/test_shared_hooks.py",
+      "disposition": "typed-capability"
+    },
+    {
+      "id": "runtime.claude.pre-tool-use.bash.block-privileged-containers",
+      "products": [
+        "claude"
+      ],
+      "events": [
+        "PreToolUse"
+      ],
+      "matcher": "Bash",
+      "capability": {
+        "id": "runtime-kit.handler.v1",
+        "handler_id": "block-privileged-containers"
+      },
+      "mode": "enforce",
+      "priority": 177,
       "failure_posture": "closed",
       "timeout_posture": "closed",
       "override_class": "locked",
