@@ -643,6 +643,79 @@ class ValidationCoordinationTests(HookTestCase):
                 "Outstanding for this edit generation",
             )
 
+    def _unstorable_unidentified_result(
+        self, repo: Path, unidentified: dict[str, str]
+    ) -> None:
+        """Edit and fail validation without an identity; storing the result fails."""
+        run_hook(
+            "finish-line-record.py",
+            write_payload("src/other.rs", "fn other() {}\n"),
+            cwd=repo,
+            env=unidentified,
+        )
+        completed = self._start_declared_validation(
+            repo,
+            unidentified,
+            "rm -rf .cache/agent-validation\n"
+            "mkdir .cache/agent-validation\n"
+            "chmod 0555 .cache/agent-validation\n"
+            "exit 17",
+        )
+        self.assertEqual(completed.wait(timeout=30), 17)
+        # Only the runtime tombstone still holds the outcome.
+        self.assertEqual(list((repo / ".cache" / "agent-validation").iterdir()), [])
+        self.assert_blocked(
+            self._stop_decision(repo, unidentified), "failed with exit code 17"
+        )
+
+    def test_unstorable_unidentified_result_gates_only_unidentified_payloads(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            session_a = self._session_hook_env(repo, "session-a")
+            self._unstorable_unidentified_result(
+                repo,
+                {
+                    **session_a,
+                    "AGENT_SESSION_ID": "",
+                    "AGENT_RUNTIME_PRODUCT": "codex",
+                },
+            )
+            for product in ("codex", "claude"):
+                with self.subTest(product=product):
+                    self.assert_allowed(
+                        self._stop_decision(
+                            repo, {**session_a, "AGENT_RUNTIME_PRODUCT": product}
+                        )
+                    )
+
+    def test_own_edit_stays_gated_beside_an_unstorable_unidentified_result(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            session_a = self._session_hook_env(repo, "session-a")
+            session_b = self._session_hook_env(repo, "session-b")
+            unidentified = {**session_a, "AGENT_SESSION_ID": ""}
+            self._unstorable_unidentified_result(repo, unidentified)
+            (repo / ".cache" / "agent-validation").chmod(0o755)
+
+            self._session_edit(repo, "session-a", "src/lib.rs", "fn changed() {}\n")
+            own_edit = "Outstanding for this edit generation"
+            self.assert_blocked(self._stop_decision(repo, session_a), own_edit)
+            self.assert_allowed(self._stop_decision(repo, session_b))
+
+            # Another session's pass clears the attempt, not this session's edit.
+            passed = self._start_declared_validation(repo, session_b, "exit 0")
+            self.assertEqual(passed.wait(timeout=30), 0)
+            self.assert_allowed(self._stop_decision(repo, unidentified))
+            self.assert_blocked(self._stop_decision(repo, session_a), own_edit)
+
+            passed = self._start_declared_validation(repo, session_a, "exit 0")
+            self.assertEqual(passed.wait(timeout=30), 0)
+            self.assert_allowed(self._stop_decision(repo, session_a))
+
     def test_killed_unidentified_validation_does_not_charge_a_later_failed_run(
         self,
     ) -> None:
