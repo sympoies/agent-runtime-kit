@@ -51,6 +51,22 @@ class OwnCompatAuditTests(unittest.TestCase):
         self.baseline.write_text(header + "[[allow]]\n" + "\n".join(
             f"{key} = {json.dumps(value)}" for key, value in row.items()) + "\n")
 
+    def publish_main(self, **row):
+        """Commit a canonical baseline row and point fetched main at it."""
+        self.allow(**row)
+        self.write("scripts/ci/own-compat-allowlist.toml", self.baseline.read_text())
+        self.track()
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgSign=false",
+                        "commit", "-qm", "Fixture published baseline"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+
+    def assert_audit(self, status, message, **row):
+        self.allow(**row)
+        result = self.run_audit()
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        self.assertIn(message, result.stdout + result.stderr)
+
     def test_gate_rejects_new_retention_identifier(self):
         # Exercise the compatibility admission commands the real gate declares.
         # Before K1 there are none: the injected declaration is silently admitted.
@@ -139,16 +155,19 @@ class OwnCompatAuditTests(unittest.TestCase):
 
     def test_extension_field_is_scheduled_only_and_nonempty(self):
         for update in ({"extension": ""}, {"extension": 1},
-                       {"kind": "guidance", "extension": "Coordinator decision."}):
+                       {"kind": "guidance", "extension": "Coordinator decision."},
+                       {"extension": "First.", "final_extension": ""},
+                       {"extension": "First.", "final_extension": 1},
+                       {"kind": "guidance", "final_extension": "Maintainer decision."}):
             with self.subTest(update=update):
                 self.allow(**update)
                 result = self.run_audit()
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 
-    def test_second_extension_of_already_extended_row_is_refused(self):
-        # The one-time extension is enforced against fetched main, not merely
-        # the candidate row: a row that already records an extension may not be
-        # pushed out again, even within the 31-day bound.
+    def test_rewritten_first_extension_cannot_move_the_date(self):
+        # The extension is enforced against fetched main, not merely the
+        # candidate row: new text in the first field does not buy another move,
+        # even within the 31-day bound.
         self.allow(expires="2026-12-31",
                    extension="Coordinator decision 2026-11-30, one-time.")
         self.write("scripts/ci/own-compat-allowlist.toml", self.baseline.read_text())
@@ -211,6 +230,40 @@ class OwnCompatAuditTests(unittest.TestCase):
                    extension="Coordinator decision 2026-11-30, one-time.")
         self.assertEqual(self.run_audit().returncode, 0,
                          self.run_audit().stdout + self.run_audit().stderr)
+
+    def test_final_extension_moves_an_extended_row_once(self):
+        first = "Coordinator decision 2026-11-30, one-time."
+        self.publish_main(expires="2026-12-31", extension=first)
+        self.assert_audit(0, "ok", expires="2027-01-31", extension=first,
+                          final_extension="Maintainer decision 2026-12-24, final.")
+
+    def test_final_extension_refusals(self):
+        first = "Coordinator decision 2026-11-30, one-time."
+        final = "Maintainer decision 2026-12-24, final."
+        self.publish_main(expires="2026-12-31", extension=first)
+        for updates in ({"expires": "2027-02-01", "extension": first},       # 32 days
+                        {"expires": "2027-01-31", "extension": "Edited."},   # first rewritten
+                        {"expires": "2027-01-31"}):                          # first removed
+            with self.subTest(updates=updates):
+                self.assert_audit(1, "deadline", final_extension=final, **updates)
+
+    def test_final_extension_needs_a_published_first_extension(self):
+        self.publish_main(expires="2026-12-31")
+        self.assert_audit(1, "deadline", expires="2027-01-31", extension="First.",
+                          final_extension="Maintainer decision.")
+
+    def test_third_extension_is_refused(self):
+        row = dict(expires="2027-01-31", extension="Coordinator decision 2026-11-30, one-time.",
+                   final_extension="Maintainer decision 2026-12-24, final.")
+        self.publish_main(**row)
+        self.assert_audit(0, "ok", **row)
+        for updates in ({"expires": "2027-02-15"},
+                        {"expires": "2027-02-15", "final_extension": "Another decision."},
+                        {"final_extension": "Edited decision."}):
+            with self.subTest(updates=updates):
+                self.assert_audit(1, "deadline", **{**row, **updates})
+        del row["final_extension"]
+        self.assert_audit(1, "deadline", **row)
 
     def test_stale_row(self):
         self.allow()
