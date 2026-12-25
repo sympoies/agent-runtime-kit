@@ -2272,7 +2272,11 @@ class CommandGuardsTests(HookTestCase):
             # of the script and with it the second odd quote. It stays refused.
             for hook, line, fragment in (
                 ("mcp-secret-scan.py", f"echo {secret} > .mcp.json", ".mcp.json"),
+                ("mcp-secret-scan.py", "cp a.json .mcp.json", ".mcp.json"),
                 ("block-direct-python.py", "python3 x.py", "uv run"),
+                ("block-direct-git-worktree.py", "git worktree add x", "git-cli worktree"),
+                ("block-direct-pr-create.py", "glab mr create", "forge-cli"),
+                ("portable-paths-scan.py", "mkdir -p agent-out/x", "agent-out"),
             ):
                 command = f"ls # don't\nbash -c 'ls\n{line}\ncat <<E\ny\nE'"
                 with self.subTest(hook=hook, command=command):
@@ -4891,6 +4895,26 @@ class CommandGuardsTests(HookTestCase):
                 [record["reason"] for record in records],
                 ["interactive-step", "long build", "padded"],
             )
+
+    def test_foreground_bash_limit_escape_hatch_after_quoted_heredoc(self) -> None:
+        # Issue #558: the shell runs the first exception; the second is data.
+        exception = "AGENT_RUNTIME_ALLOW_LONG_FOREGROUND=why sleep 1"
+        with tempfile.TemporaryDirectory() as tmp:
+            for command, allowed in (
+                (f"bash -c 'ls\ncat <<E\ny\nE\n{exception}'", True),
+                (f"bash -c 'ls\ncat <<E\n{exception}\nE\nsleep 1'", False),
+            ):
+                with self.subTest(command=command):
+                    code, decision, stderr = run_hook(
+                        "foreground-bash-limit.py",
+                        command_payload(command, timeout=600000),
+                        env={"XDG_STATE_HOME": tmp},
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    if allowed:
+                        self.assert_allowed(decision)
+                    else:
+                        self.assert_blocked(decision, "Foreground limit is 3 min")
 
     def test_foreground_bash_limit_escape_hatch_empty_reason_denied(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
