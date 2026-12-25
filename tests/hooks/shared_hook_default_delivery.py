@@ -2876,6 +2876,22 @@ class DefaultDeliveryTests(HookTestCase):
             "cat <<'EOF' > x.sh\n{body}\nEOF\nbash x.sh",
             "cat <<'EOF' > x.sh\n{body}\nEOF\n./x.sh",
             "cat <<'EOF' > x.sh\n{body}\nEOF\nnohup ./x.sh",
+            # Issue #567: a redirection can come before the command name.
+            ">log bash <<'EOF'\n{body}\nEOF",
+            "<<'EOF' bash\n{body}\nEOF",
+            ">log sh <<'EOF'\n{body}\nEOF",
+            ">log . /dev/stdin <<'EOF'\n{body}\nEOF",
+            ">log source /dev/stdin <<'EOF'\n{body}\nEOF",
+            ">! 11>a source /dev/stdin <<'EOF'\n{body}\nEOF",
+            "2>/dev/null >log A=1 bash <<'EOF'\n{body}\nEOF",
+            "A=1 >log env >log bash <<'EOF'\n{body}\nEOF",
+            "cat <<'EOF' | >log bash\n{body}\nEOF",
+            ">log bash <(cat <<'EOF'\n{body}\nEOF\n)",
+            "< <(cat <<'EOF'\n{body}\nEOF\n) >log bash",
+            "cat <<'EOF' > x.sh\n{body}\nEOF\n>log bash x.sh",
+            "2>&1 bash <<'EOF'\n{body}\nEOF",
+            "bash >log 2>&1 <<'EOF'\n{body}\nEOF",
+            "cat 2>&1 <<'EOF' | bash\n{body}\nEOF",
         )
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
@@ -2918,6 +2934,14 @@ class DefaultDeliveryTests(HookTestCase):
                 "doas sh <<'EOF' </dev/null\ngit push origin HEAD:main\nEOF",
                 "source /dev/stdin <<'EOF' </dev/null\ngit push origin HEAD:main\nEOF",
                 "cat<<'EOF' | bash -n\ngit push origin HEAD:main\nEOF",
+                ">log cat <<'EOF'\ngit push origin HEAD:main\nEOF",
+                "<<'EOF' cat >notes.md\ngit push origin HEAD:main\nEOF",
+                ">log python3 - <<'EOF'\nprint('git push origin HEAD:main')\nEOF",
+                ">log bash ./reader.sh <<'EOF'\ngit push origin HEAD:main\nEOF",
+                "<<'EOF' </dev/null bash\ngit push origin HEAD:main\nEOF",
+                "bash & cat <<'EOF'\ngit push origin HEAD:main\nEOF",
+                "cat 2>&1 <<'EOF' | tail -5\ngit push origin HEAD:main\nEOF",
+                ">log bash <<'EOF'\ngit push origin HEAD:feat/x\nEOF",
             ):
                 with self.subTest(read=command):
                     code, decision, stderr = run_hook(

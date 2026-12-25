@@ -451,6 +451,8 @@ A literal `cat`/`tee` output file or group stdout capture followed by that same
 path's shell/source or direct execution is also inspected, including execution
 behind option-free `setsid` or `timeout <literal-duration>` (numeric duration
 with an optional `s`, `m`, `h`, or `d` suffix).
+Redirections in front of the command name, and duplications such as `2>&1`, do
+not hide that consumer.
 Explicit non-stdin descriptors, replaced stdin, redirected pipe output, other
 `cat` file operands, document prose, and interpreter-language bodies stay data.
 These indirect bodies do not earn validation credit. Source commands retain

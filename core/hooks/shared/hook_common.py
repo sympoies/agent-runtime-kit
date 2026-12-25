@@ -3810,9 +3810,38 @@ def _indirect_heredoc_executes(
         list(token) if is_shell_separator(token) and any(char in token for char in "()")
         else [token]
     )]
+    # The tokenizer splits `2>&1` at the `&`, which is no separator there. Read
+    # the joined form as well, so a body that either form runs counts.
+    joined = list(tokens)
+    for index in range(len(joined) - 2, 0, -1):
+        if joined[index] == "&" and re.fullmatch(r"\d*[<>]", joined[index - 1]):
+            joined[index - 1 : index + 2] = ["".join(joined[index - 1 : index + 2])]
+    if joined != tokens and _indirect_heredoc_executes(joined, marker, marker_names):
+        return True
 
     def boundary(token: str) -> bool:
         return is_shell_separator(token) or token in {"{", "}"}
+
+    def target_of(words: list[str]) -> list[str]:
+        """Return the invocation in ``words`` without redirections in front.
+
+        A shell takes them out before it reads the command name. An operator
+        without a target stays, because a process substitution follows it.
+        """
+        while True:
+            invocation = invocation_tokens(words)
+            cursor = 0
+            while cursor < len(invocation) and _REDIRECT_TOKEN_RE.match(invocation[cursor]):
+                if _redirect_consumes_next(invocation[cursor]):
+                    if cursor + 1 == len(invocation) or _REDIRECT_TOKEN_RE.match(
+                        invocation[cursor + 1]
+                    ):
+                        break
+                    cursor += 1
+                cursor += 1
+            if not cursor:
+                return invocation
+            words = invocation[cursor:]
 
     def command_at(index: int) -> tuple[int, int, list[str]]:
         start = index
@@ -3822,7 +3851,7 @@ def _indirect_heredoc_executes(
         while end < len(tokens) and not boundary(tokens[end]):
             end += 1
         words = [word for word in tokens[start:end] if word not in marker_names]
-        invocation = invocation_tokens(words)
+        invocation = target_of(words)
         # doas has no shared transparent-launcher contract. Recognize only its
         # literal, option-free shell form here; other forms remain opaque.
         if invocation[:1] == ["doas"]:
@@ -3832,14 +3861,15 @@ def _indirect_heredoc_executes(
         if invocation[:1] == ["timeout"] and len(invocation) > 2 and re.fullmatch(
             r"\d+(?:\.\d+)?[smhd]?", invocation[1]
         ):
-            invocation = invocation_tokens(invocation[2:])
+            invocation = target_of(invocation[2:])
         elif invocation[:1] == ["setsid"] and len(invocation) > 1 and not invocation[1].startswith("-"):
-            invocation = invocation_tokens(invocation[1:])
+            invocation = target_of(invocation[1:])
         return start, end, invocation
 
     def stdin_shell(invocation: list[str], *, owns_here_doc: bool = False) -> bool:
         # Bash's lone '-' selects stdin. Keep this blocking-only normalization
         # out of the stricter validation-credit classifier.
+        invocation = target_of(invocation)
         argv = invocation_without_redirections(invocation)
         if len(argv) == 2 and PurePosixPath(argv[0]).name == "bash" and argv[1] == "-":
             invocation = [word for word in invocation if word != "-"]
@@ -3888,7 +3918,11 @@ def _indirect_heredoc_executes(
     if not invocation:
         return False
     executable = invocation[0] if invocation[0] == "." else PurePosixPath(invocation[0]).name
-    if any(_stdin_redirect_kind(word) == "override" for word in invocation):
+    # A later input redirection replaces the body, also before the command name.
+    if any(
+        _stdin_redirect_kind(word) == "override"
+        for word in invocation + tokens[index:end]
+    ):
         return False
     if executable in {"source", "."} and invocation[1:2] in (
         ["/dev/stdin"], ["/dev/fd/0"],
