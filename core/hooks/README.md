@@ -752,8 +752,8 @@ that contains a shell expansion. The hook drops redirections before it reads a
 command. zsh, bash, and dash read some forms differently, such as `>! word`,
 `{fd}>file`, `10>file`, and `&>file`. The hook reads such a command with and
 without each word that a shell may pass on, and refuses it if any reading is
-refused. A command with too many of these forms to try them all is refused if it
-can be, or affect, a Git command. The hook also refuses a push whose
+refused. It refuses every command that has too many of these forms to try them
+all, whatever the command runs. The hook also refuses a push whose
 text it cannot read with certainty: an unquoted expansion, glob, or parenthesis
 in a push word or redirection target, a quoted `"$NAME:x"` that zsh can read as
 a modifier, or an uncertain boundary around the push, such as a `case` or a

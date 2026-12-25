@@ -2839,19 +2839,15 @@ _GROUP_START_LIMIT = 4
 # Uncertain words that are read both ways, independently of each other. Past this
 # limit, only two readings are left.
 _UNCERTAIN_WORD_LIMIT = 3
-_GOVERNED_WORD_RE = re.compile(r"(?<![\w.-])(?:git|semantic-commit)(?![\w.-])")
-# A word that a shell expands. A brace expansion needs `,` or `..`.
-_EXPANDED_WORD_RE = re.compile(r"[$`*?[(<]|\{.*(?:,|\.\.)", re.DOTALL)
 
 
 def _redirection_readings(
-    words: list[str], marker: str, notes: _SyntaxNotes, command_line: str
+    words: list[str], marker: str, notes: _SyntaxNotes
 ) -> list[SimpleCommand]:
     """Return the commands that a shell can read in marked ``words``.
 
     If there are more than the limits above allow, an ``UNREADABLE_PUSH_COMMAND``
-    stands for those that are left out, unless none of them can be, or affect, a
-    Git command. ``command_line`` is the whole text that the words come from.
+    stands for those that are left out.
     """
     readings: list[SimpleCommand] = []
     finding = ""
@@ -2943,10 +2939,7 @@ def _redirection_readings(
                 commands.append(ended_before)
                 start()
         readings.extend(c for c in commands if c and c not in readings)
-    if left_out and (
-        any(word and _EXPANDED_WORD_RE.search(word) for word, _ in marked)
-        or _GOVERNED_WORD_RE.search(_unquoted_words(command_line))
-    ):
+    if left_out:
         readings.append(SimpleCommand((UNREADABLE_PUSH_COMMAND, left_out)))
     for command in readings:
         command.syntax_finding = finding
@@ -4534,15 +4527,10 @@ def _escape_word_operators(text: str) -> str:
     return "".join(out)
 
 
-def _unquoted_words(text: str) -> str:
-    """Return ``text`` without quotes, so that each word can be searched."""
-    # A word can also follow the operator `>&-`.
-    return re.sub(r"\\\n|[\\'\"]", "", text).replace("&-", "& ")
-
-
 def _mentions_push(text: str) -> bool:
     """Whether ``git`` and then ``push`` occur as words, however quoted."""
-    plain = _unquoted_words(text)
+    # A word can also follow the operator `>&-`.
+    plain = re.sub(r"\\\n|[\\'\"]", "", text).replace("&-", "& ")
     git = re.search(r"(?<![\w.-])git(?![\w.-])", plain)
     return bool(
         git and re.compile(r"(?<![\w-])push(?![\w-])").search(plain, git.end())
@@ -6352,9 +6340,7 @@ def scoped_simple_commands_with_nested_shells(
                 for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(token)
             )
             for words in (
-                _redirection_readings(tokens, marker, notes, command)
-                if marker
-                else [tokens]
+                _redirection_readings(tokens, marker, notes) if marker else [tokens]
             ):
                 commands.append((words, scope))
                 payload = nested_shell_payload(invocation_tokens(words))

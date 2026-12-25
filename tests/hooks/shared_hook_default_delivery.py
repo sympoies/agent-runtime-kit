@@ -2287,7 +2287,10 @@ class DefaultDeliveryTests(HookTestCase):
             ("git 2&>log git push origin main", blocked),
             ("git push origin main >&-#x --dry-run", blocked),
             ("git (N) push origin main &>log --dry-run", blocked),
-            # A command past a limit never hides that a later one passes it too.
+            # A command past a limit is refused, whatever it runs, and it never
+            # hides that a later one passes a limit too.
+            ("ls 10>a 10>b 10>c 10>d", refused),
+            ("ls &>a &>b &>c &>d &>e", refused),
             (
                 "ls 10>a 10>b 10>c 10>d; "
                 "{fd}>log >! git 10>log 10>log push origin HEAD:main",
@@ -2399,8 +2402,8 @@ class DefaultDeliveryTests(HookTestCase):
                 "(\n  git push origin HEAD:feat/x  # see [docs] <<E\n)",
                 "echo $((1 + 2)); git push origin HEAD:feat/x",
                 "(git push origin HEAD:feat/x); echo $((1 + 2))",
-                "ls 10>a 10>b 10>c 10>d",
-                "ls &>a &>b &>c &>d &>e",
+                "ls *.py 10>a 10>b 10>c",
+                "ls *.py &>a &>b &>c &>d",
                 "ls *(.om[1])",
                 "x=(-S '')",
                 "x=($^y/(a|b)(N:t))",
