@@ -82,16 +82,22 @@ A push is also refused when shells can read its text in more than one way:
   expansion that is not a plain variable. `>$DIR/push.log` is allowed.
 - Text around the push that hides where it starts or ends: a `case` inside
   parentheses, a comment inside parentheses with a quote, parenthesis, backslash
-  or `$`, an unclosed quote or group, a line continuation inside an operator, or
-  a push inside `$((...))`. Run the push in a separate tool call.
+  or `$`, a comment with `<<` after a continued line, an unclosed quote or group,
+  a line continuation inside an operator, or a push inside `$((...))`. Run the
+  push in a separate tool call.
 
-`git push --dry-run` is refused only for the last of these.
+`git push --dry-run` is refused only for the last of these. Put `--dry-run`
+first: after an unquoted expansion, as in `-o $X --dry-run`, it can become the
+value of another option, so it does not count.
+
+In zsh, `}` ends the block in `{ git push origin }`, so that push has no refspec
+and is refused. `{ git push origin HEAD:feat/topic; }` is allowed.
 
 A push gets the verdict it would get without its redirections.
 `git push origin 2>&1` is refused because it gives no refspec, like the bare
 `git push origin`. Shells read some forms differently, such as `>! word`,
 `{fd}>file`, `10>file` and `&>file`. A push with one of them is refused if any
-shell's reading would be. Put `>file 2>&1` at the end instead.
+reading would be. Put `>file 2>&1` at the end instead.
 
 A push that cannot be classified names the condition that tripped. "The default
 branch could not be resolved" is not actionable on its own, and steering such a

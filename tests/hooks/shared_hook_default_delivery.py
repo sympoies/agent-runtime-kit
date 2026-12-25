@@ -2259,6 +2259,29 @@ class DefaultDeliveryTests(HookTestCase):
             ("x=(a># x\ngit push origin main\n)", refused),
             # A word can follow `>&-`, also where the bounds are uncertain.
             ("cat <(if case a in a) git 2>&-push origin main;; esac)", refused),
+            # An expansion before `--dry-run` can make it the value of `-o`.
+            ("git push origin HEAD:main -o $X --dry-run", unverified),
+            ("git push origin HEAD:main -o $(true) -n", unverified),
+            ("git push origin HEAD:main -o * --dry-run", unverified),
+            ("git push origin HEAD:main -o {,} --dry-run", unverified),
+            ("git -c alias.p=push p origin HEAD:main -o $X --dry-run", unverified),
+            # zsh ends the block at `}`, so this push has no refspec.
+            ("{ git push origin }", unverified),
+            ("{ git push -u origin 2>&1 }", unverified),
+            ("{ { git push origin } }", unverified),
+            ("{ git push origin } always { ls }", unverified),
+            ("{ git push }", unverified),
+            ("{ git push --all origin }", blocked),
+            # `<<` in a comment after a continued line starts no here-document.
+            ("ls \\\n# <<E\ngit push origin main \\\n# --dry-run", refused),
+            (
+                "ls \\\n# <<E\n"
+                "cat <(if case a in a) git push origin main;; esac; then true; fi)",
+                refused,
+            ),
+            # Each word next to a redirection can be passed on or not.
+            (">! git 10>x push origin main", blocked),
+            (">! git 10>x {fd}>y push >&-origin main", refused),
             # A finding survives each wrapper.
             ("env A=1 git push origin $SRC:refs/heads/feat/x", unverified),
             ("timeout 5 git push origin $SRC:refs/heads/feat/x", unverified),
@@ -2304,6 +2327,15 @@ class DefaultDeliveryTests(HookTestCase):
                 'bash -c "git push origin HEAD:feat/x; cd \\$DIR"',
                 "git push origin v1.2.3",
                 "git push --dry-run origin $BRANCH",
+                "git push -n origin HEAD:main -o $X",
+                'git push origin HEAD:main -o "$X" --dry-run',
+                'git push origin "$REF:t" --dry-run',
+                "git push origin HEAD:feat/x --dry-run > $LOG",
+                "{ git push origin HEAD:feat/x }",
+                "{ git push --tags origin }",
+                "{ git push origin HEAD:feat/x; }",
+                "{ git push origin HEAD:feat/x } always { ls }",
+                "ls \\\n# see <file>\ngit push origin HEAD:feat/x",
                 # Quotes and braces make the value readable.
                 'git push origin "${REF}:t"',
                 'git push origin "$REF":t',
