@@ -1,6 +1,8 @@
 """Shared hook tests: validation coordination."""
 from __future__ import annotations
 
+import signal
+
 from shared_hook_helpers import (
     Any,
     HOOK_DIR,
@@ -546,6 +548,161 @@ class ValidationCoordinationTests(HookTestCase):
                 "stop-finish-line-gate.py", {}, cwd=repo, env=unidentified
             )
             self.assert_blocked(decision, "Outstanding for this edit generation")
+
+    def _start_declared_validation(
+        self,
+        repo: Path,
+        env: dict[str, str],
+        body: str = "while [ ! -e .cache/finish ]; do sleep 0.05; done",
+    ) -> subprocess.Popen[bytes]:
+        """Start the declared validation and return it while it is running."""
+        script = repo / "scripts" / "ci" / "all.sh"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text(
+            f"#!/usr/bin/env bash\ntouch .cache/started\n{body}\n", encoding="utf-8"
+        )
+        _, rewrite, stderr = run_hook(
+            "finish-line-record.py",
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_use_id": "unfinished-validation",
+                "tool_input": {"command": "bash scripts/ci/all.sh"},
+            },
+            cwd=repo,
+            env=env,
+        )
+        assert rewrite is not None, stderr
+        output = rewrite["hookSpecificOutput"]
+        assert isinstance(output, dict)
+        running = subprocess.Popen(
+            ["bash", "-c", output["updatedInput"]["command"]],
+            cwd=repo,
+            start_new_session=True,
+        )
+        self.addCleanup(self._kill_validation, running)
+        deadline = time.monotonic() + 30
+        while not (repo / ".cache" / "started").exists():
+            self.assertLess(time.monotonic(), deadline, "validation did not start")
+            time.sleep(0.02)
+        return running
+
+    @staticmethod
+    def _kill_validation(running: subprocess.Popen[bytes]) -> None:
+        """SIGKILL the whole validation, so its EXIT trap records no outcome."""
+        if running.poll() is None:
+            os.killpg(running.pid, signal.SIGKILL)
+            running.wait()
+
+    def _stop_decision(
+        self, repo: Path, env: dict[str, str]
+    ) -> dict[str, object] | None:
+        code, decision, stderr = run_hook(
+            "stop-finish-line-gate.py", {}, cwd=repo, env=env
+        )
+        self.assertEqual(code, 0, stderr)
+        return decision
+
+    def test_killed_unidentified_validation_gates_only_unidentified_payloads(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            session_a = self._session_hook_env(repo, "session-a")
+            unidentified = {
+                **session_a,
+                "AGENT_SESSION_ID": "",
+                "AGENT_RUNTIME_PRODUCT": "codex",
+            }
+            run_hook(
+                "finish-line-record.py",
+                write_payload("src/other.rs", "fn other() {}\n"),
+                cwd=repo,
+                env=unidentified,
+            )
+            self._kill_validation(self._start_declared_validation(repo, unidentified))
+
+            for product in ("codex", "claude"):
+                with self.subTest(product=product):
+                    self.assert_allowed(
+                        self._stop_decision(
+                            repo, {**session_a, "AGENT_RUNTIME_PRODUCT": product}
+                        )
+                    )
+            self.assert_blocked(
+                self._stop_decision(repo, unidentified),
+                "Outstanding for this edit generation",
+            )
+
+            # The dead attempt does not hide a session's own unvalidated edit.
+            self._session_edit(repo, "session-a", "src/lib.rs", "fn changed() {}\n")
+            self.assert_blocked(
+                self._stop_decision(repo, session_a),
+                "Outstanding for this edit generation",
+            )
+
+    def test_killed_unidentified_validation_does_not_charge_a_later_failed_run(
+        self,
+    ) -> None:
+        """A session's own run must not inherit the dead attempt's edit."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            session_a = self._session_hook_env(repo, "session-a")
+            unidentified = {**session_a, "AGENT_SESSION_ID": ""}
+            run_hook(
+                "finish-line-record.py",
+                write_payload("src/other.rs", "fn other() {}\n"),
+                cwd=repo,
+                env=unidentified,
+            )
+            self._kill_validation(self._start_declared_validation(repo, unidentified))
+            failed = self._start_declared_validation(repo, session_a, "exit 17")
+            self.assertEqual(failed.wait(timeout=30), 17)
+
+            self.assert_allowed(self._stop_decision(repo, session_a))
+
+    def test_running_unidentified_validation_survives_another_sessions_stop(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            session_a = self._session_hook_env(repo, "session-a")
+            unidentified = {**session_a, "AGENT_SESSION_ID": ""}
+            run_hook(
+                "finish-line-record.py",
+                write_payload("src/other.rs", "fn other() {}\n"),
+                cwd=repo,
+                env=unidentified,
+            )
+            running = self._start_declared_validation(repo, unidentified)
+
+            self._stop_decision(repo, session_a)
+            self.assert_blocked(
+                self._stop_decision(repo, unidentified),
+                "Outstanding for this edit generation",
+            )
+
+            (repo / ".cache" / "finish").touch()
+            self.assertEqual(running.wait(timeout=30), 0)
+            self.assert_allowed(self._stop_decision(repo, unidentified))
+
+    def test_killed_validation_gates_the_identified_session_that_started_it(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._shared_checkout(tmp)
+            session_a = self._session_hook_env(repo, "session-a")
+            running = self._start_declared_validation(repo, session_a)
+            self.assert_blocked(
+                self._stop_decision(repo, session_a), "bash scripts/ci/all.sh"
+            )
+            self._kill_validation(running)
+            self.assert_blocked(
+                self._stop_decision(repo, session_a), "bash scripts/ci/all.sh"
+            )
+            self.assert_allowed(
+                self._stop_decision(repo, self._session_hook_env(repo, "session-b"))
+            )
 
     def test_waiver_from_the_session_shell_survives_other_writers_commits(
         self,

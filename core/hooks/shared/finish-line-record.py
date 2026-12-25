@@ -766,20 +766,13 @@ def shared_dirty_generation_ns(
         generations.append(current)
     root = os.path.realpath(repo_root)
     current_session = markers.get("session_key") or None
-    active_sessions = (
-        {None, current_session} if current_session is not None else {None}
-    )
-    directories = [validation_tombstone_dir(repo_root)]
-    if current_session is not None:
-        directories.append(
-            validation_tombstone_dir(repo_root, current_session)
+    # Another writer's attempt never lends its edit to this session.
+    try:
+        entries = list(
+            os.scandir(validation_tombstone_dir(repo_root, current_session or ""))
         )
-    entries: list[os.DirEntry[str]] = []
-    for directory in directories:
-        try:
-            entries.extend(os.scandir(directory))
-        except OSError:
-            pass
+    except OSError:
+        entries = []
     for entry in entries:
         if not entry.name.startswith("attempt-") or not entry.name.endswith(".json"):
             continue
@@ -789,7 +782,7 @@ def shared_dirty_generation_ns(
             or body.get("schema_version") != TOMBSTONE_SCHEMA
             or body.get("repo_root") != root
             or body.get("contract_key") != markers["contract_key"]
-            or body.get("session_key") not in active_sessions
+            or body.get("session_key") != current_session
         ):
             continue
         attempted = body.get("attempt_started_ns")
