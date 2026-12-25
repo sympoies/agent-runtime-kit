@@ -238,28 +238,47 @@ class NilsCliVersionPolicyTest(unittest.TestCase):
             {"matrix", "minimum_supported_tag", "validated_tag"},
         )
         gate = workflow["jobs"]["gate-stack"]
-        self.assertIn("fromJSON", gate["strategy"]["matrix"])
+        matrix = gate["strategy"]["matrix"]
+        self.assertIn("fromJSON", matrix["lane"])
+        # Every hook-suite shard must run, or cases would silently leave CI.
+        parts = matrix["part"]
+        self.assertEqual(
+            [(part["command"], part["hooks_shard"]) for part in parts],
+            [
+                ("bash scripts/ci/all.sh", "1/2"),
+                ("bash tests/hooks/run.sh", "2/2"),
+            ],
+        )
         steps = gate["steps"]
         cache = next(step for step in steps if step.get("name") == "Cache nils-cli release archive")
         self.assertRegex(cache["uses"], r"^actions/cache@[0-9a-f]{40}$")
         self.assertIn(
-            "nils-versions/${{ matrix.tag }}/*.tar.gz", cache["with"]["path"]
+            "nils-versions/${{ matrix.lane.tag }}/*.tar.gz", cache["with"]["path"]
         )
-        self.assertIn("${{ matrix.tag }}-${{ matrix.sha256 }}", cache["with"]["key"])
+        self.assertIn(
+            "${{ matrix.lane.tag }}-${{ matrix.lane.sha256 }}", cache["with"]["key"]
+        )
         run_step = next(
             step
             for step in steps
-            if step.get("name") == "Print toolchain versions and run scripts/ci/all.sh"
+            if step.get("name")
+            == "Print toolchain versions and run ${{ matrix.part.name }}"
         )
-        self.assertEqual(run_step["env"]["NILS_RELEASE_SHA256"], "${{ matrix.sha256 }}")
+        self.assertEqual(
+            run_step["env"]["NILS_RELEASE_SHA256"], "${{ matrix.lane.sha256 }}"
+        )
         self.assertEqual(run_step["env"]["HOOKS_TEST_JOBS"], "1")
+        self.assertEqual(
+            run_step["env"]["HOOKS_TEST_SHARD"], "${{ matrix.part.hooks_shard }}"
+        )
         self.assertNotIn("pinned_tag", workflow_text)
         self.assert_gate_run_executes(
             run_step["run"],
             {
-                "${{ matrix.lane }}": "validated",
-                "${{ matrix.roles }}": "validated",
-                "${{ matrix.tag }}": "v1.26.0",
+                "${{ matrix.lane.lane }}": "validated",
+                "${{ matrix.lane.roles }}": "validated",
+                "${{ matrix.lane.tag }}": "v1.26.0",
+                "${{ matrix.part.command }}": 'bash "$DOWNSTREAM_SCRIPT"',
             },
             ["agent-runtime"],
         )

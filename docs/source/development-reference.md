@@ -720,7 +720,10 @@ executes convergence acceptance from the surface registry; a dirty source is
 rejected before position 1 instead of after the earlier gates have run. Use
 targeted checks while editing, then commit the reviewed change before the
 canonical pre-PR run. GitHub CI replays that stack at the minimum and validated
-release lanes. Host/authenticated product acceptance remains conditional; run
+release lanes. Each lane splits the shared-hook cases over two runners with
+`HOOKS_TEST_SHARD`: one runs `scripts/ci/all.sh` with shard `1/2`, the other runs
+`tests/hooks/run.sh` with shard `2/2`. Leave the variable unset to run every case
+locally. Host/authenticated product acceptance remains conditional; run
 it when the affected contract calls for it rather than describing an ordinary
 local pass as proof of that lane.
 

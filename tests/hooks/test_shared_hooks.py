@@ -8,6 +8,7 @@ Domain files avoid the test_ prefix so discovery collects this aggregate once.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -56,6 +57,26 @@ def _collect_test_names() -> list[str]:
     return names
 
 
+def _select_shard(names: list[str], shard: str | None) -> list[str]:
+    """Return the cases of shard "i/N" (1-based), or every case when unset.
+
+    CI spreads the suite over separate runners with HOOKS_TEST_SHARD. A
+    malformed value must fail: an empty selection would pass without testing.
+    """
+    if shard is None:
+        return names
+    match = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", shard)
+    if match is None or int(match[1]) > int(match[2]):
+        raise SystemExit(f"test_shared_hooks: HOOKS_TEST_SHARD must be i/N: {shard!r}")
+    index, count = int(match[1]), int(match[2])
+    selected = names[index - 1 :: count]
+    print(
+        f"test_shared_hooks: shard {shard} runs {len(selected)} of {len(names)} tests",
+        flush=True,
+    )
+    return selected
+
+
 def _run_selected_tests(names: list[str], verbosity: int) -> bool:
     suite = unittest.TestSuite(SharedHookTests(name) for name in names)
     return unittest.TextTestRunner(verbosity=verbosity).run(suite).wasSuccessful()
@@ -70,8 +91,7 @@ def _default_jobs() -> int:
     return max(1, min(os.cpu_count() or 2, 16))
 
 
-def _run_parallel(jobs: int) -> int:
-    names = _collect_test_names()
+def _run_parallel(names: list[str], jobs: int) -> int:
     if not names:
         print("test_shared_hooks: no tests discovered", file=sys.stderr)
         return 1
@@ -131,8 +151,9 @@ if __name__ == "__main__":
 
     _jobs_env = os.environ.get("HOOKS_TEST_JOBS")
     _jobs = int(_jobs_env) if _jobs_env else _default_jobs()
+    _names = _select_shard(_collect_test_names(), os.environ.get("HOOKS_TEST_SHARD"))
     if _jobs <= 1:
-        # Serial escape hatch — exact prior behavior for debugging a failure.
-        unittest.main(verbosity=2)
+        # Serial escape hatch for debugging a failure and for hosted CI runners.
+        sys.exit(0 if _run_selected_tests(_names, verbosity=2) else 1)
     else:
-        sys.exit(_run_parallel(_jobs))
+        sys.exit(_run_parallel(_names, _jobs))
