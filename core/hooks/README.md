@@ -41,7 +41,7 @@ The provider-facing integration is tracked in
 ## Sensitive files and environment values
 
 `block-sensitive-file-reads.py` runs before every Codex and Claude Bash call and
-fails closed. It keeps secret values out of the transcript in two ways:
+fails closed. It checks files, the shell environment and container output.
 
 - **Files:** it refuses common value-printing readers (`cat`, `awk`, `sed`,
   `head`, `tail`, `less`, and `bat`) when an argument matches a sensitive path
@@ -51,6 +51,13 @@ fails closed. It keeps secret values out of the transcript in two ways:
   `/proc/<pid>/environ`), and printing a variable whose name ends in `_TOKEN`
   with `echo`, `printf` or `printenv`. Capturing a value with `$(...)` without
   printing it stays allowed.
+- **Container inspections** can include environment values even for images.
+  For Docker and Podman, request one field with `--format` or `-f` for state,
+  health, image, labels or ports. The guard refuses unknown templates and
+  unformatted output except for `--type network` and `--type volume`.
+  It also refuses `docker exec` commands that run `env` or `printenv` to show
+  values. These checks apply through shell strings and SSH, including when
+  the output goes to `grep` or `jq`.
 
 Plain `env | cut -d= -f1` is allowed too, but it shows later lines of a
 multi-line value in full. The NUL-separated form below does not.
@@ -61,6 +68,8 @@ multi-line value in full. The NUL-separated form below does not.
 | Read one ordinary variable | `printenv NAME` |
 | Check that a token is set | `echo "${NAME:+set}"` |
 | Pass a token to a program | Pipe `printf` into it, for example `curl -K -` |
+| Check container ports | `docker port NAME` or `docker ps --format '{{.Ports}}'` |
+| Check container health | `docker inspect --format '{{.State.Health.Status}}' NAME` |
 
 The handler does not read file contents, and its diagnostic names no path or
 value. Other tools, including `grep -c`, are outside this narrow command guard.
