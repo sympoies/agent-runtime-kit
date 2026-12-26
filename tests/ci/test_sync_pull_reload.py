@@ -111,14 +111,18 @@ class SyncPullReload(unittest.TestCase):
             for source in ("scripts/lib", "core/hooks/shared", "core/policies/agent-hook"):
                 shutil.copytree(ROOT / source, upstream / source,
                                 ignore=shutil.ignore_patterns("__pycache__"))
-            # Only the steps up to the policy write matter here: skip the skill
-            # count and stop before product activation.
+            # Exercise handler and policy publication, stopping before provider setup.
             script = (ROOT / "scripts/sync-runtime-surfaces.sh").read_text()
             guard = 'if [ "${SYNC_RUNTIME_SURFACES_LIB:-0}" != "1" ]; then'
             self.assertEqual(script.count(guard), 1)
             (upstream / "scripts/sync-runtime-surfaces.sh").write_text(script.replace(
                 guard, "check_source_counts() { :; }\n"
-                       "preflight_selected_product_activation() { exit 0; }\n" + guard))
+                       "preflight_selected_product_activation() { :; }\n"
+                       "render_home_prompt_base() { :; }\n"
+                       "render_home_prompt_product() { :; }\n"
+                       'ensure_home_prompt() { mkdir -p "$HOME/.claude"; }\n'
+                       "render_product() { :; }\n"
+                       "prepare_agent_hook_cutover() { exit 0; }\n" + guard))
             pin = upstream / "docs/source/nils-cli-pin.yaml"
             pin.parent.mkdir(parents=True)
             shutil.copy(ROOT / "docs/source/nils-cli-pin.yaml", pin)
@@ -139,6 +143,8 @@ class SyncPullReload(unittest.TestCase):
             policy = home / "data/agent-hook/policies/runtime-kit-v1.toml"
             config = home / "config/agent-hook/config.toml"
             installed = policy.read_bytes(), config.read_bytes()
+            marker = home / ".claude/hooks/.agent-runtime-kit-owner.json"
+            inventory = marker.read_bytes()
 
             text, count = re.subn(r'(?m)^(  (?:minimum_supported|validated)_tag: )"[^"]+"$',
                                   r'\1"v999.0.0"', pin.read_text())
@@ -146,6 +152,8 @@ class SyncPullReload(unittest.TestCase):
             pin.write_text(text)
             with (upstream / "core/policies/agent-hook/runtime-kit-v1.toml").open("a") as handle:
                 handle.write("\n# Pulled policy.\n")
+            (upstream / "core/hooks/shared/added.py").write_text("# New handler.\n")
+            git(upstream, "add", "core/hooks/shared/added.py")
             git(upstream, "commit", "-qam", "raise minimum")
 
             before = git(checkout, "rev-parse", "HEAD")
@@ -159,6 +167,8 @@ class SyncPullReload(unittest.TestCase):
                              git(upstream, "rev-parse", "HEAD"), output)
             self.assertEqual((policy.read_bytes(), config.read_bytes()), installed,
                              "a blocked sync must leave the installed policy in place")
+            self.assertEqual(marker.read_bytes(), inventory)
+            self.assertFalse((marker.parent / "added.py").exists())
             self.assertNotEqual(result.returncode, 0, output)
             self.assertIn("installed nils-cli is below the pinned minimum", output)
             subprocess.run(["agent-hook", "validate", "--config", str(config),

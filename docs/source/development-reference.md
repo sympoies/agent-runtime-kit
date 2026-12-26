@@ -169,11 +169,17 @@ For a rollout, fast-forward the checkout first, then run the sync with `--apply`
 
 After managed runtime surface changes land, use
 `scripts/sync-runtime-surfaces.sh` for the daily refresh path. It pulls the
-active checkout, renders and wires the per-product home prompts, renders Codex
-and Claude targets, installs the rendered surfaces into the runtime homes,
-installs the digest-pinned `agent-hook` policy bundle and activates the
+active checkout, renders and wires the per-product home prompts, and renders
+Codex and Claude targets. It installs new handlers for all selected products
+before publishing the shared, digest-pinned `agent-hook` policy. It keeps
+retired handlers until the new policy passes validation. A single-product
+refresh leaves the other product's handlers untouched. Use the default
+selection to refresh both products when they share the policy.
+
+The sync activates the
 `agent-hook setup`-owned provider hook ingress (transactional cutover with
-rollback on failure), registers/installs the local `codex-kit` and `claude-kit`
+rollback on failure), installs the rendered surfaces into the runtime homes,
+registers the local `codex-kit` and `claude-kit`
 plugin marketplaces from symlink-free state-home copies when the product CLIs
 are available, and runs the skill-surface doctor probes; it is dry-run by
 default and writes only with `--apply`. Because the hook ingress is owned by
