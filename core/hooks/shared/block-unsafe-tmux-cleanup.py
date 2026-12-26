@@ -10,9 +10,9 @@ sys.dont_write_bytecode = True
 
 from hook_common import (
     ALLOW,
-    SHELL_CONTROL_PREFIX_TOKENS,
     XARGS_INPUT_TOKEN,
     UnreadableWord,
+    _invocation_start_index,
     command_from,
     emit_block,
     extract_command_substitutions,
@@ -144,18 +144,14 @@ def classify(
         for words, _ in scoped_simple_commands_with_nested_shells(
             rewritten, strict=True, drop_redirections=drop, max_depth=0
         ):
-            # Track simple shell bindings in this reading, including commands
-            # consisting solely of assignments (no executable token).
-            for word in words:
-                if word in SHELL_CONTROL_PREFIX_TOKENS:
-                    continue
+            # Track bindings before the executable, including assignment-only
+            # commands. A later assignment may be on a branch that never runs.
+            for word in words[:_invocation_start_index(words)]:
                 if not is_assignment(word):
-                    break
+                    continue
                 variable, _, value = word.partition("=")
                 if references_match(value, matches):
                     matches.add(variable)
-                elif value.isdecimal():
-                    matches.discard(variable)
             command = invocation_tokens(words)
             if not command:
                 continue

@@ -183,6 +183,8 @@ The guard does not reliably track process IDs through `local`, `export`,
 also miss a loop fed by process substitution
 (`while read p; do kill $p; done < <(pgrep tmux)`) or a shell that receives
 positional arguments from `xargs` (`pgrep tmux | xargs sh -c 'kill "$@"' _`).
+It retains a possible tmux match for a variable throughout the input, so reusing
+that variable for a fixed PID can cause a false refusal.
 
 Inspection covers inline shell text, including command chains, shell `-c`
 strings, `eval`, trap actions, substitutions and shell-executed here-documents. It does
