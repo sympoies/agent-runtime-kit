@@ -2739,21 +2739,38 @@ class CommandGuardsTests(HookTestCase):
                     hook_common.bash_path_creation_targets(command), [expected]
                 )
 
-    def test_heredoc_substitutions_do_not_use_up_the_reading_time(self) -> None:
-        # A script of ordinary size with a ``cd`` before each here-document.
-        command = "".join(
-            f'cd "$root/part{i}" # don\'t stop\n'
-            f'name{i}="$(basename "$f")"\n'
-            "cat <<EOF\nreport $(hostname) $(date +%F) $(id -un)\nEOF\n"
-            for i in range(60)
-        ) + 'echo "$(touch agent-out/x)"'
-        # One handler run calls all three readers, which share the time limit.
-        hook_common.reset_handler_state()
-        hook_common.bash_write_operations(command)
-        hook_common.bash_copy_style_write_targets(command)
-        created = hook_common.bash_path_creation_targets(command)
-        self.assertTrue(any(path.endswith("agent-out/x") for path in created))
-        hook_common.reset_handler_state()
+    def test_heredoc_substitutions_are_read_in_one_pass(self) -> None:
+        # A ``cd`` before each here-document must not make each one read all the
+        # text before it again: that used up the time limit on a small script.
+        # The text that the readers tokenize is counted, not timed, so the
+        # result does not depend on the speed of the host.
+        def tokenized(blocks: int) -> int:
+            command = "".join(
+                f'cd "$root/part{i}" # don\'t stop\n'
+                f'name{i}="$(basename "$f")"\n'
+                "cat <<EOF\nreport $(hostname) $(date +%F) $(id -un)\nEOF\n"
+                for i in range(blocks)
+            ) + 'echo "$(touch agent-out/x)"'
+            sizes: list[int] = []
+            original = hook_common.shell_tokens
+
+            def counted(text: str) -> list[str]:
+                sizes.append(len(text))
+                return original(text)
+
+            hook_common.reset_handler_state()
+            with mock.patch.object(
+                hook_common, "_SUBSTITUTION_READING_CPU_SECONDS", 600.0
+            ), mock.patch.object(hook_common, "shell_tokens", counted):
+                hook_common.bash_write_operations(command)
+                hook_common.bash_copy_style_write_targets(command)
+                created = hook_common.bash_path_creation_targets(command)
+            hook_common.reset_handler_state()
+            self.assertTrue(any(path.endswith("agent-out/x") for path in created))
+            return sum(sizes)
+
+        # Four times the blocks is about four times the text to read.
+        self.assertLess(tokenized(40), 6 * tokenized(10))
 
     def test_substitution_reading_skips_crowded_here_document_lines(self) -> None:
         # The work to read a here-document operator grows with the length of its
