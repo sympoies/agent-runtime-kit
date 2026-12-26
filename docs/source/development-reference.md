@@ -174,7 +174,7 @@ Codex and Claude targets. It installs new handlers for all selected products
 before publishing the shared, digest-pinned `agent-hook` policy. It keeps
 retired handlers until the new policy passes validation. A single-product
 refresh leaves the other product's handlers untouched. Use the default
-`--product both` when both products rely on the shared policy.
+selection to refresh both products when they share the policy.
 
 The sync activates the
 `agent-hook setup`-owned provider hook ingress (transactional cutover with
