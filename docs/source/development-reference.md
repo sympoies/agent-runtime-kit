@@ -745,6 +745,11 @@ That currently performs:
    `npm run lint --prefix tools/docs-readability`, and
    `node tools/docs-readability/test-consumer.cjs`. The shared writing policy
    is in [`human-docs.md`](../../core/policies/human-docs.md).
+   The kit also runs [`docs-check`](../../tools/docs-readability/README.md#opt-in-to-reference-checks)
+   over all committed Markdown. It compares structural findings with
+   `.docs-check-baseline.json` and rejects increases against fetched main
+   once that baseline exists there. CI tests privacy with invented terms.
+   A real denylist belongs only in a trusted job.
 3. `agent-runtime render --target home-prompt` for neutral, Codex, Claude and agy,
    then `agent-runtime render --product codex`
 4. `agent-runtime render --product claude`
