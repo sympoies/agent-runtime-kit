@@ -2578,8 +2578,14 @@ class CommandGuardsTests(HookTestCase):
                     f"!(ls\n{live})",
                     f"case a in (a| #b)) {live} # don't\n;; esac",
                     rf'bash -c "echo \"\$({live})\""',
+                    rf'bash -lc "echo \"\$({live})\""',
+                    rf'bash -ec "echo \"\$({live})\""',
+                    rf'zsh -lc "echo \"\$({live})\""',
                     rf'eval "echo \"\$({live})\""',
                     rf'bash -c "echo \"\`{live}\`\""',
+                    rf'bash -lc "echo \"\`{live}\`\""',
+                    rf'bash -ec "echo \"\`{live}\`\""',
+                    rf'zsh -lc "echo \"\`{live}\`\""',
                     rf'eval "echo \"\`{live}\`\""',
                 ):
                     with self.subTest(hook=hook, command=command):
@@ -2592,7 +2598,10 @@ class CommandGuardsTests(HookTestCase):
                 for command in (
                     # A single-quoted inner word still protects the substitution.
                     rf'''bash -c "echo '\$({live})'"''',
+                    rf'''bash -lc "echo '\$({live})'"''',
                     rf'''eval "echo '\`{live}\`'"''',
+                    # A trailing comment only mentions the guarded command.
+                    rf'ls # bash -ec "echo \"\$({live})\""',
                     # No inner shell reads an ordinary double-quoted argument.
                     rf'echo "echo \"\$({live})\""',
                 ):

@@ -4899,7 +4899,8 @@ class _CommentStripper:
             else:
                 piece = self.quoted()
                 if (
-                    self.alternate and not word and previous in {"-c", "eval"}
+                    self.alternate and not word
+                    and (previous == "eval" or _is_shell_c_option(previous))
                     and char == '"' and piece.endswith('"')
                     and (r"\$(" in piece or "\\`" in piece)
                 ):
@@ -6694,18 +6695,18 @@ def marker_environment_before_invocation(
     return marker_environment_before_invocation(tokens[target_index:], names, state)
 
 
+def _is_shell_c_option(token: str) -> bool:
+    return token.startswith("-") and not token.startswith("--") and "c" in token[1:]
+
+
 def shell_c_payload(tokens: list[str], index: int = 0) -> str | None:
-    """Return the command string passed to a shell ``-c``/``--command`` option."""
+    """Return the command string passed to a shell short option containing ``c``."""
     index += 1
     while index < len(tokens):
         token = tokens[index]
         if token == "--":
             return None
-        if token == "-c":
-            if index + 1 < len(tokens):
-                return tokens[index + 1]
-            return None
-        if token.startswith("-") and not token.startswith("--") and "c" in token[1:]:
+        if _is_shell_c_option(token):
             if index + 1 < len(tokens):
                 return tokens[index + 1]
             return None
