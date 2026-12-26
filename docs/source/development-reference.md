@@ -1092,14 +1092,18 @@ Only the **product floor** moves here. Follow
    - `README.md` "Version baseline" row for the product (value + `(effective …)`).
    - `docs/source/harness-shape-<product>.md` "Version Floors" statement
      (`min_version` / `recommended_version` and `min_version_effective_from`).
+   - The container pins, which must equal `recommended_version`:
+     `CLAUDE_CODE_VERSION` or `CODEX_VERSION` in `docker/Dockerfile`, and the
+     product's package in `docker/npm-cli-pins/package.json` and
+     `docker/npm-cli-pins/package-lock.json`.
 3. **Do NOT** touch per-surface `min_product` in `manifests/surfaces.yaml`,
    `SUPPORT_MATRIX.md` / goldens, or the nils-cli policy (those are
    independent / rendered / owned by the separate `adopt` procedure).
 4. `agent-runtime render --product codex && … --product claude && … --target
    support-matrix`, then confirm `git diff -- tests/golden/` is clean (a pure
    floor bump produces no golden churn).
-5. `bash scripts/ci/all.sh && bash tests/hooks/run.sh` — Position 14 must be
-   green (mirrors consistent).
+5. `bash scripts/ci/all.sh && bash tests/hooks/run.sh` — Position 8
+   (container pins) and Position 14 (mirrors) must be green.
 6. Commit via `semantic-commit` (`chore(runtime): …`) and open the PR via
    `forge-cli`, filling the `min-version-bump` template (include
    `agent-runtime doctor --product <product> --suggest-upgrade` output).

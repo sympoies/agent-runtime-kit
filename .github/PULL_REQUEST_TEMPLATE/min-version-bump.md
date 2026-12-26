@@ -37,7 +37,7 @@ List every host class this bump affects. Use the table; add rows as needed.
 | --- | --- | --- |
 | Local dev (macOS, Homebrew) | | `brew upgrade …` |
 | Local dev (Linux, Linuxbrew) | | `brew upgrade …` |
-| CI runner (GitHub Actions / matrix) | | `setup.sh --upgrade-products` |
+| Container image | | Update the pins in `docker/Dockerfile` and `docker/npm-cli-pins/` |
 | Remote dev box | | |
 | Corp sandbox | | |
 
@@ -55,7 +55,7 @@ which gaps exist.
 - [ ] Old `min_version` host running old skill bodies (pre-bump baseline)
 - [ ] New `min_version` host running new skill bodies (post-bump target)
 - [ ] Old `min_version` host running new skill bodies (runway scenario)
-- [ ] CI matrix updated to install / pin the new version
+- [ ] Container pins match `recommended_version` (CI Position 8)
 
 ## Suggest-upgrade output
 
