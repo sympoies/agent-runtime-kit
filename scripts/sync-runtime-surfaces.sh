@@ -901,6 +901,7 @@ reset_codex_managed_agents_root() {
 sync_agent_hook_handlers() {
   local product="$1"
   local live_home="$2"
+  local phase="${3:-exact}"
   local source_hooks="$SOURCE_ROOT/core/hooks/shared"
   local live_hooks="$live_home/hooks"
 
@@ -918,20 +919,20 @@ sync_agent_hook_handlers() {
   fi
 
   log "materializing trusted agent-hook handlers product=$product live_home=$live_home"
-  print_cmd "${RUNTIME_PYTHON:-python3}" - "$source_hooks" "$live_hooks" "$product" "$APPLY" \
+  print_cmd "${RUNTIME_PYTHON:-python3}" - "$source_hooks" "$live_hooks" "$product" "$APPLY" "$phase" \
     "$SOURCE_ROOT" "${OWNED_SOURCE_ROOTS[@]+"${OWNED_SOURCE_ROOTS[@]}"}"
-  runtime_python - "$source_hooks" "$live_hooks" "$product" "$APPLY" \
+  runtime_python - "$source_hooks" "$live_hooks" "$product" "$APPLY" "$phase" \
     "$SOURCE_ROOT" "${OWNED_SOURCE_ROOTS[@]+"${OWNED_SOURCE_ROOTS[@]}"}" <<'PY'
+import ctypes
 import hashlib
 import json
 import os
-import secrets
 import shutil
 import stat
 import sys
 import tempfile
 
-source_path, destination_path, product, apply_flag, source_root, *owned_roots = sys.argv[1:]
+source_path, destination_path, product, apply_flag, phase, source_root, *owned_roots = sys.argv[1:]
 apply = apply_flag == "1"
 owner = os.getuid()
 marker_name = ".agent-runtime-kit-owner.json"
@@ -992,7 +993,7 @@ def is_owned_bytecode_cache(directory_fd, name):
         return False
 
 
-def read_source_files():
+def read_source_files(source_path):
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
         directory_fd = os.open(source_path, flags)
@@ -1050,18 +1051,6 @@ def read_source_files():
         os.close(directory_fd)
 
 
-desired_files = read_source_files()
-desired_record = {
-    "schema_version": schema,
-    "product": product,
-    "files": [
-        {"name": item["name"], "mode": item["mode"], "sha256": item["sha256"]}
-        for item in desired_files
-    ],
-}
-desired_marker = (json.dumps(desired_record, sort_keys=True, separators=(",", ":")) + "\n").encode()
-
-
 def trusted_regular(path, expected_digest=None):
     metadata = os.lstat(path)
     if (
@@ -1116,9 +1105,10 @@ def verify_owned_directory(path):
             refuse_live(f"live handler ownership marker has an invalid entry: {marker_path}")
         expected_names.add(name)
         child_path = os.path.join(path, name)
-        child_metadata, _, child_digest = trusted_regular(child_path, digest)
+        child_metadata, content, child_digest = trusted_regular(child_path, digest)
         normalized.append(
-            {"name": name, "mode": recorded_mode, "sha256": child_digest, "actual_mode": mode(child_metadata)}
+            {"name": name, "mode": recorded_mode, "sha256": child_digest,
+             "actual_mode": mode(child_metadata), "content": content}
         )
     directory_fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
     try:
@@ -1141,6 +1131,23 @@ def allowed_symlink_targets():
     }
 
 
+def exchange_handlers(stage, destination):
+    # Two separate renames would briefly leave every handler unreachable.
+    libc = ctypes.CDLL(None, use_errno=True)
+    src, dst = os.fsencode(stage), os.fsencode(destination)
+    if hasattr(libc, "renameat2"):
+        result = libc.renameat2(-100, src, -100, dst, 2)  # Linux AT_FDCWD, RENAME_EXCHANGE
+    elif hasattr(libc, "renamex_np"):
+        result = libc.renamex_np(src, dst, 2)  # macOS RENAME_SWAP
+    else:
+        fail("atomic handler exchange is unavailable")
+    if result != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), destination)
+
+
+desired_files = read_source_files(source_path)
+recorded = []
 kind = "missing"
 target_snapshot = None
 changed = True
@@ -1151,6 +1158,8 @@ if os.path.lexists(destination_path):
         resolved = os.path.realpath(destination_path)
         if destination_metadata.st_uid != owner or resolved not in allowed_symlink_targets():
             refuse_live(f"live handler symlink is not owned by an authorized runtime-kit source: {destination_path}")
+        if phase == "prepare" and resolved != source_path and os.path.isdir(resolved):
+            recorded = read_source_files(resolved)
         kind = "symlink"
         target_snapshot += (os.readlink(destination_path),)
     elif stat.S_ISDIR(destination_metadata.st_mode):
@@ -1158,23 +1167,31 @@ if os.path.lexists(destination_path):
         root_metadata, marker_metadata, marker_content, recorded = verify_owned_directory(
             destination_path
         )
-        desired_without_content = [
-            {"name": item["name"], "mode": item["mode"], "sha256": item["sha256"]}
-            for item in desired_files
-        ]
-        changed = not (
-            mode(root_metadata) == 0o700
-            and mode(marker_metadata) == 0o600
-            and marker_content == desired_marker
-            and [
-                {"name": item["name"], "mode": item["mode"], "sha256": item["sha256"]}
-                for item in recorded
-            ]
-            == desired_without_content
-            and all(item["actual_mode"] == item["mode"] for item in recorded)
-        )
     else:
         refuse_live(f"live handler root is neither an owned directory nor an authorized symlink: {destination_path}")
+
+# Keep verified old-only files (including helpers) until the policy switches.
+if phase == "prepare":
+    names = {item["name"] for item in desired_files}
+    desired_files.extend(item for item in recorded if item["name"] not in names)
+    desired_files.sort(key=lambda item: item["name"])
+
+desired_record = {
+    "schema_version": schema,
+    "product": product,
+    "files": [
+        {"name": item["name"], "mode": item["mode"], "sha256": item["sha256"]}
+        for item in desired_files
+    ],
+}
+desired_marker = (json.dumps(desired_record, sort_keys=True, separators=(",", ":")) + "\n").encode()
+if kind == "directory":
+    changed = not (
+        mode(root_metadata) == 0o700
+        and mode(marker_metadata) == 0o600
+        and marker_content == desired_marker
+        and all(item["actual_mode"] == item["mode"] for item in recorded)
+    )
 
 print(
     f"trusted agent-hook handlers {'apply' if apply else 'dry-run'}: "
@@ -1193,7 +1210,6 @@ if (
 
 stage = tempfile.mkdtemp(prefix=".hooks.agent-runtime-kit-stage.", dir=live_home)
 os.chmod(stage, 0o700)
-backup = None
 try:
     for item in desired_files:
         target = os.path.join(stage, item["name"])
@@ -1232,6 +1248,8 @@ try:
     if kind == "missing":
         if os.path.lexists(destination_path):
             fail(f"live handler root appeared after validation: {destination_path}")
+        os.rename(stage, destination_path)
+        stage = None
     else:
         current = os.lstat(destination_path)
         current_snapshot = (current.st_dev, current.st_ino)
@@ -1242,35 +1260,18 @@ try:
                 fail(f"live handler symlink changed after validation: {destination_path}")
         else:
             verify_owned_directory(destination_path)
-        backup = os.path.join(
-            live_home,
-            f".hooks.agent-runtime-kit-backup.{secrets.token_hex(8)}",
-        )
-        os.rename(destination_path, backup)
-    try:
-        os.rename(stage, destination_path)
-        stage = None
-    except BaseException:
-        if backup is not None and not os.path.lexists(destination_path):
-            os.rename(backup, destination_path)
-            backup = None
-        raise
+        exchange_handlers(stage, destination_path)
     parent_fd = os.open(live_home, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
     try:
         os.fsync(parent_fd)
     finally:
         os.close(parent_fd)
-    if backup is not None:
-        if os.path.islink(backup):
-            os.unlink(backup)
-        else:
-            shutil.rmtree(backup)
-        backup = None
 finally:
-    if stage is not None and os.path.isdir(stage) and not os.path.islink(stage):
-        shutil.rmtree(stage)
-    if backup is not None and os.path.lexists(backup) and not os.path.lexists(destination_path):
-        os.rename(backup, destination_path)
+    if stage is not None:
+        if os.path.islink(stage):
+            os.unlink(stage)
+        else:
+            shutil.rmtree(stage)
 PY
 }
 
@@ -4030,7 +4031,9 @@ main() {
 
   pull_source "$@"
   check_source_counts
-  sync_agent_hook_policy
+  if [ "$AGENT_HOOK_REMOVE" = "1" ] || [ "$APPLY" = "0" ]; then
+    sync_agent_hook_policy
+  fi
   if [ "$AGENT_HOOK_REMOVE" = "1" ]; then
     for product in $(selected_products); do
       remove_agent_hook_cutover "$product"
@@ -4051,6 +4054,16 @@ main() {
         return $?
       fi
     fi
+    if [ "$APPLY" = "1" ]; then
+      sync_agent_hook_handlers "$product" "$(product_live_home "$product")" prepare
+    fi
+  done
+
+  # One shared policy serves all products. Retire files only after validation.
+  if [ "$APPLY" = "1" ]; then
+    sync_agent_hook_policy
+  fi
+  for product in $(selected_products); do
     sync_agent_hook_handlers "$product" "$(product_live_home "$product")"
     prepare_agent_hook_cutover "$product"
     if install_product "$product"; then

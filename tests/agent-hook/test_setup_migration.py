@@ -650,6 +650,167 @@ while not (root / "finish").exists():
             'statusMessage = "agent-runtime-kit: Audit managed operation completion"\n'
         ).encode()
 
+    def seed_handlers(self, *names: str) -> Path:
+        source = self.root / "source"
+        hooks = source / "core/hooks/shared"
+        hooks.mkdir(parents=True)
+        for name in names:
+            write_private(hooks / name, "old")
+        for home in (self.codex_home, self.claude_home):
+            shutil.rmtree(home / "hooks")
+            preview = self.sync_trusted_handlers(source, home.name[1:], home, apply=False)
+            self.assertEqual(preview.returncode, 0, preview.stderr)
+            result = self.sync_trusted_handlers(source, home.name[1:], home, apply=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        write_private(self.policy, self.fixture_policy(hooks))
+        config = self.config.read_text()
+        old_digest = tomllib.loads(config)["policy"]["digest"]
+        digest = "sha256:" + hashlib.sha256(self.policy.read_bytes()).hexdigest()
+        write_private(self.config, config.replace(old_digest, digest))
+        return hooks
+
+    @staticmethod
+    def fixture_policy(hooks: Path) -> str:
+        return 'bundle_id = "runtime-kit"\n' + "".join(
+            f'[[rules]]\ncapability = {{ handler_id = "{path.stem}" }}\n'
+            for path in sorted(hooks.glob("*.py"))
+        )
+
+    def run_policy_sync(
+        self, hooks: Path, *args: str, fail_at: str = ""
+    ) -> subprocess.CompletedProcess[str]:
+        source = self.root / "source"
+        write_private(
+            source / "core/policies/agent-hook/runtime-kit-v1.toml",
+            self.fixture_policy(hooks),
+        )
+        # Snapshot the real materialized trees at the policy writer's version probe.
+        probe = self.root / "agent-hook"
+        write_private(probe, """#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then
+    for home in "$HOME/.codex" "$HOME/.claude"; do
+        if [ ! -d "$home/at-publication" ]; then
+            cp -R "$home/hooks" "$home/at-publication"
+        fi
+    done
+    echo 'agent-hook 1.47.17'
+fi
+if [ "$1" = "$FAIL_AT" ]; then
+    echo "$1" > "$HOME/failed-at"
+    exit 73
+fi
+""")
+        probe.chmod(0o700)
+        return self.run_sync_library(
+            r"""
+source "$1"
+resolve_source_root() { :; }
+resolve_owned_source_roots() { :; }
+validate_live_sync_source_root() { :; }
+verify_nils_cli_version_alignment() { :; }
+preflight_codex_notice_setter() { :; }
+pull_source() { :; }
+check_source_counts() { AGENT_HOOK_EXECUTABLE="$PROBE"; }
+preflight_selected_product_activation() { :; }
+render_home_prompt_base() { :; }
+render_home_prompt_product() { :; }
+ensure_home_prompt() { :; }
+render_product() { :; }
+reset_codex_managed_agents_root() { :; }
+prepare_agent_hook_cutover() { :; }
+remove_agent_hook_cutover() { echo "remove $1"; }
+install_product() { :; }
+prune_product() { :; }
+sync_product_activation() { :; }
+complete_agent_hook_cutover() { :; }
+run_verification() { :; }
+print_summary() { :; }
+main --source-root "$FIXTURE" """ + shlex.join(args),
+            extra_env={"FIXTURE": str(source), "PROBE": str(probe), "FAIL_AT": fail_at},
+            check=False,
+        )
+
+    def test_policy_cutover_adds_handlers_for_both_products_before_publication(self) -> None:
+        hooks = self.seed_handlers("keep.py")
+        write_private(hooks / "added.py", "new")
+        result = self.run_policy_sync(hooks, "--apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('handler_id = "added"', self.policy.read_text())
+        for home in (self.codex_home, self.claude_home):
+            with self.subTest(product=home.name):
+                self.assertTrue((home / "at-publication/added.py").is_file())
+
+    def test_policy_cutover_retires_handlers_only_after_publication(self) -> None:
+        hooks = self.seed_handlers("keep.py", "retired.py")
+        (hooks / "retired.py").unlink()
+        write_private(hooks / "keep.py", "new")
+        result = self.run_policy_sync(hooks, "--apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('handler_id = "retired"', self.policy.read_text())
+        for home in (self.codex_home, self.claude_home):
+            with self.subTest(product=home.name):
+                self.assertEqual((home / "at-publication/retired.py").read_text(), "old")
+                self.assertEqual((home / "at-publication/keep.py").read_text(), "new")
+                self.assertFalse((home / "hooks/retired.py").exists())
+
+    def test_policy_cutover_interruption_keeps_live_handlers_and_allows_retry(self) -> None:
+        hooks = self.seed_handlers("keep.py", "retired.py")
+        (hooks / "retired.py").rename(hooks / "added.py")
+        for failure, live in (("--version", "retired"), ("validate", "added")):
+            with self.subTest(failure=failure):
+                result = self.run_policy_sync(hooks, "--apply", fail_at=failure)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual((self.home / "failed-at").read_text().strip(), failure)
+                config = tomllib.loads(self.config.read_text())["policy"]
+                policy = Path(config["path"]).read_bytes()
+                self.assertEqual(config["digest"], "sha256:" + hashlib.sha256(policy).hexdigest())
+                rules = tomllib.loads(policy.decode())["rules"]
+                ids = {rule["capability"]["handler_id"] for rule in rules}
+                self.assertEqual(ids, {"keep", live})
+                for home in (self.codex_home, self.claude_home):
+                    for handler in ids:
+                        self.assertTrue((home / "hooks" / f"{handler}.py").is_file())
+                    self.assertTrue((home / "hooks/added.py").is_file())
+                    self.assertTrue((home / "hooks/retired.py").is_file())
+
+        retry = self.run_policy_sync(hooks, "--apply")
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        for home in (self.codex_home, self.claude_home):
+            self.assertFalse((home / "hooks/retired.py").exists())
+
+    def test_policy_cutover_single_product_only_updates_selected_handlers(self) -> None:
+        hooks = self.seed_handlers("keep.py")
+        for selected, other in (
+            (self.codex_home, self.claude_home),
+            (self.claude_home, self.codex_home),
+        ):
+            product = selected.name[1:]
+            with self.subTest(product=product):
+                name = f"{product}.py"
+                write_private(hooks / name, "new")
+                result = self.run_policy_sync(hooks, "--apply", "--product", product)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f'handler_id = "{product}"', self.policy.read_text())
+                self.assertTrue((selected / "hooks" / name).is_file())
+                self.assertFalse((other / "hooks" / name).exists())
+
+    def test_policy_cutover_dry_run_and_ingress_removal_leave_handlers_alone(self) -> None:
+        hooks = self.seed_handlers("keep.py")
+        write_private(hooks / "keep.py", "new")
+        write_private(hooks / "added.py", "new")
+        before = self.policy.read_bytes(), self.config.read_bytes()
+        preview = self.run_policy_sync(hooks, "--dry-run")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertEqual(before, (self.policy.read_bytes(), self.config.read_bytes()))
+        self.assertEqual(preview.stdout.count("trusted agent-hook handlers dry-run:"), 2)
+        removal = self.run_policy_sync(hooks, "--apply", "--agent-hook-remove")
+        self.assertEqual(removal.returncode, 0, removal.stderr)
+        for home in (self.codex_home, self.claude_home):
+            self.assertIn(f"remove {home.name[1:]}", removal.stdout)
+            self.assertEqual((home / "hooks/keep.py").read_text(), "old")
+            self.assertFalse((home / "hooks/added.py").exists())
+
     def test_production_sync_prepares_setup_before_legacy_hook_cleanup(self) -> None:
         result = self.run_sync_library(
             r'''
