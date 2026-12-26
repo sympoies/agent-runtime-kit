@@ -8,11 +8,12 @@ import re
 import shlex
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 sys.dont_write_bytecode = True
 from hook_common import (
     ALLOW,
+    SHELL_EXPANSION_WORD,
     command_from,
     effective_workdir,
     emit_block,
@@ -142,24 +143,54 @@ def safe_inspect(args: list[str]) -> bool:
     return INSPECT_FORMAT.fullmatch(template) is not None
 
 
-def after_options(args: list[str], short_values: str, *long_values: str) -> list[str]:
-    """Skip leading options, including short clusters with an attached value."""
+GLOBAL_OPTIONS_WITH_VALUE = {
+    "--context", "--host", "--tlscacert", "--tlscert", "--tlskey",
+    # https://docs.podman.io/en/latest/markdown/podman.1.html#global-options
+    "--cdi-spec-dir", "--cgroup-manager", "--config", "--conmon", "--connection",
+    "--events-backend", "--hooks-dir", "--identity", "--imagestore", "--log-level",
+    "--module", "--network-config-dir", "--out", "--root", "--runroot", "--runtime",
+    "--runtime-flag", "--ssh", "--storage-driver", "--storage-opt", "--tls-ca",
+    "--tls-cert", "--tls-details", "--tls-key", "--tmpdir", "--url", "--volumepath",
+}
+EXEC_OPTIONS_WITH_VALUE = {"--detach-keys", "--env", "--env-file", "--user", "--workdir"}
+
+
+def container_commands(args: list[str], *, after_exec: bool) -> Iterator[list[str]]:
+    """Yield the engine subcommand or possible commands passed to exec."""
+    short_values = "euw" if after_exec else "cHl"
+    long_values = EXEC_OPTIONS_WITH_VALUE if after_exec else GLOBAL_OPTIONS_WITH_VALUE
+    latest = False
     index = 0
-    while index < len(args) and args[index].startswith("-"):
+    while index < len(args):
         word = args[index]
+        if SHELL_EXPANSION_WORD.fullmatch(word):
+            # An expansion can name the container or supply more options.
+            if after_exec and not latest:
+                yield args[index + 1 :]
+            index += 1
+            continue
+        if not word.startswith("-"):
+            break
         index += 1
         if word == "--":
             break
+        option, _, value = word.partition("=")
         if word.startswith("--"):
+            if after_exec and option == "--latest":
+                latest = value.lower() not in {"0", "f", "false"}
             if word in long_values:
                 index += 1
         else:
-            for pos, letter in enumerate(word[1:], 1):
+            for pos, letter in enumerate(option[1:], 1):
+                if after_exec and letter == "l":
+                    latest = pos < len(option) - 1 or value.lower() not in {"0", "f", "false"}
                 if letter in short_values:
                     if pos == len(word) - 1:
                         index += 1
                     break
-    return args[index:]
+    if after_exec and not latest:
+        index += 1
+    yield args[index:]
 
 
 def exec_prints_environment(words: list[str]) -> bool:
@@ -190,20 +221,19 @@ def container_environment_read(simple: list[str]) -> bool:
 
 
 def container_command_prints_environment(args: list[str]) -> bool:
-    args = after_options(
-        args, "cHl", "--config", "--context", "--host", "--log-level",
-        "--tlscacert", "--tlscert", "--tlskey", "--connection", "--url",
-    )
+    args = next(container_commands(args, after_exec=False))
     if args[:1] == ["container"] or args[:2] == ["image", "inspect"]:
         args = args[1:]
     if args[:1] == ["inspect"]:
         return not safe_inspect(args[1:])
     if args[:1] != ["exec"]:
         return False
+    targets = container_commands(args[1:], after_exec=True)
+    return any(exec_target_prints_environment(target) for target in targets)
+
+
+def exec_target_prints_environment(target: list[str]) -> bool:
     # exec passes argv verbatim. Only a shell inside it interprets a script.
-    target = after_options(
-        args[1:], "euw", "--detach-keys", "--env", "--env-file", "--user", "--workdir",
-    )[1:]
     if exec_prints_environment(target):
         return True
     source = nested_shell_payload(invocation_tokens(target))

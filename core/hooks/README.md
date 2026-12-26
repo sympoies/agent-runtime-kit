@@ -73,10 +73,12 @@ multi-line value in full. The NUL-separated form below does not.
 
 The handler does not read file contents, and its diagnostic names no path or
 value. Other tools, including `grep -c`, are outside this narrow command guard.
-The container checks follow shell strings, launchers such as `timeout` and
-`stdbuf`, and SSH commands, including `ssh $OPTS host ...`. They do not read
-script files, evaluate arbitrary shell expressions, or cover Compose commands
-or direct engine API calls.
+The container checks follow shell strings, SSH commands (including
+`ssh $OPTS host ...`) and the launchers listed under
+[Privileged containers](#privileged-containers). They do not follow unlisted
+launchers or launchers inside the container. They do not read script files or
+here-documents sent to a remote or container shell, evaluate arbitrary shell
+expressions, or cover Compose commands or direct engine API calls.
 
 By default the path patterns are `*.env`, `*.enc.*`, and `~/.ssh/*` except
 `config`, `known_hosts` and `*.pub`. A pattern that starts with `!` is an

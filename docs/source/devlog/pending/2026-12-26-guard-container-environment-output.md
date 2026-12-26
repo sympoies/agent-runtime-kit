@@ -12,11 +12,14 @@
   an unformatted inspection. A single recognized field keeps routine health and
   port queries available. Both container guards share a launcher and SSH
   reader so wrappers cannot hide commands from just one guard.
+- After `exec`, an expansion can supply options or name the container. Checking
+  both readings preserves the named case. Podman skips the name when `--latest`
+  is enabled.
 
 ### Evidence
 
-- The synthetic hook test reproduced 87 missing refusals initially and 45
-  more during review. All nine sensitive-read tests and both unchanged
+- The synthetic hook test reproduced 87 missing refusals initially, then 45
+  and 18 in successive reviews. All nine sensitive-read tests and both unchanged
   privileged-container tests passed after the repair.
 
 ### Links
