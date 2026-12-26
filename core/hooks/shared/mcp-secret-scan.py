@@ -21,6 +21,7 @@ from hook_common import (
     bash_write_operations,
     command_from,
     emit_block,
+    guard_payload_readings,
     invocation_tokens,
     patch_text_candidates,
     read_payload,
@@ -348,8 +349,7 @@ def hook_contents_to_scan(payload: dict[str, Any]) -> tuple[list[tuple[str, str]
     return contents, unknown_paths
 
 
-def run_hook_mode() -> int:
-    payload = read_payload()
+def hook_block_reason(payload: dict[str, Any]) -> str | None:
     hits: list[tuple[str, str]] = []
     paths: list[str] = []
     contents, unknown_paths = hook_contents_to_scan(payload)
@@ -358,11 +358,17 @@ def run_hook_mode() -> int:
             paths.append(file_path)
         hits.extend(scan(content))
     if hits:
-        reason = BLOCK_TEMPLATE.format(paths=format_paths(paths), hits=format_hits(hits))
-        emit_block(reason)
-    elif unknown_paths:
-        reason = UNKNOWN_CONTENT_BLOCK_TEMPLATE.format(paths=format_paths(unknown_paths))
-        emit_block(reason)
+        return BLOCK_TEMPLATE.format(paths=format_paths(paths), hits=format_hits(hits))
+    if unknown_paths:
+        return UNKNOWN_CONTENT_BLOCK_TEMPLATE.format(paths=format_paths(unknown_paths))
+    return None
+
+
+def run_hook_mode() -> int:
+    for payload in guard_payload_readings(read_payload()):
+        if reason := hook_block_reason(payload):
+            emit_block(reason)
+            break
     return ALLOW
 
 

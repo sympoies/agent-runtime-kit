@@ -19,6 +19,7 @@ from hook_common import (
     ALLOW,
     command_from,
     emit_block,
+    guard_payload_readings,
     invocation_is_unresolved_nested,
     invocation_tokens,
     marker_environment_before_invocation,
@@ -209,9 +210,11 @@ def invokes_git_worktree(
 
 
 def main() -> int:
-    command = command_from(read_payload())
-    if command and invokes_git_worktree(command):
-        emit_block(BLOCK_REASON)
+    for payload in guard_payload_readings(read_payload()):
+        command = command_from(payload)
+        if command and invokes_git_worktree(command):
+            emit_block(BLOCK_REASON)
+            break
     return ALLOW
 
 

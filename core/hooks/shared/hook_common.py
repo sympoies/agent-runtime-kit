@@ -4622,13 +4622,16 @@ class _CommentStripper:
     returns the text to keep. A construct that never closes ends with the text.
     """
 
-    def __init__(self, text: str, nesting: int, expanding: bool = False) -> None:
+    def __init__(
+        self, text: str, nesting: int, expanding: bool = False, *, alternate: bool = False
+    ) -> None:
         if nesting > COMMAND_SUBSTITUTION_NESTING_LIMIT:
             raise _SubstitutionTooDeep
         self.text = text
         self.nesting = nesting
         # An outer shell expands this text before a shell reads it as commands.
         self.expanding = expanding
+        self.alternate = alternate
         self.index = 0
 
     def take(self, end: int) -> str:
@@ -4638,7 +4641,7 @@ class _CommentStripper:
         return self.text[start : self.index]
 
     def nested(self, text: str, expanding: bool = False) -> _CommentStripper:
-        return _CommentStripper(text, self.nesting + 1, expanding)
+        return _CommentStripper(text, self.nesting + 1, expanding, alternate=self.alternate)
 
     def quoted(self, in_double_quotes: bool = False) -> str:
         """Read an escape, a quoted string, or an expansion, if one starts here."""
@@ -4843,6 +4846,9 @@ class _CommentStripper:
                 command_position, previous = True, ""
             elif char == "(":
                 prefix = command_position and word in _COMMAND_PREFIX_WORDS
+                if self.alternate and prefix and word == "!":
+                    # With extglob off, Bash reads !(...) as a negated subshell.
+                    keep(" ")
                 ends_word = 1
                 if word and not prefix:
                     # `a=(b)` and `f()` hold words and nothing. `@(a)` and
@@ -4850,6 +4856,14 @@ class _CommentStripper:
                     group = word.endswith("=") or _EMPTY_PARENTHESES_RE.match(text, index)
                 else:
                     end_word()
+                    if self.alternate and previous == "in" and groups[-1][1] and (
+                        self.pairs.get(index, -1) >= 0
+                        and text.startswith(")", self.pairs[index] + 1)
+                    ):
+                        # In zsh the first ')' can close a pattern and the next
+                        # one the case label. Keep hashes inside that pattern.
+                        keep(self.balanced(), "_")
+                        continue
                     ends_word = text[index - 1 : index] not in ("<", ">")
                     # `ls (a|b)` is a zsh pattern. `case x in (a)` is not.
                     group = not (
@@ -4884,6 +4898,18 @@ class _CommentStripper:
                     command_position, previous = True, ""
             else:
                 piece = self.quoted()
+                if (
+                    self.alternate and not word and previous in {"-c", "eval"}
+                    and char == '"' and piece.endswith('"')
+                    and (r"\$(" in piece or "\\`" in piece)
+                ):
+                    # shlex keeps the outer escapes on dollars and backticks.
+                    # Read the substitutions the inner shell receives, retaining
+                    # the launcher so only shell script arguments run as code.
+                    script = _backtick_body(piece[1:-1], double_quoted=True)
+                    _, bodies = extract_command_substitutions(script)
+                    if bodies:
+                        piece = shlex.quote("\n".join(bodies.values()))
                 nested = "$(" in piece or "`" in piece
                 keep(piece, piece if len(piece) == 1 else "_", "_" if nested else "")
         return "".join(out)
@@ -7280,6 +7306,28 @@ def _substitution_reading_time_left() -> bool:
     if _substitution_reading_started is not None:
         spent += time.process_time() - _substitution_reading_started
     return spent < _SUBSTITUTION_READING_CPU_SECONDS
+
+
+def guard_payload_readings(payload: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Finish the normal checks, including substitutions, before any extra work."""
+    yield payload
+    command = command_from(payload)
+    if not (
+        "!(" in command or ("case" in command and "))" in command and "#" in command)
+        or r"\$(" in command or "\\`" in command
+    ):
+        return
+    if not _substitution_reading_time_left():
+        return
+    if _heredoc_work(command) > _SUBSTITUTION_READING_HEREDOC_WORK:
+        return
+    with _substitution_reading():
+        try:
+            source = _CommentStripper(command, 0, alternate=True).commands()
+        except (_SubstitutionTooDeep, RecursionError):
+            return
+        if source != command and _substitution_reading_time_left():
+            yield {**payload, "tool_input": {**tool_input_dict(payload), "command": source}}
 
 
 def _heredoc_work(command: str) -> int:

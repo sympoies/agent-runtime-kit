@@ -88,6 +88,7 @@ from hook_common import (
     bash_write_operations,
     command_from,
     emit_block,
+    guard_payload_readings,
     patch_text_candidates,
     read_payload,
     refusal_before_substitutions,
@@ -325,11 +326,13 @@ def hook_block_reason(payload: dict[str, Any], *, skip_portable_paths: bool) -> 
 
 
 def run_hook_mode(payload: dict[str, Any], *, skip_portable_paths: bool) -> int:
-    reason = refusal_before_substitutions(
-        lambda: hook_block_reason(payload, skip_portable_paths=skip_portable_paths)
-    )
-    if reason is not None:
-        emit_block(reason)
+    for reading in guard_payload_readings(payload):
+        reason = refusal_before_substitutions(
+            lambda: hook_block_reason(reading, skip_portable_paths=skip_portable_paths)
+        )
+        if reason is not None:
+            emit_block(reason)
+            break
     return ALLOW
 
 

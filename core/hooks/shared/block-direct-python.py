@@ -21,6 +21,7 @@ from hook_common import (
     command_from,
     effective_workdir,
     emit_block,
+    guard_payload_readings,
     invocation_is_opaque,
     invocation_tokens,
     marker_environment_before_invocation,
@@ -283,13 +284,7 @@ def block_reason(executable: str, manager: PythonManager) -> str:
     )
 
 
-def main() -> int:
-    payload = read_payload()
-    command = command_from(payload)
-    if not command:
-        return ALLOW
-
-    workdir = effective_workdir(payload)
+def command_block_reason(command: str, workdir: Path) -> str | None:
     bypass_env = process_bypass_environment()
     for strip_comments in (False, True) if "#" in command else (False,):
         invocation = direct_python_invocation(
@@ -302,8 +297,19 @@ def main() -> int:
             continue
         manager = find_python_manager(invocation.cwd)
         if manager is not None:
-            emit_block(block_reason(invocation.executable, manager))
-            return ALLOW
+            return block_reason(invocation.executable, manager)
+    return None
+
+
+def main() -> int:
+    payload = read_payload()
+    if not command_from(payload):
+        return ALLOW
+    workdir = effective_workdir(payload)
+    for reading in guard_payload_readings(payload):
+        if reason := command_block_reason(command_from(reading), workdir):
+            emit_block(reason)
+            break
     return ALLOW
 
 

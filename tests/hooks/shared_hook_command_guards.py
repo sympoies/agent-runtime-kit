@@ -2558,6 +2558,51 @@ class CommandGuardsTests(HookTestCase):
                 self.assertEqual(code, 0, stderr)
                 self.assert_allowed(decision)
 
+    def test_guards_read_negation_case_and_inner_substitutions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "uv.lock").write_text("# fixture\n", encoding="utf-8")
+            for hook, live, fragment in (
+                ("block-direct-git-worktree.py", "git worktree add ../wt", "git-cli worktree"),
+                ("block-direct-pr-create.py", "gh pr create --fill", "forge-write"),
+                ("mcp-secret-scan.py", "cp a.json .mcp.json", ".mcp.json"),
+                (
+                    "block-project-memory-write.py",
+                    "cp a.md .codex/memories/project_notes.md",
+                    "project-state memory",
+                ),
+                ("portable-paths-scan.py", "touch agent-out/x", "agent-out"),
+                ("block-direct-python.py", "python3 x.py", "uv run"),
+            ):
+                for command in (
+                    f"!(ls\n{live})",
+                    f"case a in (a| #b)) {live} # don't\n;; esac",
+                    rf'bash -c "echo \"\$({live})\""',
+                    rf'eval "echo \"\$({live})\""',
+                    rf'bash -c "echo \"\`{live}\`\""',
+                    rf'eval "echo \"\`{live}\`\""',
+                ):
+                    with self.subTest(hook=hook, command=command):
+                        code, decision, stderr = run_hook(
+                            hook, command_payload(command, workdir=str(repo)), cwd=repo
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        self.assert_blocked(decision, fragment)
+
+                for command in (
+                    # A single-quoted inner word still protects the substitution.
+                    rf'''bash -c "echo '\$({live})'"''',
+                    rf'''eval "echo '\`{live}\`'"''',
+                    # No inner shell reads an ordinary double-quoted argument.
+                    rf'echo "echo \"\$({live})\""',
+                ):
+                    with self.subTest(hook=hook, literal=command):
+                        code, decision, stderr = run_hook(
+                            hook, command_payload(command, workdir=str(repo)), cwd=repo
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        self.assert_allowed(decision)
+
     def test_strict_guards_read_past_a_hash_in_a_nested_pattern(self) -> None:
         # The original strict reading must still see the command after the pattern.
         for hook, line, fragment in (
