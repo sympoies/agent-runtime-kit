@@ -6726,6 +6726,75 @@ def nested_shell_payload(invocation: list[str]) -> str | None:
     return None
 
 
+# A word made up of expansions can stand for one or more launcher options.
+SHELL_EXPANSION_WORD = re.compile(r"(?:\$\w+|\$\{[^}]*\}|\$\[\w+\]|\$[@*])+")
+# Launchers `invocation_tokens` does not unwrap.
+LAUNCHERS = {"flock", "remote-cli", "setsid", "stdbuf", "systemd-run", "timeout"}
+# Not shells, but `-c` takes a shell string.
+SHELL_STRING_COMMANDS = {"flock", "sg", "su"}
+# Command words worth reading behind a launcher.
+SHELL_LAUNCH_TARGETS = {"eval", "ssh"} | SHELL_HEREDOC_EXECUTORS | SHELL_STRING_COMMANDS
+SSH_OPTIONS_WITH_VALUE = set("BbcDEeFIiJLlmOoPpQRSWw")
+
+
+def launcher_candidates(invocation: list[str], targets: set[str]) -> list[list[str]]:
+    """Include relevant command suffixes behind launchers with uncertain argv."""
+    candidates = [invocation]
+    if PurePosixPath(invocation[0]).name in LAUNCHERS or invocation_is_opaque(invocation):
+        inspected = targets | SHELL_LAUNCH_TARGETS
+        candidates.extend(
+            invocation[index:]
+            for index in range(1, len(invocation))
+            if PurePosixPath(invocation[index]).name in inspected
+        )
+    return candidates
+
+
+def skip_ssh_options(words: list[str]) -> list[str]:
+    index = 0
+    while index < len(words) and words[index].startswith("-") and words[index] != "--":
+        value_at = next(
+            (at for at, letter in enumerate(words[index]) if letter in SSH_OPTIONS_WITH_VALUE),
+            None,
+        )
+        index += 2 if value_at == len(words[index]) - 1 else 1
+    return words[index:]
+
+
+def ssh_remote_commands(arguments: list[str]) -> list[str]:
+    """Return each possible remote command; ssh joins its words into one string."""
+    commands = []
+    words = skip_ssh_options(arguments)
+    while words:
+        if words[0] == "--":
+            words = words[1:]
+        remote = skip_ssh_options(words[1:])
+        commands.append(" ".join(remote[1:] if remote[:1] == ["--"] else remote))
+        # An expansion is the host, or it holds options and the host follows.
+        if not words or not SHELL_EXPANSION_WORD.fullmatch(words[0]):
+            break
+        words = skip_ssh_options(words[1:])
+    return commands
+
+
+def shell_sources(invocation: list[str]) -> list[str]:
+    """Return the shell strings that this command can run, here or over ssh."""
+    name = PurePosixPath(invocation[0]).name
+    if name == "ssh":
+        return ssh_remote_commands(invocation[1:])
+    if name not in SHELL_STRING_COMMANDS:
+        return [nested_shell_payload(invocation) or ""]
+    for index, token in enumerate(invocation):
+        option, has_value, value = token.partition("=")
+        if option in {"--command", "--session-command"}:
+            return [value] if has_value else invocation[index + 1:index + 2]
+    payload = shell_c_payload(invocation)
+    if payload is None and name == "sg":
+        # `sg GROUP COMMAND` does not need -c.
+        payload = invocation[-1]
+    return [payload or ""]
+
+
 def nested_shell_push_payload(payload: str) -> str:
     """Return ``payload`` as the nested shell receives it, if it may push.
 

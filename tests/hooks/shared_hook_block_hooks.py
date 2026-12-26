@@ -132,6 +132,92 @@ class BlockHooksTests(HookTestCase):
             ),
         )
 
+    def test_sensitive_read_guard_container_environments(self) -> None:
+        dumps = [
+            f"{inspect} {options}sample"
+            for inspect in ("docker inspect", "docker container inspect", "podman inspect")
+            for options in (
+                "", "--format '{{.Config}}' ", "-f '{{json .Config.Env}}' ",
+                "--format='{{.}}' ", "-f'{{json .}}' ",
+            )
+        ]
+        dumps.extend(
+            f"{engine} image inspect {options}sample"
+            for engine in ("docker", "podman")
+            for options in ("", "--format '{{json .Config}}' ", "-f '{{.Config.Env}}' ")
+        )
+        dumps.extend((
+            "timeout 10 docker inspect sample",
+            "timeout 5 docker exec sample env",
+            "stdbuf -oL docker inspect sample",
+            "timeout 10 ssh host docker inspect sample",
+            "ssh host 'timeout 5 docker inspect sample'",
+            "ssh $OPTS host docker inspect sample",
+            "docker $OPTS inspect sample",
+            "docker $OPTS image inspect sample",
+            "podman --root /tmp/x inspect sample",
+            "podman exec -l env",
+            "podman exec -l=0 sample env",
+            "podman exec --latest printenv",
+            "docker exec $FLAGS sample env",
+            "docker exec $NAME env",
+            "podman exec sample env",
+            "podman exec sample printenv",
+            "podman container exec sample env",
+            "docker exec sample env",
+            "docker exec sample printenv",
+            "docker inspect --type image sample",
+            "docker inspect sample -f '{{.State.Status}} {{.Config.Env}}'",
+            "docker inspect -f '{{index .Config \"Env\"}}' sample",
+            "docker inspect -f \"$template\" sample",
+            "docker inspect sample -- --format '{{.Image}}'",
+            "docker inspect -f '{{.Image}}' sample --format json",
+            "sudo docker --context demo container inspect sample",
+            "sh -c 'podman inspect sample'",
+            "ssh -p 2222 host 'docker inspect sample'",
+            "ssh host docker exec sample printenv",
+            "docker exec -it -u 1000 sample sh -c 'env | grep DEMO'",
+            "docker container exec --env DEMO=fake-value sample bash -lc 'printenv | jq .'",
+        ))
+        for dump in dumps:
+            for pipe in ("", " | grep DEMO", " | jq ."):
+                with self.subTest(command=dump + pipe):
+                    code, decision, stderr = run_hook(
+                        "block-sensitive-file-reads.py", command_payload(dump + pipe),
+                        env={"DEMO_TOKEN": "fake-value"},
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assertEqual(stderr, "")
+                    self.assertNotIn("fake-value", str(decision))
+                    self.assert_blocked(decision, "docker port")
+                    for hint in ("docker ps --format", "docker inspect --format", "{{.State.Health.Status}}"):
+                        self.assertIn(hint, str(decision))
+
+        self.assert_sensitive_guard(
+            blocked=(),
+            allowed=(
+                "docker inspect -f '{{.State.Status}}' sample",
+                "docker container inspect sample --format='{{.State.Health.Status}}'",
+                "podman inspect -f '{{.Image}}' sample",
+                "podman --root /tmp/x inspect -f '{{.State.Status}}' sample",
+                "docker image inspect -f '{{json .Config.Labels}}' sample",
+                "podman image inspect --format '{{.Labels}}' sample",
+                "timeout 10 docker ps",
+                "docker inspect -f'{{.Config.Image}}' sample",
+                "docker inspect --format '{{json .Config.Labels}}' sample",
+                "docker inspect -f '{{index .Config.Labels \"app.name\"}}' sample",
+                "docker inspect -f '{{json .NetworkSettings.Ports}}' sample | jq .",
+                "docker inspect --type network sample",
+                "docker inspect sample --type=volume",
+                "docker port sample",
+                "docker ps --format '{{.Ports}}'",
+                "ssh host 'docker inspect -f {{.Image}} sample'",
+                "docker exec sample sh -c 'echo env'",
+                "docker exec sample env MODE=test make check",
+                "echo 'docker inspect sample'",
+            ),
+        )
+
     def test_sensitive_read_guard_blocks_printing_a_token_variable(self) -> None:
         self.assert_sensitive_guard(
             blocked=(

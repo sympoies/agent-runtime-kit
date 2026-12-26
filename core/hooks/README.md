@@ -41,7 +41,7 @@ The provider-facing integration is tracked in
 ## Sensitive files and environment values
 
 `block-sensitive-file-reads.py` runs before every Codex and Claude Bash call and
-fails closed. It keeps secret values out of the transcript in two ways:
+fails closed. It checks files, the shell environment and container output.
 
 - **Files:** it refuses common value-printing readers (`cat`, `awk`, `sed`,
   `head`, `tail`, `less`, and `bat`) when an argument matches a sensitive path
@@ -51,6 +51,13 @@ fails closed. It keeps secret values out of the transcript in two ways:
   `/proc/<pid>/environ`), and printing a variable whose name ends in `_TOKEN`
   with `echo`, `printf` or `printenv`. Capturing a value with `$(...)` without
   printing it stays allowed.
+- **Docker and Podman:** `inspect`, `container inspect` and `image inspect`
+  can include environment values. Use `--format` or `-f` with one recognized
+  field for state, health, image, labels or ports. Only `inspect --type network`
+  and `inspect --type volume` may omit the format. The guard also refuses
+  `exec` and `container exec` commands that print values with `env` or
+  `printenv`, including in a shell string. It checks the source command even
+  when the output goes to `grep` or `jq`.
 
 Plain `env | cut -d= -f1` is allowed too, but it shows later lines of a
 multi-line value in full. The NUL-separated form below does not.
@@ -61,11 +68,17 @@ multi-line value in full. The NUL-separated form below does not.
 | Read one ordinary variable | `printenv NAME` |
 | Check that a token is set | `echo "${NAME:+set}"` |
 | Pass a token to a program | Pipe `printf` into it, for example `curl -K -` |
+| Check container ports | `docker port NAME` or `docker ps --format '{{.Ports}}'` |
+| Check container health | `docker inspect --format '{{.State.Health.Status}}' NAME` |
 
 The handler does not read file contents, and its diagnostic names no path or
 value. Other tools, including `grep -c`, are outside this narrow command guard.
-This is not a general shell sandbox: scripts, dynamic shell expressions, remote
-commands and other ways of reading values require the caller's usual care.
+The container checks follow shell strings, SSH commands (including
+`ssh $OPTS host ...`) and the launchers listed under
+[Privileged containers](#privileged-containers). They do not follow unlisted
+launchers or launchers inside the container. They do not read script files or
+here-documents sent to a remote or container shell, evaluate arbitrary shell
+expressions, or cover Compose commands or direct engine API calls.
 
 By default the path patterns are `*.env`, `*.enc.*`, and `~/.ssh/*` except
 `config`, `known_hosts` and `*.pub`. A pattern that starts with `!` is an

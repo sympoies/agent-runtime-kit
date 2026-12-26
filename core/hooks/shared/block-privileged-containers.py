@@ -8,7 +8,6 @@ does not read scripts or Compose files.
 """
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import PurePosixPath
 
@@ -17,16 +16,15 @@ sys.dont_write_bytecode = True
 
 from hook_common import (
     ALLOW,
-    SHELL_HEREDOC_EXECUTORS,
+    SHELL_EXPANSION_WORD,
     command_from,
     emit_block,
-    invocation_is_opaque,
     invocation_tokens,
-    nested_shell_payload,
+    launcher_candidates,
     read_payload,
     scoped_simple_commands_with_nested_shells,
+    shell_sources,
     strict_guard_readings,
-    shell_c_payload,
 )
 
 BLOCK_REASON = (
@@ -52,15 +50,6 @@ RUN_FLAGS = {
 }
 RUN_SHORT_FLAGS = set("diPqt")
 FALSE_VALUES = {"0", "f", "F", "false", "False", "FALSE"}
-# A word that is only expansions can stand for options, so it is not the image.
-EXPANSION = re.compile(r"(?:\$\w+|\$\{[^}]*\}|\$\[\w+\]|\$[@*])+")
-# Launchers `invocation_tokens` does not unwrap.
-LAUNCHERS = {"flock", "remote-cli", "setsid", "stdbuf", "systemd-run", "timeout"}
-# Not shells, but `-c` takes a shell string.
-SHELL_STRING_COMMANDS = {"flock", "sg", "su"}
-# Command words worth reading behind a launcher.
-INSPECTED = {"docker", "eval", "ssh"} | SHELL_HEREDOC_EXECUTORS | SHELL_STRING_COMMANDS
-SSH_OPTIONS_WITH_VALUE = set("BbcDEeFIiJLlmOoPpQRSWw")
 # More shell strings than this in one command are refused unread.
 MAX_SOURCES = 32
 
@@ -75,7 +64,7 @@ def run_arguments(invocation: list[str]) -> list[str] | None:
         return None
     index = 1
     while index < len(invocation) and (
-        invocation[index].startswith("-") or EXPANSION.fullmatch(invocation[index])
+        invocation[index].startswith("-") or SHELL_EXPANSION_WORD.fullmatch(invocation[index])
     ):
         index += 2 if invocation[index] in DOCKER_OPTIONS_WITH_VALUE else 1
     if invocation[index:index + 1] == ["container"]:
@@ -91,7 +80,7 @@ def is_privileged_run(invocation: list[str]) -> bool:
     index = 0
     while index < len(arguments):
         token = arguments[index]
-        if EXPANSION.fullmatch(token):
+        if SHELL_EXPANSION_WORD.fullmatch(token):
             index += 1
             continue
         if token == "--" or not token.startswith("-"):
@@ -110,51 +99,6 @@ def is_privileged_run(invocation: list[str]) -> bool:
     return False
 
 
-def skip_ssh_options(words: list[str]) -> list[str]:
-    index = 0
-    while index < len(words) and words[index].startswith("-") and words[index] != "--":
-        value_at = next(
-            (at for at, letter in enumerate(words[index]) if letter in SSH_OPTIONS_WITH_VALUE),
-            None,
-        )
-        index += 2 if value_at == len(words[index]) - 1 else 1
-    return words[index:]
-
-
-def ssh_remote_commands(arguments: list[str]) -> list[str]:
-    """Return each possible remote command; ssh joins its words into one string."""
-    commands = []
-    words = skip_ssh_options(arguments)
-    while words:
-        if words[0] == "--":
-            words = words[1:]
-        remote = skip_ssh_options(words[1:])
-        commands.append(" ".join(remote[1:] if remote[:1] == ["--"] else remote))
-        # An expansion is the host, or it holds options and the host follows.
-        if not words or not EXPANSION.fullmatch(words[0]):
-            break
-        words = skip_ssh_options(words[1:])
-    return commands
-
-
-def shell_sources(invocation: list[str]) -> list[str]:
-    """Return the shell strings that this command can run, here or over ssh."""
-    name = basename(invocation[0])
-    if name == "ssh":
-        return ssh_remote_commands(invocation[1:])
-    if name not in SHELL_STRING_COMMANDS:
-        return [nested_shell_payload(invocation) or ""]
-    for index, token in enumerate(invocation):
-        option, has_value, value = token.partition("=")
-        if option in {"--command", "--session-command"}:
-            return [value] if has_value else invocation[index + 1:index + 2]
-    payload = shell_c_payload(invocation)
-    if payload is None and name == "sg":
-        # `sg GROUP COMMAND` does not need -c.
-        payload = invocation[-1]
-    return [payload or ""]
-
-
 def runs_privileged_container(command: str) -> bool:
     pending = [command]
     seen: set[str] = set()
@@ -171,15 +115,7 @@ def runs_privileged_container(command: str) -> bool:
             invocation = invocation_tokens(words)
             if not invocation:
                 continue
-            candidates = [invocation]
-            if basename(invocation[0]) in LAUNCHERS or invocation_is_opaque(invocation):
-                # Every later launcher is a suffix too, so one pass reads them all.
-                candidates += [
-                    invocation[index:]
-                    for index in range(1, len(invocation))
-                    if basename(invocation[index]) in INSPECTED
-                ]
-            for candidate in candidates:
+            for candidate in launcher_candidates(invocation, {"docker"}):
                 if is_privileged_run(candidate):
                     return True
                 pending += shell_sources(candidate)
