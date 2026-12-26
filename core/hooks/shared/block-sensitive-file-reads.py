@@ -22,6 +22,7 @@ from hook_common import (
     output_redirect_targets,
     read_payload,
     scoped_simple_commands_with_nested_shells,
+    strict_guard_readings,
 )
 
 PATTERN_ENV = "AGENT_RUNTIME_SENSITIVE_PATH_PATTERNS"
@@ -165,20 +166,22 @@ def main() -> int:
     payload = read_payload()
     # A scope must mean a substitution here, so judge each here-document reading
     # alone. Either can refuse the command.
-    reason = block_reason(payload, by_line=False)
-    if not reason and "<<" in command_from(payload):
-        reason = block_reason(payload, by_line=True)
-    if reason:
-        emit_block(reason)
+    for command in strict_guard_readings(command_from(payload)):
+        reason = block_reason(payload, command, by_line=False)
+        if not reason and "<<" in command:
+            reason = block_reason(payload, command, by_line=True)
+        if reason:
+            emit_block(reason)
+            break
     return ALLOW
 
 
-def block_reason(payload: dict[str, Any], *, by_line: bool) -> str:
+def block_reason(payload: dict[str, Any], command: str, *, by_line: bool) -> str:
     cwd_by_scope = {(): effective_workdir(payload)}
     patterns = sensitive_patterns()
     captured: set[tuple[int, ...]] = set()
     for simple, scope in scoped_simple_commands_with_nested_shells(
-        command_from(payload), strict=True, strip_heredocs=True, by_line=by_line
+        command, strict=True, strip_heredocs=True, by_line=by_line
     ):
         if scope not in cwd_by_scope:
             cwd_by_scope[scope] = cwd_by_scope.get(scope[:-1], cwd_by_scope[()])

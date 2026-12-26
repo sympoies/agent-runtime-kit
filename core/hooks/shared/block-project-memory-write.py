@@ -16,6 +16,7 @@ from hook_common import (
     command_from,
     emit_block,
     file_paths_from_payload,
+    guard_payload_readings,
     read_payload,
 )
 
@@ -41,13 +42,15 @@ def is_project_memory_path(path: str) -> bool:
 
 def main() -> int:
     payload = read_payload()
-    paths = file_paths_from_payload(payload)
-    if str(payload.get("tool_name", "")) == "Bash":
-        command = command_from(payload)
-        paths.extend(path for path, _content in bash_write_operations(command))
-        paths.extend(bash_copy_style_write_targets(command))
-    if any(is_project_memory_path(path) for path in paths):
-        emit_block(BLOCK_REASON)
+    for reading in guard_payload_readings(payload):
+        paths = file_paths_from_payload(reading)
+        if str(reading.get("tool_name", "")) == "Bash":
+            command = command_from(reading)
+            paths.extend(path for path, _content in bash_write_operations(command))
+            paths.extend(bash_copy_style_write_targets(command))
+        if any(is_project_memory_path(path) for path in paths):
+            emit_block(BLOCK_REASON)
+            break
     return ALLOW
 
 
