@@ -7226,6 +7226,30 @@ _substitution_reading_started: float | None = None
 _SUBSTITUTION_READING_HEREDOC_WORK = 200_000
 
 
+# None during normal reading. During the first pass, record whether any
+# command reached the point where the readers would inspect substitutions.
+_substitution_deferred: bool | None = None
+
+
+def refusal_before_substitutions(check: Callable[[], str | None]) -> str | None:
+    """Give both portable paths checks a chance to refuse before extra parsing.
+
+    This guard only warns on timeout. Even splitting out substitution bodies
+    can exhaust its deadline before the reader can check its CPU budget.
+    """
+    global _substitution_deferred
+    previous = _substitution_deferred
+    _substitution_deferred = False
+    try:
+        reason = check()
+        deferred = _substitution_deferred
+    finally:
+        _substitution_deferred = previous
+    if reason is None and deferred:
+        return check()
+    return reason
+
+
 @contextlib.contextmanager
 def _substitution_reading() -> Iterator[None]:
     """Count the CPU time of this block, once if blocks are nested."""
@@ -7363,7 +7387,11 @@ def _substitution_sites(
     used up. The caller reads each body while this generator waits, so that
     time counts too.
     """
+    global _substitution_deferred
     if "$(" not in command and "`" not in command:
+        return
+    if _substitution_deferred is not None:
+        _substitution_deferred = True
         return
     if not _substitution_reading_time_left():
         return

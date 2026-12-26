@@ -2705,17 +2705,21 @@ class CommandGuardsTests(HookTestCase):
         self.assertIn("agent-out/x", created)
         hook_common.reset_handler_state()
 
+    @staticmethod
+    def _many_directories_command() -> str:
+        letters = "abcdefghijklmnopqrstuvwxyz"
+        names = [a + b + c for a in letters for b in letters for c in letters]
+        return (
+            "mkdir " + " ".join(names[:17000]) + "\n" + ":\n" * 20000
+            + "echo $(:)\ntouch agent-out/x"
+        )
+
     def test_substitution_reading_does_not_multiply_commands_by_directories(
         self,
     ) -> None:
         # The work of the added reading must not be the number of commands times
         # the number of directories, and its time limit must cover all of it.
-        letters = "abcdefghijklmnopqrstuvwxyz"
-        names = [a + b + c for a in letters for b in letters for c in letters]
-        command = (
-            "mkdir " + " ".join(names[:17000]) + "\n" + ":\n" * 20000
-            + "echo $(:)\ntouch agent-out/x"
-        )
+        command = self._many_directories_command()
         hook_common.reset_handler_state()
         created = hook_common.bash_path_creation_targets(command)
         # The CPU time of the added reading alone, so host speed matters less.
@@ -2781,6 +2785,41 @@ class CommandGuardsTests(HookTestCase):
         self.assertEqual(hook_common._substitution_reading_spent, 0.0)
         self.assertIn("agent-out/x", created)
         hook_common.reset_handler_state()
+
+    def test_portable_refusals_precede_substitution_reading(self) -> None:
+        guard = self._load("portable_refusals", "portable-paths-scan.py")
+        self.addCleanup(hook_common.reset_handler_state)
+        write = "touch agent-out/x\n"
+        for label, command, reason in (
+            ("here-documents", write + "$(<<X\n" * 13333, "agent-out"),
+            ("case words", write + 'echo "$(ls ' + "case " * 25600 + ')"', "agent-out"),
+            ("directories", self._many_directories_command(), "agent-out"),
+            ("content", "echo /home/example/project > docs/note.md\necho $(:)", "portable-paths"),
+        ):
+            with self.subTest(label=label):
+                hook_common.reset_handler_state()
+                with mock.patch.object(
+                    hook_common, "extract_command_substitutions",
+                    side_effect=AssertionError("substitution reading before refusal"),
+                ), mock.patch.object(guard, "emit_block") as block:
+                    guard.run_hook_mode(command_payload(command), skip_portable_paths=False)
+                block.assert_called_once()
+                self.assertIn(reason, block.call_args.args[0])
+
+    def test_interrupted_portable_scan_restores_substitution_reading(self) -> None:
+        guard = self._load("portable_interrupted", "portable-paths-scan.py")
+        self.addCleanup(hook_common.reset_handler_state)
+        command = 'echo "$(touch agent-out/x)"'
+        with mock.patch.object(guard, "hook_contents_to_scan", side_effect=ValueError):
+            with self.assertRaises(ValueError):
+                guard.run_hook_mode(command_payload(command), skip_portable_paths=False)
+
+        # The next handler shares hook_common, even after an exception.
+        hook_common.reset_handler_state()
+        self.assertIn("agent-out/x", hook_common.bash_path_creation_targets(command))
+        with mock.patch.object(guard, "artifact_routing_block_reason", return_value=None) as route:
+            guard.run_hook_mode(command_payload("echo ok"), skip_portable_paths=False)
+            route.assert_called_once()
 
     def test_command_match_reads_past_a_heredoc_in_a_quoted_script(self) -> None:
         declared = "bash scripts/ci/all.sh"

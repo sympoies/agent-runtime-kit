@@ -17,19 +17,22 @@
 - The extra reading joins the comment and here-document readings. A body is
   read once for each of them, because without that limit the cost grew much
   faster with each level of nesting.
-- The extra reading has a CPU time limit for each handler run. A guard that
-  passes its deadline can only warn, and then a write that was refused before
-  would be allowed. A count or depth limit was ruled out, because the cost for
-  each character differs far too much between real and nested commands.
-- The limit has to cover every step of the extra reading. A copy of the `mkdir`
-  directories for each command, outside the checks, let one command pass the
-  deadline, so the walk now records only how many directories it has. A line
-  with very many here-document operators costs far more than its length in one
-  step that cannot stop, so such a command gets no extra reading.
+- The extra reading has a CPU budget for each handler. Copying every directory
+  for each command exhausted it, so the walk now records a directory count.
+  Long lines with many here-document operators can consume the whole budget
+  in one step. The readers skip the extra work above the operator-work limit.
+- Splitting out substitutions can also take longer than the portable paths
+  guard's five-second deadline. Its timeout only warns. Both artifact routing
+  and content scanning now get to refuse the original write before any extra
+  reading. The guard reads again only if it allowed the command and
+  deferred a substitution.
 
 ### Evidence
 
 - The new cases failed on main before the change and passed afterward.
+- The three costly commands from review and a content-only refusal all
+  reached the extra parser before the fix. The order tests now block each
+  even with that parser set to raise.
 
 ### Links
 
