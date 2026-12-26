@@ -17,9 +17,10 @@ from hook_common import (
     extract_command_substitutions,
     invocation_tokens,
     is_assignment,
-    nested_shell_payload,
+    launcher_candidates,
     read_payload,
     scoped_simple_commands_with_nested_shells,
+    shell_sources,
 )
 
 BLOCK_REASON = (
@@ -101,20 +102,15 @@ def references_match(word: str, matches: set[str]) -> bool:
     )
 
 
-def unwrap(words: list[str]) -> list[str]:
-    invocation = invocation_tokens(words)
-    while invocation and os.path.basename(invocation[0]) in {"timeout", "setsid", "stdbuf"}:
-        # Skip launcher flags and the timeout duration up to its executable.
-        index = 1
-        while index < len(invocation) and invocation[index].startswith("-"):
-            option = invocation[index]
-            index += 2 if option in {"-s", "-k", "--signal", "--kill-after", "-i", "-o", "-e"} else 1
-            if option == "--":
-                break
-        if os.path.basename(invocation[0]) == "timeout":
-            index += 1
-        invocation = invocation_tokens(invocation[index:])
-    return invocation
+# Executables to consider behind an opaque launcher in addition to shells.
+TARGETS = {"tmux", "kill", "pkill", "killall", "trap", "ps", "pidof", "pgrep"}
+
+
+def action_sources(invocation: list[str]) -> list[str]:
+    if os.path.basename(invocation[0]) != "trap":
+        return shell_sources(invocation)
+    args = invocation[2:] if invocation[1:2] == ["--"] else invocation[1:]
+    return [] if args[:1] in (["-l"], ["-p"], ["-"]) else args[:1]
 
 
 def classify(
@@ -156,63 +152,58 @@ def classify(
                     matches.add(variable)
                 elif value.isdecimal():
                     matches.discard(variable)
-            invocation = unwrap(words)
-            if not invocation:
+            command = invocation_tokens(words)
+            if not command:
                 continue
-            name = os.path.basename(invocation[0])
-            args = invocation[1:]
-            if name == "tmux" and unsafe_server(args):
-                return True, False
-            listing, matched = streams.get(id(words), (False, False))
-            if name == "read" and matched:
-                matches.update(arg for arg in args if arg.isidentifier())
-            if name == "for" and args[1:2] == ["in"] and any(
-                references_match(word, matches) for word in args[2:]
-            ):
-                matches.add(args[0])
-            payload = nested_shell_payload(invocation)
-            if name == "trap" and args:
-                actions = args[1:] if args[0] == "--" else args
-                if actions and actions[0] not in {"-p", "-l", "-"}:
-                    payload = actions[0]
-            if name == "su" and "-c" in args:
-                at = args.index("-c") + 1
-                if at < len(args):
-                    payload = args[at]
-            nested_match = False
-            if payload:
-                # An outer double-quoted shell string consumes the backslash
-                # before a dollar or backtick. Also carry substitutions that
-                # were already expanded in the outer shell into this reading.
-                received = re.sub(r"\\([$`])", r"\1", payload)
-                inputs = frozenset(matches)
-                if matched:
-                    inputs = inputs | {XARGS_INPUT_TOKEN}
-                key = received, inputs
-                if key not in nested:
-                    nested[key] = classify(received, depth + 1, inputs)
-                unsafe, nested_match = nested[key]
-                if unsafe:
+            for invocation in launcher_candidates(command, TARGETS):
+                name = os.path.basename(invocation[0])
+                args = invocation[1:]
+                if name == "tmux" and unsafe_server(args):
                     return True, False
+                listing, matched = streams.get(id(words), (False, False))
+                if name == "read" and matched:
+                    matches.update(arg for arg in args if arg.isidentifier())
+                if name == "for" and args[1:2] == ["in"] and any(
+                    references_match(word, matches) for word in args[2:]
+                ):
+                    matches.add(args[0])
+                nested_match = False
+                for payload in action_sources(invocation):
+                    if not payload:
+                        continue
+                    # An outer double-quoted shell string consumes the backslash
+                    # before a dollar or backtick. Also carry substitutions that
+                    # were already expanded in the outer shell into this reading.
+                    received = re.sub(r"\\([$`])", r"\1", payload)
+                    inputs = frozenset(matches)
+                    if matched:
+                        inputs = inputs | {XARGS_INPUT_TOKEN}
+                    key = received, inputs
+                    if key not in nested:
+                        nested[key] = classify(received, depth + 1, inputs)
+                    unsafe, produces_match = nested[key]
+                    nested_match |= produces_match
+                    if unsafe:
+                        return True, False
 
-            listing |= name in {"ps", "pgrep", "pidof"}
-            target = any(names_tmux(word) for word in args)
-            if name in {"grep", "egrep", "fgrep"} and any(
-                arg == "--invert-match" or re.fullmatch(r"-[a-zA-Z]*v[a-zA-Z]*", arg)
-                for arg in args
-            ):
-                target = False
-            substituted = any(references_match(word, matches) for word in args)
-            if name in {"pkill", "killall", "kill"} and (
-                target or substituted or (matched and XARGS_INPUT_TOKEN in args)
-            ):
-                return True, False
-            matched |= nested_match or substituted or (listing and target)
-            downstream = getattr(words, "piped_to", None)
-            if downstream is not None:
-                streams[id(downstream)] = listing, matched
-            else:
-                produces |= matched
+                listing |= name in {"ps", "pgrep", "pidof"}
+                target = any(names_tmux(word) for word in args)
+                if name in {"grep", "egrep", "fgrep"} and any(
+                    arg == "--invert-match" or re.fullmatch(r"-[a-zA-Z]*v[a-zA-Z]*", arg)
+                    for arg in args
+                ):
+                    target = False
+                substituted = any(references_match(word, matches) for word in args)
+                if name in {"pkill", "killall", "kill"} and (
+                    target or substituted or (matched and XARGS_INPUT_TOKEN in args)
+                ):
+                    return True, False
+                matched |= nested_match or substituted or (listing and target)
+                downstream = getattr(words, "piped_to", None)
+                if downstream is not None:
+                    streams[id(downstream)] = listing, matched
+                else:
+                    produces |= matched
     return False, produces
 
 

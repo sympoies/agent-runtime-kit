@@ -61,6 +61,11 @@
     "pgrep tmux | while read p; do kill \"${p}\"; done",
     "pgrep tmux | xargs -I{} sh -c 'kill {}'",
     "xargs kill < <(pgrep tmux)",
+    "systemd-run --user --scope tmux kill-server",
+    "flock /tmp/l tmux kill-server",
+    "sudo -i tmux kill-server",
+    "ssh host.test 'pkill tmux'",
+    "su user --command='tmux kill-server'",
     "pkill -f tmux-1000",
     "pkill -f /tmp/tmux-1000/default"
   ],
@@ -98,6 +103,7 @@
     "pgrep unrelated | xargs -I{} sh -c 'kill {}'",
     "xargs kill < <(pgrep unrelated)",
     "ps aux | grep myserver | grep -v tmux | awk '{print $2}' | xargs kill",
-    "kill $(pgrep -f myserver | grep -v tmux)"
+    "kill $(pgrep -f myserver | grep -v tmux)",
+    "ssh host.test 'tmux -L private kill-server'"
   ]
 }
