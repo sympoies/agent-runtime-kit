@@ -77,14 +77,15 @@ commands = ['"$KIT/tools/docs-readability/bin/docs-check" --base "$BASE_SHA" REA
   URLs are skipped. The check never follows symlinks or consults untracked files.
 - An inline code span must contain exactly one literal form below. Fences,
   indented code, globs, shell expressions, angle-bracket placeholders, parent
-  paths and unprefixed paths are outside the grammar. Mark illustrative or
-  cross-repository snippets with `Example:` on the same line or put them in
-  fences. The checker also skips lines marked “e.g.”, “for instance”,
-  “placeholder”, “another repo” or “other repo”.
-- `./src/task.js` means a file relative to the repository root. Use an explicit
-  `./`, an existing top-level directory for nested files and a filename with
-  an extension. Components use ASCII letters, digits, underscores and hyphens.
-  Dots separate file extensions.
+  paths and URLs are outside the grammar. Mark illustrative or cross-repository
+  snippets with `Example:` in the prose on the same line or put them in fences.
+  Other prose markers include “e.g.”, “for instance”, “placeholder”, “another
+  repo” and “other repo”. Words inside code spans never mark a line.
+- Both `src/task.js` and `./src/task.js` refer to a file under the repository
+  root. An unprefixed path must contain a slash. For either form, the first
+  directory must be tracked at the checked revision. Use `./` for root files.
+  Filenames require an extension. Components use ASCII letters, digits,
+  underscores and hyphens. Dots separate file extensions.
 - `make build` checks a literal target in the root Makefile. `npm run build`
   checks a script key in the root package.json. Each check requires the
   corresponding manifest. Names start with a lowercase letter or digit and
@@ -111,7 +112,9 @@ Keep ordinary untrusted PR jobs free of secrets.
 
 Public mode requires the list and a base. It compares case-insensitive
 occurrence counts per term and file against the base, including raw code
-blocks and records. New matches block delivery. Diagnostics contain only the
-file, line and rule. A matching filename is redacted. Privacy counts and
-terms stay out of the committed baseline. A structural run alone gives no
-privacy verdict.
+blocks and records. New matches block delivery. A selected path that contains
+a term and is absent from the base also blocks delivery, even when the file
+contents are clean. The checker reports that path at line 1. Diagnostics show
+only the file, line and rule and redact the entire path whenever it matches.
+Privacy counts and terms stay out of the committed baseline. A structural run
+alone gives no privacy verdict.

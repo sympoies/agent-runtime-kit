@@ -63,6 +63,17 @@ try {
   run(2, ['absent']);
   commit({ 'docs/page.md': '| Target |\n| --- |\n| [outside](../escape.md) |' });
   assert.equal(run(1).stderr, 'docs/page.md:3 link\n');
+  commit({
+    'examples/task.js': '',
+    'docs/page.md': 'Run `./examples/gone.js`.\nExample: `./examples/sample.js`.'
+  });
+  assert.equal(run(1).stderr, 'docs/page.md:1 path\n');
+  commit({ 'docs/page.md': [
+    'Use `src/task.js` and `src/gone.js`.',
+    'Ignore `src/*.js`, `src/<file>.js`, `https://example.invalid/src/file.js` and `Makefile/file.js`.',
+    'Example: `src/illustration.js`.'
+  ].join('\n') });
+  assert.equal(run(1).stderr, 'docs/page.md:1 path\n');
   const broken = [
     '[bad](more%20text.md#missing)', '[local](#absent)', '[escape](../../art.png)',
     '`./src/gone.js`', '`make gone`', '`npm run gone`'
@@ -102,6 +113,10 @@ try {
   assert.match(run(2, privacy).stderr, /DOCS_CHECK_DENYLIST/);
   for (const bad of [term, '[]', '[" "]', '[1]']) run(2, privacy, bad);
   run(2, ['--public', '.'], list);
+  const named = commit({ [`docs/archive/notes/${term.toUpperCase()}.md`]: '# Notes' });
+  const names = ['--public', '--base', trusted, 'docs/archive/notes'];
+  assert.equal(run(1, names, list).stderr, '[redacted]:1 privacy\n');
+  run(0, ['--public', '--base', named, 'docs/archive/notes'], list);
   commit({
     'docs/page.md': term + '\n\n' + term.toUpperCase(),
     'docs/devlog/log.md': '```\n' + term + '\n```',

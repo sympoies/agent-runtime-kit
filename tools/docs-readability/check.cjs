@@ -56,6 +56,7 @@ function parseDocument(text, Slugger) {
   const slugger = new Slugger();
   const anchors = new Set();
   const refs = [];
+  const prose = new Map();
   // Table cells inherit the source range of their row.
   let line = 1;
   for (const [i, token] of tokens.entries()) {
@@ -68,12 +69,14 @@ function parseDocument(text, Slugger) {
     }
     for (const child of token.children) {
       if (child.type === 'softbreak' || child.type === 'hardbreak') line++;
+      if (child.type === 'text') prose.set(line, (prose.get(line) || '') + ' ' + child.content);
       if (child.type === 'link_open') refs.push({ line, url: child.attrGet('href') });
       if (child.type === 'image') refs.push({ line, url: child.attrGet('src') });
       if (child.type === 'code_inline') refs.push({ line, code: child.content });
     }
   }
-  return { anchors, refs };
+  const illustration = /\b(?:examples?|e\.g\.|for instance|placeholder|(?:another|other) repo)/i;
+  return { anchors, refs: refs.filter(ref => !ref.code || !illustration.test(prose.get(ref.line))) };
 }
 
 function link(tree, document, file, url) {
@@ -115,9 +118,9 @@ function reference(tree, manifests, code) {
   if (make && tree.regular('Makefile') && !manifests.targets.has(make[1])) return ['make', make[1]];
   const npm = /^npm run ([a-z0-9][\w.:-]*)$/.exec(code);
   if (npm && tree.regular('package.json') && !manifests.scripts.has(npm[1])) return ['npm', npm[1]];
-  if (/^\.\/(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)+$/.test(code)) {
-    const file = code.slice(2);
-    if (file.includes('/') && !tree.entries.has(file.split('/')[0])) return;
+  if (code.includes('/') && /^(?:\.\/)?(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)+$/.test(code)) {
+    const file = code.replace(/^\.\//, '');
+    if (file.includes('/') && tree.entries.get(file.split('/')[0])?.mode !== '040000') return;
     if (!tree.regular(file)) return ['path', file];
   }
 }
@@ -188,16 +191,16 @@ function check(options, paths, Slugger) {
   const counts = new Map();
   for (const file of select(tree, paths)) {
     const { text, refs } = document(file);
-    const lines = text.split('\n');
+    const privatePath = terms.some(t => file.toLowerCase().includes(t));
     const advisory = record.test(file);
     function report(line, rule) {
-      const name = terms.some(t => file.toLowerCase().includes(t)) ? '[redacted]' : file;
+      const name = privatePath ? '[redacted]' : file;
       console.error('%s:%d %s', name.replace(/\p{Cc}/gu, '?'), line, rule);
       if (!advisory || rule === 'privacy') failed = true;
     }
+    if (privatePath && !base.entries.has(file)) report(1, 'privacy');
     if (terms.length) privacy(text, base.regular(file) ? base.read(file) : '', terms, report);
     for (const { line, url, code } of refs) {
-      if (code && /\b(?:examples?|e\.g\.|for instance|placeholder|(?:another|other) repo)/i.test(lines[line - 1])) continue;
       const finding = code === undefined ? link(tree, document, file, url) : reference(tree, manifests, code);
       if (!finding) continue;
       if (advisory) {
