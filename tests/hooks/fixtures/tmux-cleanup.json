@@ -67,7 +67,11 @@
     "ssh host.test 'pkill tmux'",
     "su user --command='tmux kill-server'",
     "pkill -f tmux-1000",
-    "pkill -f /tmp/tmux-1000/default"
+    "pkill -f /tmp/tmux-1000/default",
+    "( ( ls # don't\ntmux kill-server # don't\n) )",
+    "(ls # don't\npkill tmux\n)",
+    "bash -lc \"echo \\\"\\$(tmux kill-server)\\\"\"",
+    "bash -ec \"echo \\\"\\`pkill tmux\\`\\\"\""
   ],
   "allow": [
     "tmux -Lprobe kill-server",
@@ -104,6 +108,9 @@
     "xargs kill < <(pgrep unrelated)",
     "ps aux | grep myserver | grep -v tmux | awk '{print $2}' | xargs kill",
     "kill $(pgrep -f myserver | grep -v tmux)",
-    "ssh host.test 'tmux -L private kill-server'"
+    "ssh host.test 'tmux -L private kill-server'",
+    "ls # tmux kill-server",
+    "(ls # don't\ntmux -L private kill-server\n)",
+    "bash -lc \"echo '\\$(tmux kill-server)'\""
   ]
 }

@@ -21,6 +21,7 @@ from hook_common import (
     read_payload,
     scoped_simple_commands_with_nested_shells,
     shell_sources,
+    strict_guard_readings,
 )
 
 BLOCK_REASON = (
@@ -209,7 +210,7 @@ def classify(
 
 def main() -> int:
     command = command_from(read_payload())
-    if "k" in command and classify(command)[0]:
+    if "k" in command and any(classify(source)[0] for source in strict_guard_readings(command)):
         emit_block(BLOCK_REASON)
     return ALLOW
 
