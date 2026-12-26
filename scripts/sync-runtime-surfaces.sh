@@ -4033,11 +4033,18 @@ main() {
   check_source_counts
   if [ "$AGENT_HOOK_REMOVE" = "1" ] && [ "$APPLY" = "1" ]; then
     # Removal can refuse after publication, leaving the ingress active.
+    local removal_policy_ready=1
     for product in $(selected_products); do
-      sync_agent_hook_handlers "$product" "$(product_live_home "$product")" prepare
+      if ! sync_agent_hook_handlers "$product" "$(product_live_home "$product")" prepare; then
+        warn "handler preparation failed for $product, removing ingress with the current policy"
+        removal_policy_ready=0
+        break
+      fi
     done
-  fi
-  if [ "$AGENT_HOOK_REMOVE" = "1" ] || [ "$APPLY" = "0" ]; then
+    if [ "$removal_policy_ready" = "1" ]; then
+      sync_agent_hook_policy
+    fi
+  elif [ "$APPLY" = "0" ]; then
     sync_agent_hook_policy
   fi
   if [ "$AGENT_HOOK_REMOVE" = "1" ]; then

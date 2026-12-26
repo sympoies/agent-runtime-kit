@@ -889,6 +889,65 @@ setattr(ctypes.CDLL, symbol, fail_exchange)
         retry = self.run_policy_sync(hooks, "--apply", "--agent-hook-remove")
         self.assertEqual(retry.returncode, 0, retry.stderr)
 
+    def install_ingress(self, home: Path, provider: str) -> Path:
+        product = home.name[1:]
+        shutil.rmtree(home / "hooks")
+        for apply in (False, True):
+            result = self.sync_trusted_handlers(REPO_ROOT, product, home, apply=apply)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.run_sync_library(
+            r"""
+source "$1"
+SOURCE_ROOT="$2"
+APPLY=1
+resolve_agent_hook_paths
+prepare_agent_hook_cutover "$FIXTURE_PRODUCT"
+complete_agent_hook_cutover "$FIXTURE_PRODUCT"
+""",
+            extra_env={"FIXTURE_PRODUCT": product},
+        )
+        path = home / provider
+        self.assertIn("dispatch", path.read_text())
+        return path
+
+    def assert_removal_keeps_policy(self, *providers: Path) -> None:
+        source = self.root / "source"
+        write_private(source / "core/hooks/shared/added.py", "new")
+        write_private(
+            source / POLICY_SOURCE.relative_to(REPO_ROOT),
+            self.policy.read_text() + "\n# New policy.\n",
+        )
+        before = self.policy.read_bytes(), self.config.read_bytes()
+        result = self.run_sync_library(
+            r"""
+source "$1"
+resolve_source_root() { :; }
+validate_live_sync_source_root() { :; }
+verify_nils_cli_version_alignment() { :; }
+check_source_counts() { :; }
+main --source-root "$FIXTURE" --no-pull --apply --agent-hook-remove
+""",
+            extra_env={"FIXTURE": str(source)},
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.policy.read_bytes(), self.config.read_bytes()), before)
+        for provider in providers:
+            self.assertFalse(provider.exists(), provider)
+
+    def test_policy_cutover_removal_with_damaged_handlers(self) -> None:
+        codex = self.install_ingress(self.codex_home, "config.toml")
+        claude = self.install_ingress(self.claude_home, "settings.json")
+        missing = self.claude_home / "hooks/block-privileged-containers.py"
+        missing.unlink()
+        self.assert_removal_keeps_policy(codex, claude)
+        self.assertFalse(missing.exists())
+
+    def test_policy_cutover_removal_without_codex_home(self) -> None:
+        claude = self.install_ingress(self.claude_home, "settings.json")
+        shutil.rmtree(self.codex_home)
+        self.assert_removal_keeps_policy(claude)
+
     def test_production_sync_prepares_setup_before_legacy_hook_cleanup(self) -> None:
         result = self.run_sync_library(
             r'''
