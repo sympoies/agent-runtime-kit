@@ -49,7 +49,20 @@
     "tmux -S/tmp/probe.sock -S/tmp/other.sock kill-server",
     "tmux -L '*' kill-server",
     "tmux -L kill-server",
-    "tmux -Lprobe ls; tmux -S \"$socket\" kill-server"
+    "tmux -Lprobe ls; tmux -S \"$socket\" kill-server",
+    "tmux ls\\; kill-server",
+    "tmux kill-server\\; ls",
+    "tmux kill-server\\;",
+    "tmux -L default ls\\; kill-server",
+    "trap 'tmux kill-server' EXIT",
+    "bash -c \"trap -- 'pkill tmux' EXIT\"",
+    "pid=$(pgrep tmux); kill $pid",
+    "for p in $(pgrep tmux); do kill $p; done",
+    "pgrep tmux | while read p; do kill \"${p}\"; done",
+    "pgrep tmux | xargs -I{} sh -c 'kill {}'",
+    "xargs kill < <(pgrep tmux)",
+    "pkill -f tmux-1000",
+    "pkill -f /tmp/tmux-1000/default"
   ],
   "allow": [
     "tmux -Lprobe kill-server",
@@ -75,6 +88,16 @@
     "pkill -x tmux-helper",
     "timeout 5 printf '%s' 'tmux kill-server'",
     "kill $(pgrep -x other); pgrep tmux",
-    "tmux -S \"$sock\" ls"
+    "tmux -S \"$sock\" ls",
+    "tmux -L private ls\\; kill-server",
+    "trap 'tmux -L probe kill-server' EXIT",
+    "pid=$(pgrep unrelated); kill $pid",
+    "pid=$(pgrep tmux); kill $pid2",
+    "for p in $(pgrep unrelated); do kill $p; done",
+    "pgrep unrelated | while read p; do kill $p; done",
+    "pgrep unrelated | xargs -I{} sh -c 'kill {}'",
+    "xargs kill < <(pgrep unrelated)",
+    "ps aux | grep myserver | grep -v tmux | awk '{print $2}' | xargs kill",
+    "kill $(pgrep -f myserver | grep -v tmux)"
   ]
 }

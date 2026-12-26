@@ -174,15 +174,20 @@ absolute private socket throughout.
 
 The classifier also refuses `pkill`, `killall` and pattern-based `kill`
 targeting tmux, including process matches passed through substitutions or
-piped to `xargs`. Listing sessions or processes alone stays available.
+piped to `xargs`. It follows simple assignments, `for` bindings and piped
+`read` variables within the same input. Listing sessions or processes alone
+stays available.
 
 Inspection covers inline shell text, including command chains, shell `-c`
-strings, `eval`, substitutions and shell-executed here-documents. It does
+strings, `eval`, trap actions, substitutions and shell-executed here-documents. It does
 not open files. Direct execution (`./cleanup`), interpreter file arguments
 (`sh cleanup.sh`, `python3 cleanup.py`), sourcing (`.` or `source`), stdin
 redirected from a file and generated scripts run later all escape content
 inspection. Arbitrary subprocesses, dynamically assembled commands, aliases,
 functions and general regular expressions cannot be reliably resolved.
+Other gaps include text piped to a shell, here-strings, `tmux run-shell`,
+PIDs reported by tmux itself, indirect variable references and commands
+followed by an unterminated quote.
 
 ## Finish-line validation
 
