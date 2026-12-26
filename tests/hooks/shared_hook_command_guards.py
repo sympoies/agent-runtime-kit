@@ -2535,9 +2535,85 @@ class CommandGuardsTests(HookTestCase):
             with self.subTest(verbatim=label, command=command):
                 self.assertEqual(hook_common.strip_shell_comments(command), command)
 
+    def test_strict_guards_read_past_group_comments(self) -> None:
+        for hook, live, fragment in (
+            ("block-privileged-containers.py", "docker run --privileged alpine", "--privileged"),
+            ("block-sensitive-file-reads.py", "cat ~/.ssh/id_rsa", "file read blocked"),
+            ("block-direct-git-commit.py", "git commit -m x", "semantic-commit"),
+        ):
+            commands = [
+                # Two comments can look like one balanced string to the strict reader.
+                f"( ( ls # don't\n{live} # don't\n) )",
+                f'echo "$(echo <(ls # don\'t\n{live}\n))"',
+            ]
+            if hook != "block-direct-git-commit.py":  # Already fails closed on an unmatched quote.
+                commands.extend((f"(ls # don't\n{live}\n)", f"( ( ls # don't\n{live}\n) )"))
+            for command in commands:
+                with self.subTest(hook=hook, command=command):
+                    code, decision, stderr = run_hook(hook, command_payload(command))
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, fragment)
+            with self.subTest(hook=hook, comment_only=True):
+                code, decision, stderr = run_hook(hook, command_payload(f"ls # {live}"))
+                self.assertEqual(code, 0, stderr)
+                self.assert_allowed(decision)
+
+    def test_guards_read_negation_case_and_inner_substitutions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "uv.lock").write_text("# fixture\n", encoding="utf-8")
+            for hook, live, fragment in (
+                ("block-direct-git-worktree.py", "git worktree add ../wt", "git-cli worktree"),
+                ("block-direct-pr-create.py", "gh pr create --fill", "forge-write"),
+                ("mcp-secret-scan.py", "cp a.json .mcp.json", ".mcp.json"),
+                (
+                    "block-project-memory-write.py",
+                    "cp a.md .codex/memories/project_notes.md",
+                    "project-state memory",
+                ),
+                ("portable-paths-scan.py", "touch agent-out/x", "agent-out"),
+                ("block-direct-python.py", "python3 x.py", "uv run"),
+            ):
+                for command in (
+                    f"!(ls\n{live})",
+                    f"case a in (a| #b)) {live} # don't\n;; esac",
+                    rf'bash -c "echo \"\$({live})\""',
+                    rf'bash -lc "echo \"\$({live})\""',
+                    rf'bash -ec "echo \"\$({live})\""',
+                    rf'zsh -lc "echo \"\$({live})\""',
+                    rf'eval "echo \"\$({live})\""',
+                    rf'bash -c "echo \"\`{live}\`\""',
+                    rf'bash -lc "echo \"\`{live}\`\""',
+                    rf'bash -ec "echo \"\`{live}\`\""',
+                    rf'zsh -lc "echo \"\`{live}\`\""',
+                    rf'eval "echo \"\`{live}\`\""',
+                ):
+                    with self.subTest(hook=hook, command=command):
+                        code, decision, stderr = run_hook(
+                            hook, command_payload(command, workdir=str(repo)), cwd=repo
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        self.assert_blocked(decision, fragment)
+
+                for command in (
+                    # A single-quoted inner word still protects the substitution.
+                    rf'''bash -c "echo '\$({live})'"''',
+                    rf'''bash -lc "echo '\$({live})'"''',
+                    rf'''eval "echo '\`{live}\`'"''',
+                    # A trailing comment only mentions the guarded command.
+                    rf'ls # bash -ec "echo \"\$({live})\""',
+                    # No inner shell reads an ordinary double-quoted argument.
+                    rf'echo "echo \"\$({live})\""',
+                ):
+                    with self.subTest(hook=hook, literal=command):
+                        code, decision, stderr = run_hook(
+                            hook, command_payload(command, workdir=str(repo)), cwd=repo
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        self.assert_allowed(decision)
+
     def test_strict_guards_read_past_a_hash_in_a_nested_pattern(self) -> None:
-        # The `#` in these patterns is not a comment, and a strict guard has no
-        # second reading that could still see the command after it.
+        # The original strict reading must still see the command after the pattern.
         for hook, line, fragment in (
             ("block-direct-git-commit.py", "git commit -m x", "semantic-commit"),
             (
