@@ -3,19 +3,21 @@
 
 ### Result
 
-- The shared sensitive-read guard checks container inspection and Docker exec
-  before downstream filters.
+- The shared sensitive-read guard checks inspection and exec output for both
+  Docker and Podman before downstream filters.
 
 ### Why / context
 
 - Images can carry environment values too. Only network and volume types permit
   an unformatted inspection. A single recognized field keeps routine health and
-  port queries available.
+  port queries available. Both container guards share a launcher and SSH
+  reader so wrappers cannot hide commands from just one guard.
 
 ### Evidence
 
-- The synthetic hook test reproduced 87 missing refusals before the fix. All
-  nine sensitive-read tests passed afterward.
+- The synthetic hook test reproduced 87 missing refusals initially and 45
+  more during review. All nine sensitive-read tests and both unchanged
+  privileged-container tests passed after the repair.
 
 ### Links
 

@@ -19,10 +19,12 @@ from hook_common import (
     invocation_tokens,
     invocation_without_redirections,
     is_assignment,
+    launcher_candidates,
     nested_shell_payload,
     output_redirect_targets,
     read_payload,
     scoped_simple_commands_with_nested_shells,
+    shell_sources,
     strict_guard_readings,
 )
 
@@ -167,26 +169,36 @@ def exec_prints_environment(words: list[str]) -> bool:
 
 
 def container_environment_read(simple: list[str]) -> bool:
-    name, args = command_words(simple)
-    if name == "ssh":
-        ssh_values = "BbcDEeFIiJLlmOoPpQRSWw"
-        remote = after_options(args, ssh_values)[1:]
-        source = " ".join(after_options(remote, ssh_values))
-        return any(
-            container_environment_read(words)
-            for words, _ in scoped_simple_commands_with_nested_shells(source, strict=True)
-        )
-    if name not in {"docker", "podman"}:
-        return False
+    pending = [simple]
+    seen: set[str] = set()
+    while pending:
+        invocation = invocation_tokens(invocation_without_redirections(pending.pop()))
+        if not invocation:
+            continue
+        for candidate in launcher_candidates(invocation, {"docker", "podman"}):
+            if Path(candidate[0]).name in {"docker", "podman"}:
+                if container_command_prints_environment(candidate[1:]):
+                    return True
+                continue
+            for source in shell_sources(candidate):
+                if source and source not in seen:
+                    seen.add(source)
+                    pending.extend(
+                        words for words, _ in scoped_simple_commands_with_nested_shells(source, strict=True)
+                    )
+    return False
+
+
+def container_command_prints_environment(args: list[str]) -> bool:
     args = after_options(
         args, "cHl", "--config", "--context", "--host", "--log-level",
         "--tlscacert", "--tlscert", "--tlskey", "--connection", "--url",
     )
-    if args[:1] == ["container"]:
+    if args[:1] == ["container"] or args[:2] == ["image", "inspect"]:
         args = args[1:]
     if args[:1] == ["inspect"]:
         return not safe_inspect(args[1:])
-    if name != "docker" or args[:1] != ["exec"]:
+    if args[:1] != ["exec"]:
         return False
     # exec passes argv verbatim. Only a shell inside it interprets a script.
     target = after_options(

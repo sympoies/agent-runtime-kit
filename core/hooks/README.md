@@ -51,13 +51,13 @@ fails closed. It checks files, the shell environment and container output.
   `/proc/<pid>/environ`), and printing a variable whose name ends in `_TOKEN`
   with `echo`, `printf` or `printenv`. Capturing a value with `$(...)` without
   printing it stays allowed.
-- **Container inspections** can include environment values even for images.
-  For Docker and Podman, request one field with `--format` or `-f` for state,
-  health, image, labels or ports. The guard refuses unknown templates and
-  unformatted output except for `--type network` and `--type volume`.
-  It also refuses `docker exec` commands that run `env` or `printenv` to show
-  values. These checks apply through shell strings and SSH, including when
-  the output goes to `grep` or `jq`.
+- **Docker and Podman:** `inspect`, `container inspect` and `image inspect`
+  can include environment values. Use `--format` or `-f` with one recognized
+  field for state, health, image, labels or ports. Only `inspect --type network`
+  and `inspect --type volume` may omit the format. The guard also refuses
+  `exec` and `container exec` commands that print values with `env` or
+  `printenv`, including in a shell string. It checks the source command even
+  when the output goes to `grep` or `jq`.
 
 Plain `env | cut -d= -f1` is allowed too, but it shows later lines of a
 multi-line value in full. The NUL-separated form below does not.
@@ -73,8 +73,10 @@ multi-line value in full. The NUL-separated form below does not.
 
 The handler does not read file contents, and its diagnostic names no path or
 value. Other tools, including `grep -c`, are outside this narrow command guard.
-This is not a general shell sandbox: scripts, dynamic shell expressions, remote
-commands and other ways of reading values require the caller's usual care.
+The container checks follow shell strings, launchers such as `timeout` and
+`stdbuf`, and SSH commands, including `ssh $OPTS host ...`. They do not read
+script files, evaluate arbitrary shell expressions, or cover Compose commands
+or direct engine API calls.
 
 By default the path patterns are `*.env`, `*.enc.*`, and `~/.ssh/*` except
 `config`, `known_hosts` and `*.pub`. A pattern that starts with `!` is an

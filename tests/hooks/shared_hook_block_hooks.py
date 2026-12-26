@@ -141,7 +141,21 @@ class BlockHooksTests(HookTestCase):
                 "--format='{{.}}' ", "-f'{{json .}}' ",
             )
         ]
+        dumps.extend(
+            f"{engine} image inspect {options}sample"
+            for engine in ("docker", "podman")
+            for options in ("", "--format '{{json .Config}}' ", "-f '{{.Config.Env}}' ")
+        )
         dumps.extend((
+            "timeout 10 docker inspect sample",
+            "timeout 5 docker exec sample env",
+            "stdbuf -oL docker inspect sample",
+            "timeout 10 ssh host docker inspect sample",
+            "ssh host 'timeout 5 docker inspect sample'",
+            "ssh $OPTS host docker inspect sample",
+            "podman exec sample env",
+            "podman exec sample printenv",
+            "podman container exec sample env",
             "docker exec sample env",
             "docker exec sample printenv",
             "docker inspect --type image sample",
@@ -177,6 +191,9 @@ class BlockHooksTests(HookTestCase):
                 "docker inspect -f '{{.State.Status}}' sample",
                 "docker container inspect sample --format='{{.State.Health.Status}}'",
                 "podman inspect -f '{{.Image}}' sample",
+                "docker image inspect -f '{{json .Config.Labels}}' sample",
+                "podman image inspect --format '{{.Labels}}' sample",
+                "timeout 10 docker ps",
                 "docker inspect -f'{{.Config.Image}}' sample",
                 "docker inspect --format '{{json .Config.Labels}}' sample",
                 "docker inspect -f '{{index .Config.Labels \"app.name\"}}' sample",
