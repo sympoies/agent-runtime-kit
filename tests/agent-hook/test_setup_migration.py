@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -719,7 +720,10 @@ ensure_home_prompt() { :; }
 render_product() { :; }
 reset_codex_managed_agents_root() { :; }
 prepare_agent_hook_cutover() { :; }
-remove_agent_hook_cutover() { echo "remove $1"; }
+remove_agent_hook_cutover() {
+    echo "remove $1"
+    if [ "$FAIL_AT" = "remove-$1" ]; then return 73; fi
+}
 install_product() { :; }
 prune_product() { :; }
 sync_product_activation() { :; }
@@ -779,6 +783,62 @@ main --source-root "$FIXTURE" """ + shlex.join(args),
         for home in (self.codex_home, self.claude_home):
             self.assertFalse((home / "hooks/retired.py").exists())
 
+    def test_policy_cutover_keeps_live_path_during_replacement(self) -> None:
+        hooks = self.seed_handlers("keep.py", "retired.py")
+        (hooks / "retired.py").rename(hooks / "added.py")
+        # Python audits rename and replace immediately before each operation.
+        # A two-rename swap leaves keep.py missing at the second event.
+        write_private(self.root / "sitecustomize.py", """
+import sys
+from pathlib import Path
+
+def check_live(event, args):
+    if event == "os.rename":
+        for product in (".codex", ".claude"):
+            handler = Path.home() / product / "hooks/keep.py"
+            if not handler.is_file():
+                raise AssertionError(f"missing live handler: {handler}")
+        print("checked live handlers at rename", file=sys.stderr)
+
+sys.addaudithook(check_live)
+""")
+        self.env["PYTHONPATH"] = str(self.root)
+        result = self.run_policy_sync(hooks, "--apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("checked live handlers at rename", result.stderr)
+        for home in (self.codex_home, self.claude_home):
+            self.assertTrue((home / "hooks/added.py").is_file())
+            self.assertFalse((home / "hooks/retired.py").exists())
+
+    def test_policy_cutover_failed_exchange_preserves_live_tree_and_policy(self) -> None:
+        hooks = self.seed_handlers("keep.py")
+        write_private(hooks / "added.py", "new")
+
+        def snapshot():
+            return {
+                path: (path.stat().st_ino, path.stat().st_mode, path.read_bytes())
+                for path in (self.policy, self.config, *self.home.glob("*/hooks/*"))
+            }
+
+        before = snapshot()
+        write_private(self.root / "sitecustomize.py", """
+import ctypes
+import errno
+import sys
+
+def fail_exchange(*args):
+    ctypes.set_errno(errno.EIO)
+    return -1
+
+symbol = "renamex_np" if sys.platform == "darwin" else "renameat2"
+setattr(ctypes.CDLL, symbol, fail_exchange)
+""")
+        self.env["PYTHONPATH"] = str(self.root)
+        result = self.run_policy_sync(hooks, "--apply")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"OSError: [Errno {errno.EIO}]", result.stderr)
+        self.assertEqual(snapshot(), before)
+
     def test_policy_cutover_single_product_only_updates_selected_handlers(self) -> None:
         hooks = self.seed_handlers("keep.py")
         for selected, other in (
@@ -795,21 +855,39 @@ main --source-root "$FIXTURE" """ + shlex.join(args),
                 self.assertTrue((selected / "hooks" / name).is_file())
                 self.assertFalse((other / "hooks" / name).exists())
 
-    def test_policy_cutover_dry_run_and_ingress_removal_leave_handlers_alone(self) -> None:
+    def test_policy_cutover_dry_run_leaves_handlers_and_policy_alone(self) -> None:
         hooks = self.seed_handlers("keep.py")
         write_private(hooks / "keep.py", "new")
         write_private(hooks / "added.py", "new")
         before = self.policy.read_bytes(), self.config.read_bytes()
-        preview = self.run_policy_sync(hooks, "--dry-run")
-        self.assertEqual(preview.returncode, 0, preview.stderr)
-        self.assertEqual(before, (self.policy.read_bytes(), self.config.read_bytes()))
-        self.assertEqual(preview.stdout.count("trusted agent-hook handlers dry-run:"), 2)
-        removal = self.run_policy_sync(hooks, "--apply", "--agent-hook-remove")
-        self.assertEqual(removal.returncode, 0, removal.stderr)
+        for args in ((), ("--agent-hook-remove",)):
+            preview = self.run_policy_sync(hooks, "--dry-run", *args)
+            self.assertEqual(preview.returncode, 0, preview.stderr)
+            self.assertEqual(before, (self.policy.read_bytes(), self.config.read_bytes()))
+            if not args:
+                self.assertEqual(preview.stdout.count("trusted agent-hook handlers dry-run:"), 2)
+            for home in (self.codex_home, self.claude_home):
+                self.assertEqual((home / "hooks/keep.py").read_text(), "old")
+                self.assertFalse((home / "hooks/added.py").exists())
+
+    def test_policy_cutover_ingress_removal_prepares_handlers_before_publication(self) -> None:
+        hooks = self.seed_handlers("keep.py")
+        write_private(hooks / "keep.py", "new")
+        write_private(hooks / "added.py", "new")
+        removal = self.run_policy_sync(
+            hooks, "--apply", "--agent-hook-remove", fail_at="remove-claude"
+        )
+        self.assertEqual(removal.returncode, 73, removal.stderr)
+        self.assertIn('handler_id = "added"', self.policy.read_text())
         for home in (self.codex_home, self.claude_home):
-            self.assertIn(f"remove {home.name[1:]}", removal.stdout)
-            self.assertEqual((home / "hooks/keep.py").read_text(), "old")
-            self.assertFalse((home / "hooks/added.py").exists())
+            with self.subTest(product=home.name):
+                self.assertIn(f"remove {home.name[1:]}", removal.stdout)
+                self.assertTrue((home / "at-publication/added.py").is_file())
+                self.assertEqual((home / "hooks/added.py").read_text(), "new")
+                self.assertEqual((home / "hooks/keep.py").read_text(), "new")
+
+        retry = self.run_policy_sync(hooks, "--apply", "--agent-hook-remove")
+        self.assertEqual(retry.returncode, 0, retry.stderr)
 
     def test_production_sync_prepares_setup_before_legacy_hook_cleanup(self) -> None:
         result = self.run_sync_library(

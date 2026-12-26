@@ -4031,6 +4031,12 @@ main() {
 
   pull_source "$@"
   check_source_counts
+  if [ "$AGENT_HOOK_REMOVE" = "1" ] && [ "$APPLY" = "1" ]; then
+    # Removal can refuse after publication, leaving the ingress active.
+    for product in $(selected_products); do
+      sync_agent_hook_handlers "$product" "$(product_live_home "$product")" prepare
+    done
+  fi
   if [ "$AGENT_HOOK_REMOVE" = "1" ] || [ "$APPLY" = "0" ]; then
     sync_agent_hook_policy
   fi
