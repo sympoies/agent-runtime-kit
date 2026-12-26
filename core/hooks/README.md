@@ -157,6 +157,46 @@ authentication and authorization remain the final boundary. Any downstream
 runtime that copies these shared hooks must mirror the contract and fixtures;
 this repository has no separate downstream deployment owner.
 
+## Tmux cleanup
+
+`block-unsafe-tmux-cleanup.py` classifies Codex and Claude Bash commands.
+Registration is pending [handler admission](https://github.com/sympoies/nils-cli/issues/5192)
+on all managed hosts. An unknown handler ID invalidates the policy bundle.
+
+An inherited `TMUX` can select the caller's server even when `TMUX_TMPDIR`
+points elsewhere. For a private probe, use
+`crates/agent-session/scripts/tmux_probe.py` in nils-cli. Server cleanup
+requires one explicit, statically resolved, non-default `-L` label or `-S`
+socket on that invocation. Repeated selectors, a socket named `default`
+and environment changes alone do not qualify. The guard cannot verify socket
+ownership or resolve symlinks. For live probes, unset `TMUX` and use an
+absolute private socket throughout.
+
+The classifier also refuses `pkill`, `killall` and pattern-based `kill`
+targeting tmux, including process matches passed through substitutions or
+piped to `xargs`. Within the same input it follows simple assignments
+(including those after shell control words), `for` bindings and piped
+`read` variables. Listing sessions or processes alone stays available.
+
+The guard does not reliably track process IDs through `local`, `export`,
+`declare`, `readonly` or `typeset` assignments, arrays or `mapfile`. It can
+also miss a loop fed by process substitution
+(`while read p; do kill $p; done < <(pgrep tmux)`) or a shell that receives
+positional arguments from `xargs` (`pgrep tmux | xargs sh -c 'kill "$@"' _`).
+It retains a possible tmux match for a variable throughout the input, so reusing
+that variable for a fixed PID can cause a false refusal.
+
+Inspection covers inline shell text, including command chains, shell `-c`
+strings, `eval`, trap actions, substitutions and shell-executed here-documents. It does
+not open files. Direct execution (`./cleanup`), interpreter file arguments
+(`sh cleanup.sh`, `python3 cleanup.py`), sourcing (`.` or `source`), stdin
+redirected from a file and generated scripts run later all escape content
+inspection. Arbitrary subprocesses, dynamically assembled commands, aliases,
+functions and general regular expressions cannot be reliably resolved.
+Other gaps include text piped to a shell, here-strings, `tmux run-shell`,
+PIDs reported by tmux itself, indirect variable references and commands
+followed by an unterminated quote.
+
 ## Finish-line validation
 
 The finish-line hooks read each repository's declared validation contract
