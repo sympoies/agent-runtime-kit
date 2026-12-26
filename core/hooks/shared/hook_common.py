@@ -4889,6 +4889,14 @@ class _CommentStripper:
         return "".join(out)
 
 
+def strict_guard_readings(command: str) -> Iterator[str]:
+    """Judge the original first. Never mix scopes or counts across readings."""
+    yield command
+    stripped = strip_shell_comments(command)
+    if stripped != command:
+        yield stripped
+
+
 def strip_shell_comments(command: str) -> str:
     """Return ``command`` without what a shell reads as a comment.
 

@@ -35,6 +35,7 @@ from hook_common import (
     scoped_simple_commands_with_nested_shells,
     shell_tokens,
     simple_commands_with_nested_shells,
+    strict_guard_readings,
 )
 
 BLOCK_REASON = "Do not use git commit directly. Use semantic-commit instead."
@@ -571,9 +572,10 @@ def git_commit_block_reason(command: str) -> str:
 
 def main() -> int:
     command = command_from(read_payload())
-    reason = git_commit_block_reason(command) if command else ""
-    if reason:
-        emit_block(reason)
+    for source in strict_guard_readings(command):
+        if source and (reason := git_commit_block_reason(source)):
+            emit_block(reason)
+            break
     return ALLOW
 
 

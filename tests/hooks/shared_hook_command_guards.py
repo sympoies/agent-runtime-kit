@@ -2535,9 +2535,31 @@ class CommandGuardsTests(HookTestCase):
             with self.subTest(verbatim=label, command=command):
                 self.assertEqual(hook_common.strip_shell_comments(command), command)
 
+    def test_strict_guards_read_past_group_comments(self) -> None:
+        for hook, live, fragment in (
+            ("block-privileged-containers.py", "docker run --privileged alpine", "--privileged"),
+            ("block-sensitive-file-reads.py", "cat ~/.ssh/id_rsa", "file read blocked"),
+            ("block-direct-git-commit.py", "git commit -m x", "semantic-commit"),
+        ):
+            commands = [
+                # Two comments can look like one balanced string to the strict reader.
+                f"( ( ls # don't\n{live} # don't\n) )",
+                f'echo "$(echo <(ls # don\'t\n{live}\n))"',
+            ]
+            if hook != "block-direct-git-commit.py":  # Already fails closed on an unmatched quote.
+                commands.extend((f"(ls # don't\n{live}\n)", f"( ( ls # don't\n{live}\n) )"))
+            for command in commands:
+                with self.subTest(hook=hook, command=command):
+                    code, decision, stderr = run_hook(hook, command_payload(command))
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_blocked(decision, fragment)
+            with self.subTest(hook=hook, comment_only=True):
+                code, decision, stderr = run_hook(hook, command_payload(f"ls # {live}"))
+                self.assertEqual(code, 0, stderr)
+                self.assert_allowed(decision)
+
     def test_strict_guards_read_past_a_hash_in_a_nested_pattern(self) -> None:
-        # The `#` in these patterns is not a comment, and a strict guard has no
-        # second reading that could still see the command after it.
+        # The original strict reading must still see the command after the pattern.
         for hook, line, fragment in (
             ("block-direct-git-commit.py", "git commit -m x", "semantic-commit"),
             (

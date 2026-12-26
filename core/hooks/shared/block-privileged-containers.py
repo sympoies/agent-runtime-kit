@@ -25,6 +25,7 @@ from hook_common import (
     nested_shell_payload,
     read_payload,
     scoped_simple_commands_with_nested_shells,
+    strict_guard_readings,
     shell_c_payload,
 )
 
@@ -187,7 +188,9 @@ def runs_privileged_container(command: str) -> bool:
 
 def main() -> int:
     command = command_from(read_payload())
-    if runs_privileged_container(command):
+    if "--privileged" in command and any(
+        runs_privileged_container(source) for source in strict_guard_readings(command)
+    ):
         emit_block(BLOCK_REASON)
     return ALLOW
 
