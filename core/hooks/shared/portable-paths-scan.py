@@ -90,6 +90,7 @@ from hook_common import (
     emit_block,
     patch_text_candidates,
     read_payload,
+    refusal_before_substitutions,
     tool_input_dict,
 )
 
@@ -305,22 +306,30 @@ def hook_contents_to_scan(payload: dict[str, Any]) -> list[tuple[str, str]]:
     return contents
 
 
-def run_hook_mode(payload: dict[str, Any], *, skip_portable_paths: bool) -> int:
+def hook_block_reason(payload: dict[str, Any], *, skip_portable_paths: bool) -> str | None:
     # Artifact routing runs first and is not covered by the portable-paths
     # escape hatch; the two checks only share a process, not a switch.
     reason = artifact_routing_block_reason(payload)
     if reason is not None:
-        emit_block(reason)
-        return ALLOW
+        return reason
 
     if skip_portable_paths:
-        return ALLOW
+        return None
 
     hits: list[Hit] = []
     for file_path, content in hook_contents_to_scan(payload):
         hits.extend(scan_content(file_path, content))
     if hits:
-        emit_block(BLOCK_TEMPLATE.format(hits=format_hits(hits)))
+        return BLOCK_TEMPLATE.format(hits=format_hits(hits))
+    return None
+
+
+def run_hook_mode(payload: dict[str, Any], *, skip_portable_paths: bool) -> int:
+    reason = refusal_before_substitutions(
+        lambda: hook_block_reason(payload, skip_portable_paths=skip_portable_paths)
+    )
+    if reason is not None:
+        emit_block(reason)
     return ALLOW
 
 

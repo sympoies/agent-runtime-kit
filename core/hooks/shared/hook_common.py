@@ -12,6 +12,8 @@ stays in `targets/<product>/`.
 
 from __future__ import annotations
 
+import collections
+import contextlib
 import fcntl
 import functools
 import hashlib
@@ -25,7 +27,8 @@ import subprocess
 import sys
 import tempfile
 import stat
-from collections.abc import Callable, Iterable, Mapping
+import time
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple
 
@@ -4467,6 +4470,8 @@ def reset_handler_state() -> None:
     """Keep process-local parser state scoped to one handler invocation."""
     global _command_substitution_ids
     _command_substitution_ids = itertools.count()
+    global _substitution_reading_spent
+    _substitution_reading_spent = 0.0
     _transcript_workdir_result.cache_clear()
     _pending_outer_call_workdir_result.cache_clear()
 
@@ -7208,12 +7213,256 @@ def _touch_targets_from_invocation(invocation: list[str], cwd: str = "") -> list
     return targets
 
 
+# CPU seconds that one handler run can spend on the added reading of command
+# substitution bodies. A guard that passes its deadline can allow the command,
+# and the cost of this reading grows with each level of nesting.
+_SUBSTITUTION_READING_CPU_SECONDS = 0.5
+_substitution_reading_spent = 0.0
+_substitution_reading_started: float | None = None
+# Each here-document operator costs a read of its whole line, so a parsing step
+# on a long line with many of them costs far more than the text is long, and it
+# cannot stop at the time limit. This is the most operators times line length
+# that the added reading takes on; real commands stay far below it.
+_SUBSTITUTION_READING_HEREDOC_WORK = 200_000
+
+
+# None during normal reading. During the first pass, record whether any
+# command reached the point where the readers would inspect substitutions.
+_substitution_deferred: bool | None = None
+
+
+def refusal_before_substitutions(check: Callable[[], str | None]) -> str | None:
+    """Give both portable paths checks a chance to refuse before extra parsing.
+
+    This guard only warns on timeout. Even splitting out substitution bodies
+    can exhaust its deadline before the reader can check its CPU budget.
+    """
+    global _substitution_deferred
+    previous = _substitution_deferred
+    _substitution_deferred = False
+    try:
+        reason = check()
+        deferred = _substitution_deferred
+    finally:
+        _substitution_deferred = previous
+    if reason is None and deferred:
+        return check()
+    return reason
+
+
+@contextlib.contextmanager
+def _substitution_reading() -> Iterator[None]:
+    """Count the CPU time of this block, once if blocks are nested."""
+    global _substitution_reading_spent, _substitution_reading_started
+    if _substitution_reading_started is not None:
+        yield
+        return
+    _substitution_reading_started = time.process_time()
+    try:
+        yield
+    finally:
+        _substitution_reading_spent += (
+            time.process_time() - _substitution_reading_started
+        )
+        _substitution_reading_started = None
+
+
+def _substitution_reading_time_left() -> bool:
+    spent = _substitution_reading_spent
+    if _substitution_reading_started is not None:
+        spent += time.process_time() - _substitution_reading_started
+    return spent < _SUBSTITUTION_READING_CPU_SECONDS
+
+
+def _heredoc_work(command: str) -> int:
+    """Return the sum over command lines of ``<<`` count times line length."""
+    lines = command.replace("\r\n", "\n").replace("\\\n", "").split("\n")
+    return sum(line.count("<<") * len(line) for line in lines)
+
+
+def _number_here_documents(
+    text: str, *, by_line: bool, marker: str = "", has_bodies: bool = True
+) -> tuple[str, dict[str, int], int]:
+    """Number the here-document operators of ``text`` in the order they open.
+
+    Return the command lines with ``marker`` and the number as one more word
+    before each operator, the number of the operator whose body holds each
+    substitution placeholder, and the count of operators. Text that already
+    has no bodies is read with ``has_bodies=False``. Lines are read once, as
+    ``strip_heredoc_bodies`` reads them.
+    """
+    lines = text.split("\n")
+    scan_lines = lines if by_line else _hide_quoted_heredoc_operators(text).split("\n")
+    marked: list[str] = []
+    owners: dict[str, int] = {}
+    # Delimiter, tabs stripped, body run as a script, operator number.
+    open_bodies: collections.deque[tuple[str, bool, bool, int]] = collections.deque()
+    count = 0
+    raw_parts: list[str] = []
+    scan_parts: list[str] = []
+    for raw, scan_line in zip(lines, scan_lines):
+        line = raw.rstrip("\r")
+        if open_bodies:
+            delimiter, strip_tabs, script, number = open_bodies[0]
+            if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                open_bodies.popleft()
+                continue
+            if not script:
+                for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(line):
+                    owners[match.group(0)] = number
+                continue
+        scanned = scan_line.rstrip("\r")
+        if _line_has_unquoted_continuation(scanned):
+            raw_parts.append(line[:-1])
+            scan_parts.append(scanned[:-1])
+            continue
+        logical_line = "".join([*raw_parts, line])
+        operators = _heredoc_delimiters_on_line("".join([*scan_parts, scanned]))
+        raw_parts, scan_parts = [], []
+        pieces, copied, opened = [], 0, []
+        for delimiter, strip_tabs, script, _quoted, start in operators:
+            pieces += [logical_line[copied:start], f" {marker}{count} "]
+            copied = start
+            if has_bodies:
+                opened.append((delimiter, strip_tabs, script, count))
+            count += 1
+        marked.append("".join([*pieces, logical_line[copied:]]))
+        # The bodies of this line come before those of a script that holds it.
+        open_bodies.extendleft(reversed(opened))
+    marked.extend(raw_parts)
+    return "\n".join(marked), owners, count
+
+
+def _commands_with_directories(
+    text: str, cwd: str, made: list[str], marker: str
+) -> Iterator[tuple[list[str], str, int]]:
+    """Yield each simple command with the directory that it starts in.
+
+    ``mkdir`` directories are appended to ``made``, and each command comes with
+    the number of entries that ``made`` has then. A copy of the directories for
+    each command would cost commands times directories. Words that start with
+    ``marker`` are not part of the command. The walk stops when the CPU time of
+    the added reading is used up.
+    """
+    current: list[str] = []
+    for token in [*shell_tokens(normalize_command_separators(text)), ";"]:
+        if not is_shell_separator(token):
+            current.append(token)
+            continue
+        if not current:
+            continue
+        if not _substitution_reading_time_left():
+            return
+        yield current, cwd, len(made)
+        if token in {";", "&&"}:
+            invocation = invocation_tokens(
+                [word for word in current if not (marker and word.startswith(marker))]
+            )
+            made.extend(_mkdir_created_dirs_from_invocation(invocation, cwd))
+            cwd = _cd_target_from_invocation(invocation, cwd) or cwd
+        current = []
+
+
+def _substitution_sites(
+    command: str,
+    *,
+    seen: set[tuple],
+    reading: tuple,
+    by_line: bool,
+    cwd: str,
+    known_dirs: set[str] | frozenset[str] | None = None,
+) -> Iterator[tuple[str, str, frozenset[str]]]:
+    """Yield each command substitution body that the shell runs in ``command``.
+
+    The write readers read each body as one more command, so a write is seen
+    in a quoted or backtick substitution too. Each body comes with the
+    directory, and the directories made by ``mkdir``, at the command that
+    holds it or that opens its here-document.
+
+    ``reading`` names the caller's reading. A body that ``seen`` already has
+    for that reading is left out, so the joined readings do not multiply with
+    each level of nesting.
+
+    This reading is only added to the others, so it stops when its CPU time is
+    used up. The caller reads each body while this generator waits, so that
+    time counts too.
+    """
+    global _substitution_deferred
+    if "$(" not in command and "`" not in command:
+        return
+    if _substitution_deferred is not None:
+        _substitution_deferred = True
+        return
+    if not _substitution_reading_time_left():
+        return
+    if _heredoc_work(command) > _SUBSTITUTION_READING_HEREDOC_WORK:
+        return
+    with _substitution_reading():
+        inherited = frozenset(known_dirs or ())
+        try:
+            rewritten, bodies = extract_command_substitutions(command)
+        except (_SubstitutionTooDeep, RecursionError):
+            return
+        unplaced = dict(bodies)
+        stripped = strip_heredoc_bodies(rewritten, by_line=by_line)
+        marker, owners = "", {}
+        if "<<" in rewritten:
+            # Random, so that no word of the command can pass for it.
+            marker = f"__heredoc_{secrets.token_hex(8)}_"
+            _, owners, count = _number_here_documents(rewritten, by_line=by_line)
+            marked, _, kept = _number_here_documents(
+                stripped, by_line=by_line, marker=marker, has_bodies=False
+            )
+            # The numbers name the same operators only if none was dropped.
+            if count == kept:
+                stripped = marked
+            else:
+                marker, owners = "", {}
+        # The directories at a command: its cwd, and how many of the ``mkdir``
+        # directories the walk had made then.
+        sites: list[tuple[str, tuple[str, int]]] = []
+        at_operator: dict[int, tuple[str, int]] = {}
+        made: list[str] = []
+        directories = (cwd, 0)
+        for words, at, count in _commands_with_directories(stripped, cwd, made, marker):
+            directories = (at, count)
+            for word in words:
+                if marker and word.startswith(marker):
+                    at_operator[int(word[len(marker):])] = directories
+                    continue
+                for match in _COMMAND_SUBSTITUTION_PLACEHOLDER_RE.finditer(word):
+                    body = unplaced.pop(match.group(0), None)
+                    if body is not None:
+                        sites.append((body, directories))
+        # A body in a here-document takes the directories at its operator.
+        # Other bodies that are not in a word take those at the last command.
+        sites.extend(
+            (body, at_operator.get(owners.get(placeholder), directories))
+            for placeholder, body in unplaced.items()
+        )
+    # The last set of directories that was built, for the next body to use.
+    built, known = 0, inherited
+    for body, (at, count) in sites:
+        if not _substitution_reading_time_left():
+            return
+        with _substitution_reading():
+            if count != built:
+                built, known = count, inherited.union(made[:count])
+            # The hash, so that ``seen`` keeps no set of directories alive.
+            key = (*reading, by_line, body, at, hash(known))
+            if key not in seen:
+                seen.add(key)
+                yield body, at, known
+
+
 def bash_path_creation_targets(
     command: str,
     *,
     directories_only: bool = False,
     by_line: bool = False,
     strip_comments: bool = False,
+    cwd: str = "",
+    seen: set[tuple] | None = None,
 ) -> list[str]:
     """Return paths a command brings into existence without writing content.
 
@@ -7223,6 +7472,7 @@ def bash_path_creation_targets(
     point for a guard that owns *where a directory may exist* rather than what
     lands inside it.
     """
+    seen = set() if seen is None else seen
     if strip_comments:
         command = strip_shell_comments(command)
     targets: list[str] = []
@@ -7235,6 +7485,8 @@ def bash_path_creation_targets(
                     directories_only=directories_only,
                     by_line=by_line,
                     strip_comments=True,
+                    cwd=cwd,
+                    seen=seen,
                 )
             )
     if not by_line and by_line_reading_differs(command):
@@ -7244,9 +7496,27 @@ def bash_path_creation_targets(
                 directories_only=directories_only,
                 by_line=True,
                 strip_comments=strip_comments,
+                cwd=cwd,
+                seen=seen,
             )
         )
-    cwd = ""
+    for body, body_cwd, _known in _substitution_sites(
+        command,
+        seen=seen,
+        reading=(directories_only, strip_comments),
+        by_line=by_line,
+        cwd=cwd,
+    ):
+        targets.extend(
+            bash_path_creation_targets(
+                body,
+                directories_only=directories_only,
+                by_line=by_line,
+                strip_comments=strip_comments,
+                cwd=body_cwd,
+                seen=seen,
+            )
+        )
     current: list[str] = []
 
     def flush(separator: str | None) -> None:
@@ -7265,6 +7535,7 @@ def bash_path_creation_targets(
                     directories_only=directories_only,
                     by_line=by_line,
                     strip_comments=strip_comments,
+                    seen=seen,
                 )
             )
         if separator in {";", "&&"}:
@@ -7287,7 +7558,12 @@ def bash_copy_style_write_targets(
     non_regular_source_root: Path | None = None,
     by_line: bool = False,
     strip_comments: bool = False,
+    cwd: str = "",
+    known_dirs: set[str] | None = None,
+    seen: set[tuple] | None = None,
 ) -> list[str]:
+    known_dirs = set(known_dirs or ())
+    seen = set() if seen is None else seen
     if strip_comments:
         command = strip_shell_comments(command)
     targets: list[str] = []
@@ -7300,6 +7576,9 @@ def bash_copy_style_write_targets(
                     non_regular_source_root=non_regular_source_root,
                     by_line=by_line,
                     strip_comments=True,
+                    cwd=cwd,
+                    known_dirs=known_dirs,
+                    seen=seen,
                 )
             )
     if not by_line and by_line_reading_differs(command):
@@ -7309,10 +7588,30 @@ def bash_copy_style_write_targets(
                 non_regular_source_root=non_regular_source_root,
                 by_line=True,
                 strip_comments=strip_comments,
+                cwd=cwd,
+                known_dirs=known_dirs,
+                seen=seen,
             )
         )
-    known_dirs: set[str] = set()
-    cwd = ""
+    for body, body_cwd, body_known_dirs in _substitution_sites(
+        command,
+        seen=seen,
+        reading=(strip_comments,),
+        by_line=by_line,
+        cwd=cwd,
+        known_dirs=known_dirs,
+    ):
+        targets.extend(
+            bash_copy_style_write_targets(
+                body,
+                non_regular_source_root=non_regular_source_root,
+                by_line=by_line,
+                strip_comments=strip_comments,
+                cwd=body_cwd,
+                known_dirs=body_known_dirs,
+                seen=seen,
+            )
+        )
     current: list[str] = []
 
     def flush(separator: str | None) -> None:
@@ -7336,6 +7635,7 @@ def bash_copy_style_write_targets(
                     non_regular_source_root=non_regular_source_root,
                     by_line=by_line,
                     strip_comments=strip_comments,
+                    seen=seen,
                 )
             )
         if separator in {";", "&&"}:
@@ -7397,12 +7697,11 @@ def _literal_stdout_from_tokens(tokens: list[str]) -> str:
 
 
 def _record_literal_bash_writes(
-    command: str, by_line: bool = False
+    command: str, by_line: bool = False, cwd: str = ""
 ) -> list[tuple[str, str]]:
     writes: list[tuple[str, str]] = []
     current: list[str] = []
     piped_content: str | None = None
-    cwd = ""
 
     def flush(separator: str | None) -> None:
         nonlocal current, piped_content, cwd
@@ -7547,9 +7846,12 @@ def _bash_write_operations(
     max_depth: int = 5,
     by_line: bool = False,
     strip_comments: bool = False,
+    cwd: str = "",
+    seen: set[tuple] | None = None,
 ) -> list[tuple[str, str]]:
     if depth > max_depth:
         return []
+    seen = set() if seen is None else seen
     if strip_comments:
         command = strip_shell_comments(command)
     writes: list[tuple[str, str]] = []
@@ -7558,19 +7860,46 @@ def _bash_write_operations(
         if stripped != command:
             writes.extend(
                 _bash_write_operations(
-                    stripped, depth=depth, by_line=by_line, strip_comments=True
+                    stripped,
+                    depth=depth,
+                    by_line=by_line,
+                    strip_comments=True,
+                    cwd=cwd,
+                    seen=seen,
                 )
             )
     scan_text = command
     if not by_line and by_line_reading_differs(command):
         writes.extend(
             _bash_write_operations(
-                command, depth=depth, by_line=True, strip_comments=strip_comments
+                command,
+                depth=depth,
+                by_line=True,
+                strip_comments=strip_comments,
+                cwd=cwd,
+                seen=seen,
             )
         )
         scan_text = _hide_quoted_heredoc_operators(command)
+    for body, body_cwd, _known in _substitution_sites(
+        command,
+        seen=seen,
+        reading=(depth, strip_comments),
+        by_line=by_line,
+        cwd=cwd,
+    ):
+        writes.extend(
+            _bash_write_operations(
+                body,
+                depth=depth,
+                by_line=by_line,
+                strip_comments=strip_comments,
+                cwd=body_cwd,
+                seen=seen,
+            )
+        )
     writes.extend(_record_heredoc_bash_writes(scan_text, depth))
-    writes.extend(_record_literal_bash_writes(command, by_line))
+    writes.extend(_record_literal_bash_writes(command, by_line, cwd))
     text = _strip_heredocs_for_parse(command, True, by_line)
     for tokens in _split_simple_commands(text):
         payload = nested_shell_payload(invocation_tokens(tokens))
@@ -7581,6 +7910,7 @@ def _bash_write_operations(
                     depth=depth + 1,
                     by_line=by_line,
                     strip_comments=strip_comments,
+                    seen=seen,
                 )
             )
     return writes

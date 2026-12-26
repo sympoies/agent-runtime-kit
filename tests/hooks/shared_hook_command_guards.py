@@ -2599,6 +2599,228 @@ class CommandGuardsTests(HookTestCase):
                         self.assertEqual(code, 0, stderr)
                         self.assert_blocked(decision, fragment)
 
+    def test_write_readers_see_writes_in_command_substitutions(self) -> None:
+        readers = (
+            (
+                lambda command: [p for p, _ in hook_common.bash_write_operations(command)],
+                "echo hi > {}",
+            ),
+            (hook_common.bash_copy_style_write_targets, "cp a {}"),
+            (hook_common.bash_path_creation_targets, "touch {}"),
+        )
+
+        def read_as_one_run(reader, command):
+            hook_common.reset_handler_state()
+            return reader(command)
+
+        for reader, write in readers:
+            live = write.format("/repo/x")
+            for command in (
+                f'echo "$({live})"',
+                f'a="$({live})"',
+                f"echo `{live}`",
+                f'echo "`{live}`"',
+                f'echo "$(echo "$({live})")"',
+                f"bash -c 'echo \"$({live})\"'",
+                f'cat <<EOF\n$({live})\nEOF',
+            ):
+                with self.subTest(command=command):
+                    self.assertIn("/repo/x", read_as_one_run(reader, command))
+            relative = write.format("x")
+            for command in (
+                f'cd /repo && echo "$({relative})"',
+                f'echo "$(cd /repo && {relative})"',
+                f"cd /repo; echo `{relative}`",
+            ):
+                with self.subTest(command=command):
+                    self.assertIn("/repo/x", read_as_one_run(reader, command))
+            for command in (
+                f"echo '$({live})'",
+                f'echo "\\$({live})"',
+                f"echo '`{live}`'",
+                f'echo "\\`{live}\\`"',
+                f"cat <<'EOF'\n$({live})\nEOF",
+                f'git commit -m "$(cat <<\'EOF\'\n`{live}`\nEOF\n)"',
+            ):
+                with self.subTest(literal=command):
+                    self.assertEqual(read_as_one_run(reader, command), [])
+
+    def test_write_guards_refuse_writes_in_command_substitutions(self) -> None:
+        secret = "sk-ant-abcdefghijklmnopqrstuvwxyz"
+        memory = ".codex/memories/project_notes.md"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            for hook, live, fragment in (
+                ("mcp-secret-scan.py", f"echo {secret} > .mcp.json", ".mcp.json"),
+                ("mcp-secret-scan.py", "cp a.json .mcp.json", ".mcp.json"),
+                (
+                    "block-project-memory-write.py",
+                    f"echo hi > {memory}",
+                    "project-state memory",
+                ),
+                (
+                    "block-project-memory-write.py",
+                    f"cp a.md {memory}",
+                    "project-state memory",
+                ),
+                (
+                    "portable-paths-scan.py",
+                    "echo /home/example/project > docs/note.md",
+                    "portable-paths",
+                ),
+                ("portable-paths-scan.py", "touch agent-out/x", "agent-out"),
+            ):
+                for command in (
+                    live,
+                    f'echo "$({live})"',
+                    f'a="$({live})"',
+                    f"echo `{live}`",
+                    f'echo "`{live}`"',
+                ):
+                    with self.subTest(hook=hook, command=command):
+                        code, decision, stderr = run_hook(
+                            hook,
+                            command_payload(command, workdir=str(repo)),
+                            cwd=repo,
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        self.assert_blocked(decision, fragment)
+
+    def test_substitution_reading_of_deep_nesting_is_bounded(self) -> None:
+        # A guard that times out only warns, so the added reading of
+        # substitution bodies must not use up the handler deadline.
+        def nested(tag: int) -> str:
+            text = f"ls {tag}"
+            for level in range(31):
+                text = f'echo "$(ls # c{level}\ncat <<E{level}\nx\nE{level}\n{text}\n)"'
+            return text
+
+        command = "\n".join(nested(tag) for tag in range(6)) + "\ntouch agent-out/x"
+        hook_common.reset_handler_state()
+        start = time.process_time()
+        hook_common.bash_write_operations(command)
+        hook_common.bash_copy_style_write_targets(command)
+        created = hook_common.bash_path_creation_targets(command)
+        self.assertLess(time.process_time() - start, 3.0)
+        self.assertIn("agent-out/x", created)
+        hook_common.reset_handler_state()
+
+    @staticmethod
+    def _many_directories_command() -> str:
+        letters = "abcdefghijklmnopqrstuvwxyz"
+        names = [a + b + c for a in letters for b in letters for c in letters]
+        return (
+            "mkdir " + " ".join(names[:17000]) + "\n" + ":\n" * 20000
+            + "echo $(:)\ntouch agent-out/x"
+        )
+
+    def test_substitution_reading_does_not_multiply_commands_by_directories(
+        self,
+    ) -> None:
+        # The work of the added reading must not be the number of commands times
+        # the number of directories, and its time limit must cover all of it.
+        command = self._many_directories_command()
+        hook_common.reset_handler_state()
+        created = hook_common.bash_path_creation_targets(command)
+        # The CPU time of the added reading alone, so host speed matters less.
+        self.assertLess(hook_common._substitution_reading_spent, 1.5)
+        self.assertIn("agent-out/x", created)
+        hook_common.reset_handler_state()
+
+    def test_write_in_a_heredoc_substitution_keeps_its_directory(self) -> None:
+        for command, expected in (
+            ("cat <<E\n$(touch x)\nE\ncd /tmp", "x"),
+            ("cd /repo\ncat <<E\n$(touch x)\nE\ncd /", "/repo/x"),
+            ("cd /repo && cat <<E; cd /\n$(touch x)\nE", "/repo/x"),
+            # Each body belongs to its own operator, in the order they open.
+            ("cat <<A; cd /tmp; cat <<B\n$(touch x)\nA\ny\nB", "x"),
+            ("cat <<A; cd /tmp; cat <<B\ny\nA\n$(touch x)\nB", "/tmp/x"),
+            ("bash <<E\ncd /repo\ncat <<F\n$(touch x)\nF\nE", "/repo/x"),
+        ):
+            with self.subTest(command=command):
+                hook_common.reset_handler_state()
+                self.assertEqual(
+                    hook_common.bash_path_creation_targets(command), [expected]
+                )
+
+    def test_heredoc_substitutions_are_read_in_one_pass(self) -> None:
+        # A ``cd`` before each here-document must not make each one read all the
+        # text before it again: that used up the time limit on a small script.
+        # The text that the readers tokenize is counted, not timed, so the
+        # result does not depend on the speed of the host.
+        def tokenized(blocks: int) -> int:
+            command = "".join(
+                f'cd "$root/part{i}" # don\'t stop\n'
+                f'name{i}="$(basename "$f")"\n'
+                "cat <<EOF\nreport $(hostname) $(date +%F) $(id -un)\nEOF\n"
+                for i in range(blocks)
+            ) + 'echo "$(touch agent-out/x)"'
+            sizes: list[int] = []
+            original = hook_common.shell_tokens
+
+            def counted(text: str) -> list[str]:
+                sizes.append(len(text))
+                return original(text)
+
+            hook_common.reset_handler_state()
+            with mock.patch.object(
+                hook_common, "_SUBSTITUTION_READING_CPU_SECONDS", 600.0
+            ), mock.patch.object(hook_common, "shell_tokens", counted):
+                hook_common.bash_write_operations(command)
+                hook_common.bash_copy_style_write_targets(command)
+                created = hook_common.bash_path_creation_targets(command)
+            hook_common.reset_handler_state()
+            self.assertTrue(any(path.endswith("agent-out/x") for path in created))
+            return sum(sizes)
+
+        # Four times the blocks is about four times the text to read.
+        self.assertLess(tokenized(40), 6 * tokenized(10))
+
+    def test_substitution_reading_skips_crowded_here_document_lines(self) -> None:
+        # The work to read a here-document operator grows with the length of its
+        # line, and one parsing step cannot stop at the time limit.
+        command = "touch agent-out/x\n" + "cat <<a; " * 200 + "echo $(touch x)"
+        hook_common.reset_handler_state()
+        created = hook_common.bash_path_creation_targets(command)
+        self.assertEqual(hook_common._substitution_reading_spent, 0.0)
+        self.assertIn("agent-out/x", created)
+        hook_common.reset_handler_state()
+
+    def test_portable_refusals_precede_substitution_reading(self) -> None:
+        guard = self._load("portable_refusals", "portable-paths-scan.py")
+        self.addCleanup(hook_common.reset_handler_state)
+        write = "touch agent-out/x\n"
+        for label, command, reason in (
+            ("here-documents", write + "$(<<X\n" * 13333, "agent-out"),
+            ("case words", write + 'echo "$(ls ' + "case " * 25600 + ')"', "agent-out"),
+            ("directories", self._many_directories_command(), "agent-out"),
+            ("content", "echo /home/example/project > docs/note.md\necho $(:)", "portable-paths"),
+        ):
+            with self.subTest(label=label):
+                hook_common.reset_handler_state()
+                with mock.patch.object(
+                    hook_common, "extract_command_substitutions",
+                    side_effect=AssertionError("substitution reading before refusal"),
+                ), mock.patch.object(guard, "emit_block") as block:
+                    guard.run_hook_mode(command_payload(command), skip_portable_paths=False)
+                block.assert_called_once()
+                self.assertIn(reason, block.call_args.args[0])
+
+    def test_interrupted_portable_scan_restores_substitution_reading(self) -> None:
+        guard = self._load("portable_interrupted", "portable-paths-scan.py")
+        self.addCleanup(hook_common.reset_handler_state)
+        command = 'echo "$(touch agent-out/x)"'
+        with mock.patch.object(guard, "hook_contents_to_scan", side_effect=ValueError):
+            with self.assertRaises(ValueError):
+                guard.run_hook_mode(command_payload(command), skip_portable_paths=False)
+
+        # The next handler shares hook_common, even after an exception.
+        hook_common.reset_handler_state()
+        self.assertIn("agent-out/x", hook_common.bash_path_creation_targets(command))
+        with mock.patch.object(guard, "artifact_routing_block_reason", return_value=None) as route:
+            guard.run_hook_mode(command_payload("echo ok"), skip_portable_paths=False)
+            route.assert_called_once()
+
     def test_command_match_reads_past_a_heredoc_in_a_quoted_script(self) -> None:
         declared = "bash scripts/ci/all.sh"
         script = "bash -c 'ls\ncat <<E\ny\nE'"
