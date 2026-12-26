@@ -10,6 +10,7 @@ sys.dont_write_bytecode = True
 
 from hook_common import (
     ALLOW,
+    SHELL_CONTROL_PREFIX_TOKENS,
     XARGS_INPUT_TOKEN,
     UnreadableWord,
     command_from,
@@ -146,6 +147,8 @@ def classify(
             # Track simple shell bindings in this reading, including commands
             # consisting solely of assignments (no executable token).
             for word in words:
+                if word in SHELL_CONTROL_PREFIX_TOKENS:
+                    continue
                 if not is_assignment(word):
                     break
                 variable, _, value = word.partition("=")

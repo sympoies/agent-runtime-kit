@@ -174,9 +174,15 @@ absolute private socket throughout.
 
 The classifier also refuses `pkill`, `killall` and pattern-based `kill`
 targeting tmux, including process matches passed through substitutions or
-piped to `xargs`. It follows simple assignments, `for` bindings and piped
-`read` variables within the same input. Listing sessions or processes alone
-stays available.
+piped to `xargs`. Within the same input it follows simple assignments
+(including those after shell control words), `for` bindings and piped
+`read` variables. Listing sessions or processes alone stays available.
+
+The guard does not reliably track process IDs through `local`, `export`,
+`declare`, `readonly` or `typeset` assignments, arrays or `mapfile`. It can
+also miss a loop fed by process substitution
+(`while read p; do kill $p; done < <(pgrep tmux)`) or a shell that receives
+positional arguments from `xargs` (`pgrep tmux | xargs sh -c 'kill "$@"' _`).
 
 Inspection covers inline shell text, including command chains, shell `-c`
 strings, `eval`, trap actions, substitutions and shell-executed here-documents. It does
