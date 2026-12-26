@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from shared_hook_helpers import (
     HookTestCase,
+    json,
     Path,
     command_payload,
     run_hook,
@@ -1019,6 +1020,24 @@ class BlockHooksTests(HookTestCase):
                 code, decision, stderr = run_hook(hook, command_payload(command))
                 self.assertEqual(code, 0, stderr)
                 self.assert_blocked(decision, fragment)
+
+    def test_tmux_cleanup(self) -> None:
+        fixture = Path(__file__).parent / "fixtures/tmux-cleanup.json"
+        cases = json.loads(fixture.read_text(encoding="utf-8"))
+        for product in ("codex", "claude"):
+            for verdict in ("block", "allow"):
+                for command in cases[verdict]:
+                    with self.subTest(product=product, command=command):
+                        code, decision, stderr = run_hook(
+                            "block-unsafe-tmux-cleanup.py",
+                            command_payload(command),
+                            env={"AGENT_RUNTIME_PRODUCT": product},
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        if verdict == "block":
+                            self.assertEqual(decision, {"decision": "block", "reason": cases["reason"]})
+                        else:
+                            self.assert_allowed(decision)
 
     def test_privileged_container_guard_refuses_run_and_create(self) -> None:
         for command in (
