@@ -26,6 +26,7 @@ from hook_common import (
     read_payload,
     scoped_simple_commands_with_nested_shells,
     shell_sources,
+    strip_heredoc_bodies,
     strict_guard_readings,
 )
 
@@ -86,7 +87,7 @@ def environment_read(simple: list[str]) -> list[str] | None:
     words = invocation_without_redirections(simple)
     name, args = command_words(simple)
     if any(ENVIRON_FILE.fullmatch(path) for path in [*words, *redirected_words(simple, "<")]):
-        return [] if name in TEXT_FILTERS or Path(words[0]).name == "xargs" else None
+        return [] if name in TEXT_FILTERS or (words and Path(words[0]).name == "xargs") else None
     if not name:
         # The parser resolves `env` without a command to an empty invocation.
         lists = any(Path(word).name == "env" for word in words if not is_assignment(word))
@@ -153,12 +154,23 @@ GLOBAL_OPTIONS_WITH_VALUE = {
     "--tls-cert", "--tls-details", "--tls-key", "--tmpdir", "--url", "--volumepath",
 }
 EXEC_OPTIONS_WITH_VALUE = {"--detach-keys", "--env", "--env-file", "--user", "--workdir"}
+COMPOSE_OPTIONS_WITH_VALUE = {
+    "--ansi", "--env-file", "--file", "--parallel", "--profile", "--progress",
+    "--project-directory", "--project-name",
+}
 
 
-def container_commands(args: list[str], *, after_exec: bool) -> Iterator[list[str]]:
+def container_commands(
+    args: list[str], *, after_exec: bool, compose: bool = False
+) -> Iterator[list[str]]:
     """Yield the engine subcommand or possible commands passed to exec."""
-    short_values = "euw" if after_exec else "cHl"
-    long_values = EXEC_OPTIONS_WITH_VALUE if after_exec else GLOBAL_OPTIONS_WITH_VALUE
+    if after_exec:
+        short_values = "euw"
+        long_values = EXEC_OPTIONS_WITH_VALUE | {"--index"} if compose else EXEC_OPTIONS_WITH_VALUE
+    elif compose:
+        short_values, long_values = "fp", COMPOSE_OPTIONS_WITH_VALUE
+    else:
+        short_values, long_values = "cHl", GLOBAL_OPTIONS_WITH_VALUE
     latest = False
     index = 0
     while index < len(args):
@@ -195,40 +207,51 @@ def container_commands(args: list[str], *, after_exec: bool) -> Iterator[list[st
 
 def exec_prints_environment(words: list[str]) -> bool:
     name, _ = command_words(words)
-    # A bare env resolves to no command, unlike env used as a launcher.
-    return name == "printenv" or (not name and environment_read(words) == [])
+    return name == "printenv" or environment_read(words) == []
 
 
-def container_environment_read(simple: list[str]) -> bool:
-    pending = [simple]
-    seen: set[str] = set()
+def container_or_ssh_environment_read(simple: list[str], *, remote: bool = False) -> bool:
+    pending = [(simple, remote)]
+    seen: set[tuple[str, bool]] = set()
     while pending:
-        invocation = invocation_tokens(invocation_without_redirections(pending.pop()))
+        words, remote = pending.pop()
+        if remote and prints_environment_values(words, False):
+            return True
+        invocation = invocation_tokens(invocation_without_redirections(words))
         if not invocation:
             continue
         for candidate in launcher_candidates(invocation, {"docker", "podman"}):
-            if Path(candidate[0]).name in {"docker", "podman"}:
+            name = Path(candidate[0]).name
+            if name in {"docker", "podman"}:
                 if container_command_prints_environment(candidate[1:]):
                     return True
                 continue
+            over_ssh = remote or name == "ssh"
             for source in shell_sources(candidate):
-                if source and source not in seen:
-                    seen.add(source)
+                if source and (source, over_ssh) not in seen:
+                    seen.add((source, over_ssh))
                     pending.extend(
-                        words for words, _ in scoped_simple_commands_with_nested_shells(source, strict=True)
+                        (nested, over_ssh and not scope)
+                        for nested, scope in scoped_simple_commands_with_nested_shells(source, strict=True)
                     )
     return False
 
 
 def container_command_prints_environment(args: list[str]) -> bool:
     args = next(container_commands(args, after_exec=False))
-    if args[:1] == ["container"] or args[:2] == ["image", "inspect"]:
+    compose = args[:1] == ["compose"]
+    if compose:
+        args = next(container_commands(args[1:], after_exec=False, compose=True))
+        if args[:1] == ["config"]:
+            # Match the whole mode. A later flag can change what gets printed.
+            return args[1:] not in (["--services"], ["--quiet"], ["-q"], ["--help"])
+    elif args[:1] == ["container"] or args[:2] == ["image", "inspect"]:
         args = args[1:]
     if args[:1] == ["inspect"]:
         return not safe_inspect(args[1:])
     if args[:1] != ["exec"]:
         return False
-    targets = container_commands(args[1:], after_exec=True)
+    targets = container_commands(args[1:], after_exec=True, compose=compose)
     return any(exec_target_prints_environment(target) for target in targets)
 
 
@@ -313,6 +336,15 @@ def main() -> int:
 
 
 def block_reason(payload: dict[str, Any], command: str, *, by_line: bool) -> str:
+    if "<<" in command:
+        scripts: list[list[str]] = []
+        strip_heredoc_bodies(command, by_line=by_line, ssh_scripts=scripts)
+        for body in scripts:
+            for words, scope in scoped_simple_commands_with_nested_shells(
+                "\n".join(body), strict=True, strip_heredocs=True
+            ):
+                if container_or_ssh_environment_read(words, remote=not scope):
+                    return "Printing environment values over SSH blocked. Request one safe field."
     cwd_by_scope = {(): effective_workdir(payload)}
     patterns = sensitive_patterns()
     captured: set[tuple[int, ...]] = set()
@@ -324,9 +356,10 @@ def block_reason(payload: dict[str, Any], command: str, *, by_line: bool) -> str
         cwd = cwd_by_scope[scope]
         inner = {child for child in captured if child[:-1] == scope and child}
         captured -= inner
-        if container_environment_read(simple):
+        if container_or_ssh_environment_read(simple):
             return (
-                "Printing container environment values blocked. Use docker port, "
+                "Printing environment values blocked. Request one ordinary variable with "
+                "printenv NAME over SSH. For containers use docker port, "
                 "docker ps --format, or docker inspect --format '{{.State.Health.Status}}' "
                 "to request one safe field."
             )

@@ -77,9 +77,17 @@ fails closed. It checks files, the shell environment and container output.
   can include environment values. Use `--format` or `-f` with one recognized
   field for state, health, image, labels or ports. Only `inspect --type network`
   and `inspect --type volume` may omit the format. The guard also refuses
-  `exec` and `container exec` commands that print values with `env` or
-  `printenv`, including in a shell string. It checks the source command even
-  when the output goes to `grep` or `jq`.
+  `exec` and `container exec` commands that print values with `env`,
+  `printenv` or a reader of `/proc/<pid>/environ`, including in a shell string.
+  It checks the source command even when the output goes to `grep` or `jq`.
+- **Compose:** `docker compose exec` has the same checks. Plain
+  `docker compose config` can print resolved values. Use `--services` to
+  list service names or `--quiet` (`-q`) to validate without printing the
+  model. The guard allows only these single options and `--help`.
+- **SSH:** the guard checks remote commands for environment listings. It also
+  checks scripts sent to a remote shell on standard input, such as a
+  here-document for `ssh HOST bash -s`. A here-document for `ssh HOST cat`
+  stays data.
 
 Plain `env | cut -d= -f1` is allowed too, but it shows later lines of a
 multi-line value in full. The NUL-separated form below does not.
@@ -99,8 +107,8 @@ The container checks follow shell strings, SSH commands (including
 `ssh $OPTS host ...`) and the launchers listed under
 [Privileged containers](#privileged-containers). They do not follow unlisted
 launchers or launchers inside the container. They do not read script files or
-here-documents sent to a remote or container shell, evaluate arbitrary shell
-expressions, or cover Compose commands or direct engine API calls.
+here-documents sent directly to a container shell, evaluate arbitrary shell
+expressions, or cover direct engine API calls.
 
 By default the path patterns are `*.env`, `*.enc.*`, and `~/.ssh/*` except
 `config`, `known_hosts` and `*.pub`. A pattern that starts with `!` is an
