@@ -38,6 +38,28 @@ next handler without replaying any request.
 The provider-facing integration is tracked in
 [nils-cli#4214](https://github.com/sympoies/nils-cli/issues/4214).
 
+### Measuring hook CPU
+
+Run `python3 tests/hooks/benchmark_hook_cpu.py` to compare the coordination
+guard and finish-line recorder in fresh processes and in the event runner.
+Use `--help` to select a product, coordination mode, execution path or sample
+count. The benchmark uses temporary Git checkouts and a synthetic broker.
+It installs nothing and reads no session history.
+
+Each session models two reads (one fails), a mutation, an edit (eight files
+for Codex or one Write for Claude), a declared validation and Stop. The
+benchmark requests only these two handlers on the allowed path. Counts
+include the separate outcome process. They describe this workload, not
+observed traffic. Runner timings cover the requested handlers together.
+
+After one warm-up, the report gives minimum, median and maximum milliseconds
+per call. User and system CPU include reaped descendants. The empty
+interpreter is a startup control. A separate instrumented standalone warm-up
+reports CPU for loading the shared module, initializing each handler,
+reading validation contracts and running children. These figures explain
+where time goes and should not be added to the timed totals. Compare runs
+on the same host and interpreter and check the reported load averages.
+
 ## Sensitive files and environment values
 
 `block-sensitive-file-reads.py` runs before every Codex and Claude Bash call and
