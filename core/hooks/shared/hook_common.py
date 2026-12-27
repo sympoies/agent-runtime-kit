@@ -21,11 +21,9 @@ import itertools
 import json
 import os
 import re
-import secrets
 import shlex
 import subprocess
 import sys
-import tempfile
 import stat
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -6964,6 +6962,8 @@ def scoped_simple_commands_with_nested_shells(
         notes = _SyntaxNotes()
         marker = ""
         if drop_redirections:
+            import secrets
+
             # Unpredictable, so no word of the command can spell it.
             marker = f"__agent_runtime_redirection_{secrets.token_hex(8)}_"
             # A continued line next to an operator makes a digit before it, or a
@@ -7533,6 +7533,8 @@ def _substitution_sites(
         stripped = strip_heredoc_bodies(rewritten, by_line=by_line)
         marker, owners = "", {}
         if "<<" in rewritten:
+            import secrets
+
             # Random, so that no word of the command can pass for it.
             marker = f"__heredoc_{secrets.token_hex(8)}_"
             _, owners, count = _number_here_documents(rewritten, by_line=by_line)
@@ -8117,6 +8119,8 @@ def command_matches_validation(actual: str, declared: str) -> bool:
 
 def touch_marker(path: str) -> bool:
     """Atomically create/refresh an empty marker without following a final symlink."""
+    import tempfile
+
     temporary = ""
     try:
         directory = os.path.dirname(path)

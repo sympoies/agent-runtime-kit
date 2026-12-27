@@ -14,6 +14,7 @@ from shared_hook_helpers import (
     inventory_rules,
     inventory_tools,
     json,
+    mock,
     os,
     run_hook,
     shlex,
@@ -27,6 +28,51 @@ from shared_hook_helpers import (
 
 
 class FinishLineTests(HookTestCase):
+
+    def test_finish_line_patch_probes_each_declared_root_once(self) -> None:
+        recorder = self._load("patch_recorder", "finish-line-record.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._init_contract_repo(tmp).resolve()
+            nested = repo / "nested"
+            nested.mkdir()
+            self._init_contract_repo(str(nested))
+            payload = {
+                "cwd": str(repo),
+                "tool_name": "apply_patch",
+                "tool_input": {"input": (
+                    "*** Begin Patch\n*** Add File: a.py\n*** Add File: nested/b.py\n"
+                    "*** Add File: src/c.py\n*** Add File: nested/d.py\n*** End Patch\n"
+                )},
+            }
+            with mock.patch.object(
+                recorder, "is_checkout_root", wraps=recorder.is_checkout_root
+            ) as probe:
+                self.assertEqual(recorder.edits_by_checkout(payload), {
+                    str(repo): ["a.py", "src/c.py"], str(nested): ["b.py", "d.py"]
+                })
+                self.assertEqual(probe.call_count, 2)
+
+    def test_finish_line_read_skips_marker_imports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._init_contract_repo(tmp)
+            # Measure imports in a fresh process, independent of the test runner.
+            probe = """
+import runpy, sys
+sys.path.insert(0, sys.argv.pop())
+sys.argv = [sys.path[0] + "/finish-line-record.py"]
+before = set(sys.modules)
+try:
+    runpy.run_path(sys.argv[0], run_name="__main__")
+finally:
+    print(sorted((sys.modules.keys() - before) & {"tempfile", "shutil", "secrets"}))
+"""
+            result = subprocess.run(
+                [sys.executable, "-I", "-S", "-c", probe, str(HOOK_DIR)],
+                input=json.dumps(command_event_payload("PreToolUse", "pwd")),
+                cwd=repo, text=True, capture_output=True, check=True,
+            )
+            self.assertEqual(result.stdout.strip(), "[]")
+
 
     def test_finish_line_gate_blocks_unvalidated_edit_then_releases(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

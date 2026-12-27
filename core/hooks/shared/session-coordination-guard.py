@@ -3861,7 +3861,6 @@ def _post_tool_locked(
 def post_tool(
     payload: Mapping[str, Any],
     *,
-    executable: str | None,
     managed_session: str,
     product: str,
     event: str,
@@ -3872,6 +3871,9 @@ def post_tool(
     record_path = private_namespace(product, managed_session) / f"{digest(call_id)}.json"
     if not record_path.is_file():
         return ALLOW
+    executable = resolved_agent_session()
+    if executable is not None and not coordination_capability(executable):
+        executable = None
     descriptor = acquire_operation_lock(record_path)
     if descriptor is None:
         emit_system(
@@ -4021,12 +4023,8 @@ def main() -> int:
             emit_stop_coordination_result("not-run")
         return ALLOW
     if event in {"PostToolUse", "PostToolUseFailure"}:
-        executable = resolved_agent_session()
-        if executable is not None and not coordination_capability(executable, mode):
-            executable = None
         return post_tool(
             payload,
-            executable=executable,
             managed_session=managed_session,
             product=product,
             event=event,
