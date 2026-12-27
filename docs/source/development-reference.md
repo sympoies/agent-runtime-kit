@@ -838,7 +838,8 @@ Desktop session. When the source surface grows new entries, bump
 and record the reason in the bump commit.
 
 The executable hook consumer suite accepts `AGENT_HOOK_BIN` for an independently
-built binary.
+built binary. Check the [test preconditions](#agent-hook-test-preconditions) before a
+macOS, non-admin or direct run.
 
 For targeted checks:
 
@@ -927,6 +928,34 @@ only when the host has isolated provider/auth state for the product prompt path.
 Product mode must not read or mutate real `$HOME/.codex`, `$HOME/.claude`,
 auth, sessions, history, logs, or caches.
 
+### Agent-hook test preconditions
+
+`bash tests/agent-hook/run.sh` and direct runs of its test files need three things from the caller. They matter most
+on macOS, where the default temporary directory is behind a symlink and socket paths are shorter than on Linux.
+
+**A physical TMPDIR for direct runs.** `agent-hook setup` refuses a state directory with a symlink in its path and
+reports `setup-state-dir-untrusted`. On macOS, `/var` and `/tmp` are symlinks. `run.sh` resolves TMPDIR itself. A
+direct run must do the same:
+
+```bash
+TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)" \
+  AGENT_HOOK_BIN="$(command -v agent-hook)" \
+  python3 tests/agent-hook/test_setup_migration.py
+```
+
+**A TMPDIR of at most 81 bytes on macOS.** The isolated launch test creates its tmux socket 22 bytes below TMPDIR, and
+macOS allows 103 bytes for a socket path. Count the resolved path, including `/private`. A longer TMPDIR fails with
+`tmux new-session failed` and `File name too long`.
+
+**A toolchain directory the invoking user can trust.** The entrypoint resolves links to the real `agent-hook` file and
+checks the directory that holds it. That directory must belong to the invoking user or root, and must not be writable
+by group or others. Otherwise setup reports `No selectable agent-hook in the trusted toolchain`.
+
+A package-manager install owned by an administrator therefore fails for any other user. Setting
+`AGENT_RUNTIME_TRUSTED_CLI_ROOT` to that install does not help, because the ownership check still applies. Copy
+`agent-hook` and `agent-session` from the same release into a directory that user owns, with mode `0755` or stricter.
+Put it first on `PATH` and set `AGENT_RUNTIME_TRUSTED_CLI_ROOT` to it.
+
 ### Tester runbook: isolated full-policy fixture profile
 
 Use the **isolated full-policy fixture** profile for disposable Claude
@@ -950,12 +979,14 @@ ingress. It verifies working/idle reporting, the missing-handler refusal,
 restoration and locked-override rejection:
 
 ```bash
-AGENT_HOOK_BIN="$(command -v agent-hook)" \
+TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)" \
+  AGENT_HOOK_BIN="$(command -v agent-hook)" \
   python3 tests/agent-hook/test_setup_migration.py \
   AgentHookSetupMigrationTests.test_isolated_full_policy_launch_keeps_guards
 ```
 
-It requires the matching `agent-hook`/`agent-session` pair and tmux. Missing
+It requires the matching `agent-hook`/`agent-session` pair, tmux and the
+[test preconditions](#agent-hook-test-preconditions). Missing
 tmux fails the test, so the canonical gate cannot pass by skipping this
 scenario. The canonical gate includes this test. On Linux, apply the
 repository/dispatcher resource budget when invoking a focused test directly.
