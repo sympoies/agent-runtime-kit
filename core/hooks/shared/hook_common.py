@@ -4204,12 +4204,22 @@ def _heredoc_feeds_ssh_shell(line: str, op_start: int) -> bool:
     if [kind for word in words if (kind := _stdin_redirect_kind(word))] != ["heredoc"]:
         return False
     invocation = invocation_tokens(invocation_without_redirections(words))
-    if not invocation or PurePosixPath(invocation[0]).name != "ssh":
+    if not invocation:
         return False
-    return any(
-        _heredoc_body_is_executed_by_shell(remote, len(remote), 0)
-        for remote in ssh_remote_commands(invocation[1:])
-    )
+    for candidate in launcher_candidates(invocation, {"ssh"}):
+        if PurePosixPath(candidate[0]).name != "ssh":
+            continue
+        host = ""
+        for remote in ssh_remote_commands(candidate[1:]):
+            if remote:
+                if _heredoc_body_is_executed_by_shell(remote, len(remote), 0):
+                    return True
+            # Without a remote command, the login shell runs standard input. After
+            # an expansion, a data reader such as `cat` is a command, not the host.
+            elif not (re.search(r"\s", host) or host in HEREDOC_DATA_CONSUMERS):
+                return True
+            host = remote
+    return False
 
 
 def strip_heredoc_bodies(

@@ -87,7 +87,8 @@ def environment_read(simple: list[str]) -> list[str] | None:
     words = invocation_without_redirections(simple)
     name, args = command_words(simple)
     if any(ENVIRON_FILE.fullmatch(path) for path in [*words, *redirected_words(simple, "<")]):
-        return [] if name in TEXT_FILTERS or (words and Path(words[0]).name == "xargs") else None
+        # zsh prints the file when a redirection has no command.
+        return [] if not words or name in TEXT_FILTERS or Path(words[0]).name == "xargs" else None
     if not name:
         # The parser resolves `env` without a command to an empty invocation.
         lists = any(Path(word).name == "env" for word in words if not is_assignment(word))

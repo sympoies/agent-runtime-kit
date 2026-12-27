@@ -86,7 +86,8 @@ fails closed. It checks files, the shell environment and container output.
   model. The guard allows only these single options and `--help`.
 - **SSH:** the guard checks remote commands for environment listings. It also
   checks scripts sent to a remote shell on standard input, such as a
-  here-document for `ssh HOST bash -s`. A here-document for `ssh HOST cat`
+  here-document for `ssh HOST bash -s` or for `ssh HOST` without a command,
+  also behind a launcher such as `timeout`. A here-document for `ssh HOST cat`
   stays data.
 
 Plain `env | cut -d= -f1` is allowed too, but it shows later lines of a
