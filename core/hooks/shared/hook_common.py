@@ -4196,12 +4196,39 @@ def by_line_reading_differs(command: str, *, inert_only: bool = False) -> bool:
     )
 
 
+def _heredoc_feeds_ssh_shell(line: str, op_start: int) -> bool:
+    """Check remote stdin separately. Remote scripts cannot earn local validation credit."""
+    if re.match(r"[1-9]\d*<<", line[op_start:]):
+        return False
+    words = _simple_command_spanning(line, op_start)
+    if [kind for word in words if (kind := _stdin_redirect_kind(word))] != ["heredoc"]:
+        return False
+    invocation = invocation_tokens(invocation_without_redirections(words))
+    if not invocation:
+        return False
+    for candidate in launcher_candidates(invocation, {"ssh"}):
+        if PurePosixPath(candidate[0]).name != "ssh":
+            continue
+        host = ""
+        for remote in ssh_remote_commands(candidate[1:]):
+            if remote:
+                if _heredoc_body_is_executed_by_shell(remote, len(remote), 0):
+                    return True
+            # Without a remote command, the login shell runs standard input. After
+            # an expansion, a data reader such as `cat` is a command, not the host.
+            elif not (re.search(r"\s", host) or host in HEREDOC_DATA_CONSUMERS):
+                return True
+            host = remote
+    return False
+
+
 def strip_heredoc_bodies(
     command: str,
     *,
     inert_only: bool = False,
     reduce_data_bodies: bool = True,
     by_line: bool = False,
+    ssh_scripts: list[list[str]] | None = None,
 ) -> str:
     """Drop here-doc body (and closing-delimiter) lines from ``command``.
 
@@ -4310,6 +4337,9 @@ def strip_heredoc_bodies(
                 marker = f"{marker_namespace}{next(marker_counter)}__"
                 markers.append((op_start, marker))
             pending_markers.append(marker)
+            body = []
+            if ssh_scripts is not None and _heredoc_feeds_ssh_shell(logical_line, op_start):
+                ssh_scripts.append(body)
             pending.append(
                 (
                     delimiter,
@@ -4317,7 +4347,7 @@ def strip_heredoc_bodies(
                     preserve_body,
                     delimiter_quoted,
                     _heredoc_feeds_data_consumer(logical_line, op_start),
-                    [],
+                    body,
                 )
             )
         for op_start, marker in reversed(markers):
