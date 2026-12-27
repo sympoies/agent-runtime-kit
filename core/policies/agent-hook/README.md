@@ -160,6 +160,9 @@ Run the static owner suite with:
 bash tests/agent-hook/run.sh
 ```
 
+A macOS or non-admin run, or a direct run of one test file, has
+[extra preconditions](../../../docs/source/development-reference.md#agent-hook-test-preconditions).
+
 Run executable validation through `scripts/dev/with-nils-version.sh` against
 the exact coupled nils-cli build. Do not change the pinned nils-cli surface or
 run the full repository gate against an unreleased build.
