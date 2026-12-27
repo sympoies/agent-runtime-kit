@@ -40,11 +40,9 @@ import json
 import os
 import re
 import shlex
-import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Mapping
 from typing import Any
@@ -151,13 +149,13 @@ def tool_use_id(payload: Mapping[str, Any]) -> str:
     return ""
 
 
-def declared_checkout(path: str) -> str | None:
+def declared_checkout(path: str, edits: Mapping[str, list[str]]) -> str | None:
     """The innermost checkout with a VALIDATION.toml that contains `path`."""
     directory = os.path.dirname(path)
     while True:
         if os.path.lexists(
             os.path.join(directory, VALIDATION_FILE)
-        ) and is_checkout_root(directory):
+        ) and (directory in edits or is_checkout_root(directory)):
             return directory
         parent = os.path.dirname(directory)
         if parent == directory:
@@ -179,7 +177,9 @@ def edits_by_checkout(payload: Mapping[str, Any]) -> dict[str, list[str]]:
         path = os.path.join(
             os.path.realpath(os.path.dirname(path)), os.path.basename(path)
         )
-        repo_root = declared_checkout(path)
+        # Reuse confirmed roots only within this patch. Still walk from each
+        # file so a nearer nested declaration always wins.
+        repo_root = declared_checkout(path, edits)
         if repo_root is None:
             continue
         edited = edits.setdefault(repo_root, [])
@@ -192,6 +192,8 @@ def edits_by_checkout(payload: Mapping[str, Any]) -> dict[str, list[str]]:
 def write_json_marker(
     path: str, body: Mapping[str, Any], *, mtime_ns: int | None = None
 ) -> bool:
+    import tempfile
+
     temporary = ""
     descriptor = -1
     try:
@@ -222,6 +224,8 @@ def write_json_marker(
 
 
 def write_empty_marker(path: str, *, mtime_ns: int) -> bool:
+    import tempfile
+
     temporary = ""
     descriptor = -1
     try:
@@ -709,6 +713,8 @@ def restore_dirty_marker(
     *,
     expected_generation_ns: int,
 ) -> bool:
+    import tempfile
+
     try:
         current = os.stat(path, follow_symlinks=False)
     except FileNotFoundError:
@@ -1487,6 +1493,8 @@ def record_session_checkout(repo_root: str, session_key: str) -> bool:
 
 def prune_session_records(directory: str) -> None:
     """Make room for one more session by dropping the longest-idle ones."""
+    import shutil
+
     try:
         sessions = sorted(
             (entry.stat(follow_symlinks=False).st_mtime_ns, entry.path)

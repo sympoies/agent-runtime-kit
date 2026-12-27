@@ -30,6 +30,20 @@ from shared_hook_helpers import (
 
 class SessionCoordinationTests(HookTestCase):
 
+    def test_session_coordination_untracked_posts_skip_broker(self) -> None:
+        for event in ("PostToolUse", "PostToolUseFailure"):
+            with self.subTest(event=event), tempfile.TemporaryDirectory() as tmp:
+                repo, env, _, calls = self.single_slot_coordination_fixture(Path(tmp))
+                payload = command_payload("pwd")
+                payload.update(hook_event_name=event, tool_use_id="read")
+                code, decision, stderr = run_enforced_hook(
+                    "session-coordination-guard.py", payload, cwd=repo, env=env
+                )
+                self.assertEqual(code, 0, stderr)
+                self.assertIsNone(decision)
+                self.assertEqual(calls.read_text().splitlines() if calls.exists() else [], [])
+
+
     def test_session_coordination_audited_reads_refuse_private_runtime_paths(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
