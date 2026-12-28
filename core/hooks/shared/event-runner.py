@@ -59,7 +59,7 @@ def bytecode_digests(root):
         if info.st_uid != os.geteuid() or info.st_mode & 0o022:
             return {}
         return dict(json.loads(read_private(root / MARKER))["bytecode"])
-    except (OSError, ValueError, LookupError, TypeError):
+    except (OSError, ValueError, LookupError, TypeError, RecursionError):
         return {}
 
 

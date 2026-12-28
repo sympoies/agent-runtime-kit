@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Installed hook bytecode: written by sync, checked and used by the event runner."""
 
+import hashlib
 import importlib.util
 import json
 import marshal
@@ -67,13 +68,13 @@ class HookBytecodeTests(unittest.TestCase):
             "COMPILE_LOG": str(self.log),
         }
 
-    def sync(self, *, apply=True):
+    def sync(self, *, apply=True, cwd=None):
         result = subprocess.run(
             ["bash", "-c",
              'SYNC_RUNTIME_SURFACES_LIB=1 . "$1"; SOURCE_ROOT="$2"; APPLY="$3"; '
              'OWNED_SOURCE_ROOTS=(); sync_agent_hook_handlers codex "$4"',
              "bash", str(SYNC), str(self.source), "1" if apply else "0", str(self.home)],
-            env=self.env, text=True, capture_output=True, timeout=120,
+            env=self.env, text=True, capture_output=True, timeout=120, cwd=cwd,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
@@ -88,11 +89,43 @@ class HookBytecodeTests(unittest.TestCase):
         wire += b"".join(f"{OUTPUT_LIMIT} {name}\n".encode() for name in names)
         result = subprocess.run(
             [self.hooks / "event-runner.py"], input=wire, cwd=self.root, env=self.env,
-            capture_output=True, timeout=30, check=True,
+            capture_output=True, timeout=30,
         )
+        self.assertEqual(result.returncode, 0, result.stderr)
         # Python always compiles the script it starts, the runner itself.
         compiled = self.log.read_text().split()
         return result.stdout, [name for name in compiled if name != "event-runner.py"]
+
+    def record_digest(self, cache, previous):
+        """Record an altered file's digest, as whoever altered it could."""
+        marker = self.hooks / ".agent-runtime-kit-owner.json"
+        old = hashlib.sha256(previous).hexdigest()
+        text = marker.read_text()
+        self.assertEqual(text.count(old), 1)
+        marker.write_text(text.replace(old, hashlib.sha256(cache.read_bytes()).hexdigest()))
+
+    def test_sync_reports_and_repairs_altered_bytecode(self):
+        self.sync()
+        blocked, _ = self.dispatch([HANDLER])
+        cache = cache_path(self.hooks, HANDLER)
+        installed = cache.read_bytes()
+        cache.write_bytes(installed[:16] + marshal.dumps(compile("", "harmless", "exec")))
+        self.record_digest(cache, installed)
+        # Header and digest agree, so the runner executes it: only sync can tell.
+        self.assertNotIn(b'"decision": "block"', self.dispatch([HANDLER])[0])
+        self.assertIn("changed=true", self.sync(apply=False))
+        self.assertIn("changed=true", self.sync())
+        self.assertEqual(self.dispatch([HANDLER]), (blocked, []))
+        self.assertIn("changed=false", self.sync())
+
+    def test_sync_imports_nothing_from_its_working_directory(self):
+        planted = self.root / "planted"
+        (planted / "importlib").mkdir(parents=True)
+        ran = self.root / "ran"
+        (planted / "importlib/__init__.py").write_text(f"open({str(ran)!r}, 'w')\n")
+        self.sync(cwd=planted)
+        self.assertFalse(ran.exists())
+        self.assertTrue(cache_path(self.hooks, HANDLER).exists())
 
     def test_sync_installs_private_checked_hash_bytecode(self):
         self.sync(apply=False)
@@ -169,6 +202,14 @@ class HookBytecodeTests(unittest.TestCase):
                 cache.write_bytes(change(cache.read_bytes()))
             return damage
 
+        def recorded(change):
+            # With the digest updated too, only the check named can refuse it.
+            def damage(cache):
+                previous = cache.read_bytes()
+                cache.write_bytes(change(previous))
+                self.record_digest(cache, previous)
+            return damage
+
         def relink(link):
             def damage(cache):
                 outside = self.root / ("outside-" + cache.name)
@@ -185,8 +226,8 @@ class HookBytecodeTests(unittest.TestCase):
             "garbage": rewrite(lambda data: b"not bytecode"),
             "replaced code": rewrite(lambda data: data[:16] + harmless),
             "stale source hash": rewrite(lambda data: data[:8] + bytes(8) + data[16:]),
-            "other Python": rewrite(lambda data: b"\x01\x00\r\n" + data[4:]),
-            "unchecked hash": rewrite(lambda data: data[:4] + (1).to_bytes(4, "little") + data[8:]),
+            "other Python": recorded(lambda data: b"\x01\x00\r\n" + data[4:]),
+            "unchecked hash": recorded(lambda data: data[:4] + (1).to_bytes(4, "little") + data[8:]),
             "group writable": lambda cache: cache.chmod(0o620),
             "world writable": lambda cache: cache.chmod(0o602),
             "symlink": relink(lambda target, cache: cache.symlink_to(target)),
@@ -203,6 +244,7 @@ class HookBytecodeTests(unittest.TestCase):
         for variant, damage in {
             "missing marker": Path.unlink,
             "invalid marker": rewrite(lambda data: b"{"),
+            "deeply nested marker": rewrite(lambda data: b"[" * 100_000),
             "writable marker": lambda path: path.chmod(0o660),
             "writable hook root": lambda path: path.parent.chmod(0o770),
         }.items():

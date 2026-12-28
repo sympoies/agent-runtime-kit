@@ -1136,66 +1136,70 @@ def allowed_symlink_targets():
 # Bytecode is only usable by the interpreter version that made it, so this runs
 # under the `python3` the runner's `env python3` starts, not sync's own.
 bytecode_builder = r'''
-import hashlib, importlib.util, marshal, os, stat, sys
+import sys
 
-destination, files, recorded = marshal.loads(sys.stdin.buffer.read())
-result, built = [], False
+# -c searches the working directory first.
+sys.path[:] = [entry for entry in sys.path if entry]
+import importlib.util, marshal, os
+
+destination, files = marshal.loads(sys.stdin.buffer.read())
+result = []
 for source_name, source in files:
     name = "%s.runner.%s.pyc" % (source_name[:-3], sys.implementation.cache_tag)
+    try:
+        code = compile(source, os.path.join(destination, source_name), "exec",
+                       dont_inherit=True, optimize=0)
+    except (SyntaxError, ValueError) as exc:
+        print("warn: no hook bytecode for %s: %s" % (source_name, exc), file=sys.stderr)
+        continue
     # PEP 552 checked hash: magic, flags, then the hash of the source.
-    header = (importlib.util.MAGIC_NUMBER + (3).to_bytes(4, "little")
-              + importlib.util.source_hash(source))
-    content = None
-    # Reuse a verified installed file so that an unchanged install converges.
-    if name in recorded:
-        path = os.path.join(destination, name)
-        try:
-            if stat.S_IMODE(os.lstat(path).st_mode) == 0o600:
-                with open(path, "rb") as handle:
-                    content = handle.read()
-        except OSError:
-            pass
-        if content is not None and (
-            content[:16] != header or hashlib.sha256(content).hexdigest() != recorded[name]
-        ):
-            content = None
-    if content is None:
-        try:
-            code = compile(source, os.path.join(destination, source_name), "exec",
-                           dont_inherit=True, optimize=0)
-        except (SyntaxError, ValueError) as exc:
-            print("warn: no hook bytecode for %s: %s" % (source_name, exc), file=sys.stderr)
-            continue
-        content = header + marshal.dumps(code)
-        built = True
-    result.append((name, content))
-sys.stdout.buffer.write(marshal.dumps((sys.implementation.cache_tag, result, built), 4))
+    result.append((name, importlib.util.MAGIC_NUMBER + (3).to_bytes(4, "little")
+                   + importlib.util.source_hash(source) + marshal.dumps(code)))
+sys.stdout.buffer.write(marshal.dumps((sys.implementation.cache_tag, result), 4))
 '''
 
 
-def build_bytecode(files, recorded_digests):
-    """Return the runner's bytecode files, whether any was built, and its tag."""
+def build_bytecode(files):
+    """Compile the runner's bytecode from the sources; return its files and tag."""
     sources = [
         (item["name"], item["content"]) for item in files
         if item["name"].endswith(".py") and item["name"] != "event-runner.py"
     ]
     interpreter = shutil.which("python3") or sys.executable
+    # The order of set constants follows the hash seed. Fix it, so that an
+    # unchanged source gives the same bytes on every sync.
+    environment = {
+        key: value for key, value in os.environ.items() if not key.startswith("PYTHON")
+    }
+    environment["PYTHONHASHSEED"] = "0"
     try:
         reply = subprocess.run(
-            [interpreter, "-I", "-c", bytecode_builder],
-            input=marshal.dumps((destination_path, sources, recorded_digests), 4),
-            stdout=subprocess.PIPE, check=True,
+            [interpreter, "-s", "-S", "-c", bytecode_builder],
+            input=marshal.dumps((destination_path, sources), 4),
+            env=environment, stdout=subprocess.PIPE, check=True,
         ).stdout
-        tag, result, built = marshal.loads(reply)
+        tag, result = marshal.loads(reply)
     except (OSError, subprocess.CalledProcessError, EOFError, ValueError, TypeError) as exc:
         # The sources still install, and the runner compiles them.
         print(f"warn: no hook bytecode from {interpreter}: {exc}", file=sys.stderr)
-        return [], False, "none"
+        return [], "none"
     return [
         {"name": name, "mode": 0o600, "sha256": hashlib.sha256(content).hexdigest(),
          "content": content}
         for name, content in result
-    ], built, tag
+    ], tag
+
+
+def is_installed(item):
+    """Whether the installed file is byte for byte what was just compiled."""
+    path = os.path.join(destination_path, item["name"])
+    try:
+        if mode(os.lstat(path)) != item["mode"]:
+            return False
+        with open(path, "rb") as handle:
+            return handle.read() == item["content"]
+    except OSError:
+        return False
 
 
 def exchange_handlers(stage, destination):
@@ -1243,10 +1247,7 @@ if phase == "prepare":
     desired_files.extend(item for item in recorded if item["name"] not in names)
     desired_files.sort(key=lambda item: item["name"])
 
-bytecode_files, built, bytecode_tag = build_bytecode(
-    desired_files,
-    json.loads(marker_content).get("bytecode", {}) if kind == "directory" else {},
-)
+bytecode_files, bytecode_tag = build_bytecode(desired_files)
 desired_record = {
     "bytecode": {item["name"]: item["sha256"] for item in bytecode_files},
     "schema_version": schema,
@@ -1262,8 +1263,8 @@ if kind == "directory":
         mode(root_metadata) == 0o700
         and mode(marker_metadata) == 0o600
         and marker_content == desired_marker
-        and not built
         and all(item["actual_mode"] == item["mode"] for item in recorded)
+        and all(is_installed(item) for item in bytecode_files)
     )
 
 print(

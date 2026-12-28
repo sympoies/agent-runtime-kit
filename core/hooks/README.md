@@ -46,6 +46,11 @@ The provider-facing integration is tracked in
 sync records their digests in the ownership marker. They are published with
 the sources in one directory exchange, so a retired source leaves no bytecode.
 
+Sync compiles every source on each run, with a fixed hash seed, and compares
+each installed file with the result byte for byte. A file that differs is
+reported and replaced even if the marker records its digest. Sync never loads
+an installed bytecode file.
+
 The bytecode decides what is blocked, so the runner loads a file only when all
 of these hold:
 
