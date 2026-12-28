@@ -45,9 +45,9 @@ Unified human-readable view of which Codex and Claude harness primitives `agent-
 
 <!-- Hand-maintained: the `manifests/surfaces.yaml` reader in `agent-runtime` rejects an `agy` product. Keep this section when replacing the generated text above. -->
 
-The kit provides an opt-in home policy for the Antigravity CLI (`agy`). It has no
-agy install target, so default setup, sync and doctor skip it. The state names
-match the table above.
+The kit provides an opt-in home policy and an opt-in settings defaults helper
+for the Antigravity CLI (`agy`). It has no agy install target, so default setup,
+sync and doctor skip it. The state names match the table above.
 
 | surface | product | state | what agy gets today | evidence |
 |---|---|---|---|---|
@@ -61,12 +61,13 @@ match the table above.
 | 8. hook scripts (`hooks/<n>.*`) | agy | not-shipped | Kit hooks do not run in agy sessions. `agent-hook` has no agy product, and managed agy sessions refuse to start when personal or workspace agy hooks exist. | [`agent-hook` products](https://github.com/sympoies/nils-cli/blob/main/crates/agent-hook/src/model.rs)<br>[launch checks](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#launch-and-guarded-input) |
 | 9. hook registration via `settings.json` block | agy | not-applicable | This is the Claude registration format. agy reads hooks from `hooks.json`; see surface 8. | [launch checks](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#launch-and-guarded-input) |
 | 10. output styles (`output-styles/<n>.md`) | agy | not-applicable | This is a Claude file format. The kit ships no output styles for any product. | [Claude surface](docs/source/harness-shape-claude.md#10-output-styles-output-stylesnamemd) |
-| 11. status line (`statusLine` in `settings.json`) | agy | not-shipped | agy has a `statusLine` setting, but the kit does not manage it. Managed agy sessions require its `command` to be empty. | [launch checks](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#launch-and-guarded-input) |
-| 12. MCP servers (per-user MCP config) | agy | not-shipped | The kit does not manage MCP servers for any product. Managed agy sessions start with none and refuse a config that declares one. | [permission scopes](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#provider-permission-scopes)<br>[launch checks](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#launch-and-guarded-input) |
+| 11. status line (`statusLine` in `settings.json`) | agy | not-shipped | Not wanted for parity: the kit does not manage `statusLine` for any product, and managed agy sessions require `statusLine.command` to be empty. | [parity table](docs/source/development-reference.md#settings-permission-and-mcp-parity)<br>[tests](tests/ci/test_agy_settings.py)<br>[launch checks](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#launch-and-guarded-input) |
+| 12. MCP servers (per-user MCP config) | agy | not-shipped | Not wanted for parity: the kit does not manage MCP servers for any product (secret boundary). Managed agy sessions start with none and refuse a config that declares one. | [parity table](docs/source/development-reference.md#settings-permission-and-mcp-parity)<br>[permission scopes](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#provider-permission-scopes)<br>[launch checks](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#launch-and-guarded-input) |
 | 13. runtime state (`state_home`) | agy | not-shipped | The kit declares no agy state home. The opt-in policy uses the directory passed as `--state-home`. | [`runtime-roots.yaml`](manifests/runtime-roots.yaml) |
 | 14. Codex local skill root (`$CODEX_HOME/skills/<d>/<s>/`) | agy | not-applicable | Codex-only path, already retired. | [Codex surface](docs/source/harness-shape-codex.md#14-codex-local-skill-root-skillsdomainskillskillmd) |
 | 15. Codex hook registration (`config.toml` setup-owned ingress) | agy | not-applicable | Codex-only format; see surface 8. | [Codex surface](docs/source/harness-shape-codex.md#15-codex-hook-registration-configtoml-managed-block) |
 | 16. prompt-mode delegation policy (`AGENT_HOME.md`) | agy | not-applicable | Codex-only text, omitted from the rendered agy policy. | [agy golden](tests/golden/agy/AGENT_HOME.md) |
+| 17. settings and permissions (`settings.json`) | agy | partial | Opt-in. `agy-settings.py` previews and applies safe defaults (`toolPermission: "request-review"`, `permissions.allow: []`, `useG1Credits: false`) while preserving user keys and keeping the file admitted by managed agy launches. | [parity and usage](docs/source/development-reference.md#opt-in-agy-settings-defaults)<br>[`agy-settings.py`](scripts/lib/agy-settings.py)<br>[tests](tests/ci/test_agy_settings.py)<br>[launch checks](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#launch-and-guarded-input) |
 
 Managed agy sessions are a `nils-cli` feature, not a kit surface. See the
 [`agent-session` README](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/README.md#start-and-observe-sessions), the

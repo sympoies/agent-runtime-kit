@@ -511,6 +511,7 @@ python3 tests/ci/test_runtime_python_resolver.py
 # its loss must be detectable by the read-only owner probe (#319).
 python3 tests/ci/test_home_policy_lifetime.py
 python3 tests/ci/test_agy_home_policy.py
+python3 tests/ci/test_agy_settings.py
 python3 tests/ci/test_sync_pull_reload.py
 python3 tests/ci/test_retired_bootstrap_contract.py
 # Qualify the local formatter contract without depending on the runner's shfmt.

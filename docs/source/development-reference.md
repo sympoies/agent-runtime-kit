@@ -292,6 +292,48 @@ inspect the reported private recovery directory and preserve unfamiliar files.
 To remove the owned pair while keeping other files, run
 `python3 scripts/lib/home-policy.py agy --state-home "$state" --remove`.
 
+## Opt-in agy settings defaults
+
+Antigravity CLI reads user settings from `~/.gemini/antigravity-cli/settings.json`.
+Managed `agent-session start --agent agy` sessions admit only a reviewed set of
+keys, an empty `permissions.allow`, an empty `statusLine.command`,
+`useG1Credits: false`, and no MCP servers, and refuse unknown keys.
+
+### Settings, permission and MCP parity
+
+| Setting or surface | Claude default | Codex default | agy equivalent | Status | Source |
+| --- | --- | --- | --- | --- | --- |
+| Project `AGENTS.md` loading | `pluginConfigs["agents-md@builtin"].options.instructionFiles = "claude-md-and-agents-md"` in `$HOME/.claude/settings.json` | Native (no setting required) | Native (`AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md` discovered automatically) | not wanted | [`sync-runtime-surfaces.sh`](../../scripts/sync-runtime-surfaces.sh), [`harness-shape-claude.md`](harness-shape-claude.md#2-project-scope-prompt-agentsmd), [How agy loads rules](#how-agy-loads-rules) |
+| Native auto-memory off by default | `autoMemoryEnabled: false` in `$HOME/.claude/settings.json` when absent | Not shipped (no equivalent setting) | No native auto-memory toggle in `settings.json`; adding an unreviewed key fails managed launch admission | not possible | [`sync-runtime-surfaces.sh`](../../scripts/sync-runtime-surfaces.sh), [`memory.md`](../../core/policies/memory.md), [launch checks](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#launch-and-guarded-input) |
+| Tool permission mode and `permissions.allow` | Not shipped (native Claude config and launch flags govern permissions) | Not shipped in user `config.toml` (only reviewer subagent profiles set `sandbox_mode = "read-only"`) | `toolPermission: "request-review"` and `permissions.allow: []` when absent; preserves user `ask`/`deny` rules and never adds an `allow` rule | the same | [`agy-settings.py`](../../scripts/lib/agy-settings.py), [Antigravity CLI permissions](https://antigravity.google/docs/cli-permissions), [launch checks](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#launch-and-guarded-input) |
+| Paid credits opt-out (`useG1Credits`) | Not applicable | Not applicable | `useG1Credits: false` when absent; never turns on paid credits | the same | [`agy-settings.py`](../../scripts/lib/agy-settings.py), [Antigravity CLI reference](https://antigravity.google/docs/cli/reference), [launch checks](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#launch-and-guarded-input) |
+| Status line (`statusLine`) | Not shipped | Not applicable | Not managed by the kit; managed agy sessions require `statusLine.command` to stay empty | not wanted | [`SUPPORT_MATRIX.md`](../../SUPPORT_MATRIX.md#antigravity-agy), [`harness-shape-claude.md`](harness-shape-claude.md#11-status-line-statusline-in-settingsjson), [launch checks](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#launch-and-guarded-input) |
+| MCP servers (`mcp_config.json`) | Not shipped (secret boundary) | Not shipped (secret boundary) | Not managed by the kit; managed agy sessions start with no MCP servers and refuse any configured server | not wanted | [`SUPPORT_MATRIX.md`](../../SUPPORT_MATRIX.md#antigravity-agy), [`harness-shape-claude.md`](harness-shape-claude.md#12-mcp-servers-per-user-mcp-config), [launch checks](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#launch-and-guarded-input) |
+| Hook registration in settings | `hooks` block in `$HOME/.claude/settings.json` via `agent-hook setup` | `config.toml` via `agent-hook setup` | Not in `settings.json`; agy reads `~/.gemini/config/hooks.json` (tracked separately from settings parity) | not possible | [`SUPPORT_MATRIX.md`](../../SUPPORT_MATRIX.md#antigravity-agy), [launch checks](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md#launch-and-guarded-input) |
+
+### Apply and verify
+
+Use `scripts/lib/agy-settings.py` to preview, apply, or verify the safe agy
+defaults. Preview (`--dry-run`) is the default and prints a unified diff without
+writing. Pass `--settings-path <path>` to target a disposable or non-default
+file.
+
+```bash
+python3 scripts/lib/agy-settings.py --dry-run
+python3 scripts/lib/agy-settings.py --apply
+python3 scripts/lib/agy-settings.py --check
+```
+
+`--apply` prints the unified diff before writing atomically (`0600` for a new
+file, preserving mode for an existing file). It defaults only absent keys
+(`toolPermission: "request-review"`, `permissions.allow: []`,
+`useG1Credits: false`) and keeps all existing user keys intact. It refuses
+symlinks, non-regular files, malformed JSON, and duplicate keys. If an existing
+file holds a key or value that managed agy sessions refuse (for example, an
+unknown key, a non-empty `permissions.allow`, `useG1Credits: true`, or a
+non-empty `statusLine.command`), `--apply` preserves the user's setting with a
+warning on stderr and `--check` exits non-zero.
+
 ## Diagnosing Untrusted-Input Failures
 
 Agent runtime trust checks intentionally reject writable policy, handler, or
