@@ -926,9 +926,11 @@ sync_agent_hook_handlers() {
 import ctypes
 import hashlib
 import json
+import marshal
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 
@@ -1131,6 +1133,71 @@ def allowed_symlink_targets():
     }
 
 
+# Bytecode is only usable by the interpreter version that made it, so this runs
+# under the `python3` the runner's `env python3` starts, not sync's own.
+bytecode_builder = r'''
+import hashlib, importlib.util, marshal, os, stat, sys
+
+destination, files, recorded = marshal.loads(sys.stdin.buffer.read())
+result, built = [], False
+for source_name, source in files:
+    name = "%s.runner.%s.pyc" % (source_name[:-3], sys.implementation.cache_tag)
+    # PEP 552 checked hash: magic, flags, then the hash of the source.
+    header = (importlib.util.MAGIC_NUMBER + (3).to_bytes(4, "little")
+              + importlib.util.source_hash(source))
+    content = None
+    # Reuse a verified installed file so that an unchanged install converges.
+    if name in recorded:
+        path = os.path.join(destination, name)
+        try:
+            if stat.S_IMODE(os.lstat(path).st_mode) == 0o600:
+                with open(path, "rb") as handle:
+                    content = handle.read()
+        except OSError:
+            pass
+        if content is not None and (
+            content[:16] != header or hashlib.sha256(content).hexdigest() != recorded[name]
+        ):
+            content = None
+    if content is None:
+        try:
+            code = compile(source, os.path.join(destination, source_name), "exec",
+                           dont_inherit=True, optimize=0)
+        except (SyntaxError, ValueError) as exc:
+            print("warn: no hook bytecode for %s: %s" % (source_name, exc), file=sys.stderr)
+            continue
+        content = header + marshal.dumps(code)
+        built = True
+    result.append((name, content))
+sys.stdout.buffer.write(marshal.dumps((sys.implementation.cache_tag, result, built), 4))
+'''
+
+
+def build_bytecode(files, recorded_digests):
+    """Return the runner's bytecode files, whether any was built, and its tag."""
+    sources = [
+        (item["name"], item["content"]) for item in files
+        if item["name"].endswith(".py") and item["name"] != "event-runner.py"
+    ]
+    interpreter = shutil.which("python3") or sys.executable
+    try:
+        reply = subprocess.run(
+            [interpreter, "-I", "-c", bytecode_builder],
+            input=marshal.dumps((destination_path, sources, recorded_digests), 4),
+            stdout=subprocess.PIPE, check=True,
+        ).stdout
+        tag, result, built = marshal.loads(reply)
+    except (OSError, subprocess.CalledProcessError, EOFError, ValueError, TypeError) as exc:
+        # The sources still install, and the runner compiles them.
+        print(f"warn: no hook bytecode from {interpreter}: {exc}", file=sys.stderr)
+        return [], False, "none"
+    return [
+        {"name": name, "mode": 0o600, "sha256": hashlib.sha256(content).hexdigest(),
+         "content": content}
+        for name, content in result
+    ], built, tag
+
+
 def exchange_handlers(stage, destination):
     # Two separate renames would briefly leave every handler unreachable.
     libc = ctypes.CDLL(None, use_errno=True)
@@ -1176,7 +1243,12 @@ if phase == "prepare":
     desired_files.extend(item for item in recorded if item["name"] not in names)
     desired_files.sort(key=lambda item: item["name"])
 
+bytecode_files, built, bytecode_tag = build_bytecode(
+    desired_files,
+    json.loads(marker_content).get("bytecode", {}) if kind == "directory" else {},
+)
 desired_record = {
+    "bytecode": {item["name"]: item["sha256"] for item in bytecode_files},
     "schema_version": schema,
     "product": product,
     "files": [
@@ -1190,12 +1262,13 @@ if kind == "directory":
         mode(root_metadata) == 0o700
         and mode(marker_metadata) == 0o600
         and marker_content == desired_marker
+        and not built
         and all(item["actual_mode"] == item["mode"] for item in recorded)
     )
 
 print(
     f"trusted agent-hook handlers {'apply' if apply else 'dry-run'}: "
-    f"product={product} changed={'true' if changed else 'false'}"
+    f"product={product} changed={'true' if changed else 'false'} bytecode={bytecode_tag}"
 )
 if not apply or not changed:
     raise SystemExit(0)
@@ -1211,7 +1284,7 @@ if (
 stage = tempfile.mkdtemp(prefix=".hooks.agent-runtime-kit-stage.", dir=live_home)
 os.chmod(stage, 0o700)
 try:
-    for item in desired_files:
+    for item in desired_files + bytecode_files:
         target = os.path.join(stage, item["name"])
         descriptor = os.open(
             target,

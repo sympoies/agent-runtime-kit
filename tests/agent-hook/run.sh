@@ -11,6 +11,7 @@ export PYTHONDONTWRITEBYTECODE=1
 TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
 export TMPDIR
 python3 tests/agent-hook/test_event_runner.py
+python3 tests/agent-hook/test_hook_bytecode.py
 python3 tests/agent-hook/test_policy_contract.py
 python3 tests/agent-hook/test_cutover_contract.py
 python3 tests/agent-hook/test_codex_plugin_refresh.py
