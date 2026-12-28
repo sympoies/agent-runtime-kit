@@ -8,20 +8,25 @@ import re
 import shlex
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 sys.dont_write_bytecode = True
 from hook_common import (
     ALLOW,
+    SHELL_EXPANSION_WORD,
     command_from,
     effective_workdir,
     emit_block,
     invocation_tokens,
     invocation_without_redirections,
     is_assignment,
+    launcher_candidates,
+    nested_shell_payload,
     output_redirect_targets,
     read_payload,
     scoped_simple_commands_with_nested_shells,
+    shell_sources,
+    strip_heredoc_bodies,
     strict_guard_readings,
 )
 
@@ -82,7 +87,8 @@ def environment_read(simple: list[str]) -> list[str] | None:
     words = invocation_without_redirections(simple)
     name, args = command_words(simple)
     if any(ENVIRON_FILE.fullmatch(path) for path in [*words, *redirected_words(simple, "<")]):
-        return [] if name in TEXT_FILTERS or Path(words[0]).name == "xargs" else None
+        # zsh prints the file when a redirection has no command.
+        return [] if not words or name in TEXT_FILTERS or Path(words[0]).name == "xargs" else None
     if not name:
         # The parser resolves `env` without a command to an empty invocation.
         lists = any(Path(word).name == "env" for word in words if not is_assignment(word))
@@ -105,6 +111,160 @@ def environment_read(simple: list[str]) -> list[str] | None:
                     if not word.startswith("-") and (position == 0 or rest[position - 1] != "-t")
                 ]
     return None
+
+
+# Accept one known projection. Searching for a safe field would also accept a
+# second action, a template pipeline, or a lookup into the whole configuration.
+INSPECT_FORMAT = re.compile(
+    r"\{\{\s*(?:(?:json\s+)?\.(?:State(?:\.\w+)*|Image(?:Name)?|Config\.Image|"
+    r"(?:Config\.)?Labels(?:\.\w+)?|Config\.ExposedPorts|NetworkSettings\.Ports|HostConfig\.PortBindings)"
+    r'|index\s+\.(?:Config\.Labels|NetworkSettings\.Ports)\s+"[\w./-]+")\s*\}\}'
+)
+
+
+def safe_inspect(args: list[str]) -> bool:
+    """Inspect options can follow the object name, but never a bare --."""
+    kind = template = None
+    words = iter(args)
+    for word in words:
+        if word == "--":
+            break
+        if not word.startswith("-") or word in {"--size", "-s", "--latest", "-l"}:
+            continue
+        option, equals, value = word.partition("=")
+        if option == "--type" and kind is None:
+            kind = value if equals else next(words, "")
+        elif option in {"--format", "-f"} and template is None:
+            template = value if equals else next(words, "")
+        elif word.startswith("-f") and template is None:
+            template = word[2:]
+        else:
+            return False
+    if template is None:
+        return kind in {"network", "volume"}
+    return INSPECT_FORMAT.fullmatch(template) is not None
+
+
+GLOBAL_OPTIONS_WITH_VALUE = {
+    "--context", "--host", "--tlscacert", "--tlscert", "--tlskey",
+    # https://docs.podman.io/en/latest/markdown/podman.1.html#global-options
+    "--cdi-spec-dir", "--cgroup-manager", "--config", "--conmon", "--connection",
+    "--events-backend", "--hooks-dir", "--identity", "--imagestore", "--log-level",
+    "--module", "--network-config-dir", "--out", "--root", "--runroot", "--runtime",
+    "--runtime-flag", "--ssh", "--storage-driver", "--storage-opt", "--tls-ca",
+    "--tls-cert", "--tls-details", "--tls-key", "--tmpdir", "--url", "--volumepath",
+}
+EXEC_OPTIONS_WITH_VALUE = {"--detach-keys", "--env", "--env-file", "--user", "--workdir"}
+COMPOSE_OPTIONS_WITH_VALUE = {
+    "--ansi", "--env-file", "--file", "--parallel", "--profile", "--progress",
+    "--project-directory", "--project-name",
+}
+
+
+def container_commands(
+    args: list[str], *, after_exec: bool, compose: bool = False
+) -> Iterator[list[str]]:
+    """Yield the engine subcommand or possible commands passed to exec."""
+    if after_exec:
+        short_values = "euw"
+        long_values = EXEC_OPTIONS_WITH_VALUE | {"--index"} if compose else EXEC_OPTIONS_WITH_VALUE
+    elif compose:
+        short_values, long_values = "fp", COMPOSE_OPTIONS_WITH_VALUE
+    else:
+        short_values, long_values = "cHl", GLOBAL_OPTIONS_WITH_VALUE
+    latest = False
+    index = 0
+    while index < len(args):
+        word = args[index]
+        if SHELL_EXPANSION_WORD.fullmatch(word):
+            # An expansion can name the container or supply more options.
+            if after_exec and not latest:
+                yield args[index + 1 :]
+            index += 1
+            continue
+        if not word.startswith("-"):
+            break
+        index += 1
+        if word == "--":
+            break
+        option, _, value = word.partition("=")
+        if word.startswith("--"):
+            if after_exec and option == "--latest":
+                latest = value.lower() not in {"0", "f", "false"}
+            if word in long_values:
+                index += 1
+        else:
+            for pos, letter in enumerate(option[1:], 1):
+                if after_exec and letter == "l":
+                    latest = pos < len(option) - 1 or value.lower() not in {"0", "f", "false"}
+                if letter in short_values:
+                    if pos == len(word) - 1:
+                        index += 1
+                    break
+    if after_exec and not latest:
+        index += 1
+    yield args[index:]
+
+
+def exec_prints_environment(words: list[str]) -> bool:
+    name, _ = command_words(words)
+    return name == "printenv" or environment_read(words) == []
+
+
+def container_or_ssh_environment_read(simple: list[str], *, remote: bool = False) -> bool:
+    pending = [(simple, remote)]
+    seen: set[tuple[str, bool]] = set()
+    while pending:
+        words, remote = pending.pop()
+        if remote and prints_environment_values(words, False):
+            return True
+        invocation = invocation_tokens(invocation_without_redirections(words))
+        if not invocation:
+            continue
+        for candidate in launcher_candidates(invocation, {"docker", "podman"}):
+            name = Path(candidate[0]).name
+            if name in {"docker", "podman"}:
+                if container_command_prints_environment(candidate[1:]):
+                    return True
+                continue
+            over_ssh = remote or name == "ssh"
+            for source in shell_sources(candidate):
+                if source and (source, over_ssh) not in seen:
+                    seen.add((source, over_ssh))
+                    pending.extend(
+                        (nested, over_ssh and not scope)
+                        for nested, scope in scoped_simple_commands_with_nested_shells(source, strict=True)
+                    )
+    return False
+
+
+def container_command_prints_environment(args: list[str]) -> bool:
+    args = next(container_commands(args, after_exec=False))
+    compose = args[:1] == ["compose"]
+    if compose:
+        args = next(container_commands(args[1:], after_exec=False, compose=True))
+        if args[:1] == ["config"]:
+            # Match the whole mode. A later flag can change what gets printed.
+            return args[1:] not in (["--services"], ["--quiet"], ["-q"], ["--help"])
+    elif args[:1] == ["container"] or args[:2] == ["image", "inspect"]:
+        args = args[1:]
+    if args[:1] == ["inspect"]:
+        return not safe_inspect(args[1:])
+    if args[:1] != ["exec"]:
+        return False
+    targets = container_commands(args[1:], after_exec=True, compose=compose)
+    return any(exec_target_prints_environment(target) for target in targets)
+
+
+def exec_target_prints_environment(target: list[str]) -> bool:
+    # exec passes argv verbatim. Only a shell inside it interprets a script.
+    if exec_prints_environment(target):
+        return True
+    source = nested_shell_payload(invocation_tokens(target))
+    return bool(source) and any(
+        exec_prints_environment(words)
+        for words, _ in scoped_simple_commands_with_nested_shells(source, strict=True)
+    )
 
 
 def writes_to_file(simple: list[str]) -> bool:
@@ -177,6 +337,15 @@ def main() -> int:
 
 
 def block_reason(payload: dict[str, Any], command: str, *, by_line: bool) -> str:
+    if "<<" in command:
+        scripts: list[list[str]] = []
+        strip_heredoc_bodies(command, by_line=by_line, ssh_scripts=scripts)
+        for body in scripts:
+            for words, scope in scoped_simple_commands_with_nested_shells(
+                "\n".join(body), strict=True, strip_heredocs=True
+            ):
+                if container_or_ssh_environment_read(words, remote=not scope):
+                    return "Printing environment values over SSH blocked. Request one safe field."
     cwd_by_scope = {(): effective_workdir(payload)}
     patterns = sensitive_patterns()
     captured: set[tuple[int, ...]] = set()
@@ -188,6 +357,13 @@ def block_reason(payload: dict[str, Any], command: str, *, by_line: bool) -> str
         cwd = cwd_by_scope[scope]
         inner = {child for child in captured if child[:-1] == scope and child}
         captured -= inner
+        if container_or_ssh_environment_read(simple):
+            return (
+                "Printing environment values blocked. Request one ordinary variable with "
+                "printenv NAME over SSH. For containers use docker port, "
+                "docker ps --format, or docker inspect --format '{{.State.Health.Status}}' "
+                "to request one safe field."
+            )
         if prints_environment_values(simple, bool(inner)):
             if scope:
                 captured.add(scope)

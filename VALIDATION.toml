@@ -17,8 +17,8 @@ description = "Run the canonical kit gate stack once; it already includes hook, 
 # checks. Consuming repositories declare their own paths; unmatched files stay
 # fail-closed instead of inheriting language-specific guesses from this kit.
 [path_classes]
-production = ["core/skills/reporting/topic-radar/bin/topic_radar.py", "VALIDATION.toml", ".github/workflows/publish-image.yml", "core/hooks/**", "core/skills/**/*.tera", "scripts/**", "targets/**", "manifests/**", "docker/Dockerfile"]
-test = ["tests/**"]
-docs = ["AGENT_HOME.md", "README.md", "DEVELOPMENT.md", "SUPPORT_MATRIX.md", "core/policies/**", "core/skills/**/README.md", "core/skills/**/references/**", "docs/**"]
+production = ["tools/docs-readability/bin/docs-check", "tools/docs-readability/check.cjs", "tools/docs-readability/package*.json", ".docs-check-baseline.json", "core/skills/reporting/topic-radar/bin/topic_radar.py", "VALIDATION.toml", ".github/workflows/publish-image.yml", "core/hooks/**", "core/skills/**/*.tera", "scripts/**", "targets/**", "manifests/**", "docker/Dockerfile"]
+test = ["tools/docs-readability/test-docs-check.cjs", "tests/**"]
+docs = ["tools/docs-readability/README.md", "AGENT_HOME.md", "README.md", "DEVELOPMENT.md", "SUPPORT_MATRIX.md", "core/policies/**", "core/skills/**/README.md", "core/skills/**/references/**", "docs/**"]
 generated = ["build/**"]
 unmatched = "unknown"

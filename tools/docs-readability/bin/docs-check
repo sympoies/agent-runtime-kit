@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+const { parseArgs } = require('node:util');
+const { check, CheckError } = require('../check.cjs');
+
+const usage = `Usage: docs-check [--revision HEAD] [--baseline .docs-check-baseline.json]
+                  [--base COMMIT] [--public] <paths...>
+       docs-check --write-baseline [--revision HEAD] <paths...>
+
+Run at the consumer root. Read Markdown and the baseline from the revision.
+--base rejects increased baseline counts against a trusted commit.
+--public requires --base and DOCS_CHECK_DENYLIST (JSON array of strings).
+--write-baseline prints structural counts for review, without privacy data.
+Examples:
+  docs-check --write-baseline README.md docs > .docs-check-baseline.json
+  docs-check --public --base origin/main README.md docs
+Exit 0 clean or advisory, 1 new findings, 2 invalid input or revision.`;
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      revision: { type: 'string', default: 'HEAD' }, baseline: { type: 'string' },
+      base: { type: 'string' }, public: { type: 'boolean' },
+      'write-baseline': { type: 'boolean' }, help: { type: 'boolean' }
+    }
+  });
+  if (values.help) return console.log(usage);
+  if (!positionals.length || (values['write-baseline'] && (values.public || values.base || values.baseline))) {
+    throw new CheckError('invalid arguments, see --help');
+  }
+  const { default: Slugger } = await import('github-slugger');
+  process.exitCode = check(values, positionals, Slugger);
+}
+
+// Parser and Git errors can contain arbitrary consumer input.
+main().catch(error => {
+  console.error('docs-check:', error instanceof CheckError ? error.message : 'invalid input, see --help');
+  process.exitCode = 2;
+});

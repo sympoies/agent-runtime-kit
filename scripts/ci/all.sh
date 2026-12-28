@@ -255,6 +255,12 @@ npm ci --ignore-scripts --prefix tools/docs-readability
 npm test --prefix tools/docs-readability
 npm run lint --prefix tools/docs-readability
 node tools/docs-readability/test-consumer.cjs
+# Once the first baseline has landed, refuse additions against fetched main.
+if git cat-file -e origin/main:.docs-check-baseline.json 2>/dev/null; then
+  tools/docs-readability/bin/docs-check --base origin/main .
+else
+  tools/docs-readability/bin/docs-check .
+fi
 python3 tests/ci/test_tracker_row_grammar_fixtures.py
 
 # docs/discussions is staging, not storage: a capture must stay deletable, so no

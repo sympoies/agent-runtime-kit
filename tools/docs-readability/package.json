@@ -1,8 +1,15 @@
 {
   "name": "docs-readability",
   "private": true,
-  "scripts": {"test": "node test.cjs", "lint": "markdownlint-cli2 --config .markdownlint-cli2.cjs --no-globs ../../core/policies/human-docs.md"},
-  "devDependencies": {"markdownlint-cli2": "0.24.0"},
+  "scripts": {
+    "test": "node test.cjs && node test-docs-check.cjs",
+    "lint": "markdownlint-cli2 --config .markdownlint-cli2.cjs --no-globs ../../core/policies/human-docs.md"
+  },
+  "devDependencies": {
+    "github-slugger": "2.0.0",
+    "markdown-it": "15.0.3",
+    "markdownlint-cli2": "0.24.0"
+  },
   "overrides": {
     "katex": "0.18.2",
     "re2js": "2.9.1"

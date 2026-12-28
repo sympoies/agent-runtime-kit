@@ -38,10 +38,32 @@ next handler without replaying any request.
 The provider-facing integration is tracked in
 [nils-cli#4214](https://github.com/sympoies/nils-cli/issues/4214).
 
+### Measuring hook CPU
+
+Run `python3 tests/hooks/benchmark_hook_cpu.py` to compare the coordination
+guard and finish-line recorder in fresh processes and in the event runner.
+Use `--help` to select a product, coordination mode, execution path or sample
+count. The benchmark uses temporary Git checkouts and a synthetic broker.
+It installs nothing and reads no session history.
+
+Each session models two reads (one fails), a mutation, an edit (eight files
+for Codex or one Write for Claude), a declared validation and Stop. The
+benchmark requests only these two handlers on the allowed path. Counts
+include the separate outcome process. They describe this workload, not
+observed traffic. Runner timings cover the requested handlers together.
+
+After one warm-up, the report gives minimum, median and maximum milliseconds
+per call. User and system CPU include reaped descendants. The empty
+interpreter is a startup control. A separate instrumented standalone warm-up
+reports CPU for loading the shared module, initializing each handler,
+reading validation contracts and running children. These figures explain
+where time goes and should not be added to the timed totals. Compare runs
+on the same host and interpreter and check the reported load averages.
+
 ## Sensitive files and environment values
 
 `block-sensitive-file-reads.py` runs before every Codex and Claude Bash call and
-fails closed. It keeps secret values out of the transcript in two ways:
+fails closed. It checks files, the shell environment and container output.
 
 - **Files:** it refuses common value-printing readers (`cat`, `awk`, `sed`,
   `head`, `tail`, `less`, and `bat`) when an argument matches a sensitive path
@@ -51,6 +73,22 @@ fails closed. It keeps secret values out of the transcript in two ways:
   `/proc/<pid>/environ`), and printing a variable whose name ends in `_TOKEN`
   with `echo`, `printf` or `printenv`. Capturing a value with `$(...)` without
   printing it stays allowed.
+- **Docker and Podman:** `inspect`, `container inspect` and `image inspect`
+  can include environment values. Use `--format` or `-f` with one recognized
+  field for state, health, image, labels or ports. Only `inspect --type network`
+  and `inspect --type volume` may omit the format. The guard also refuses
+  `exec` and `container exec` commands that print values with `env`,
+  `printenv` or a reader of `/proc/<pid>/environ`, including in a shell string.
+  It checks the source command even when the output goes to `grep` or `jq`.
+- **Compose:** `docker compose exec` has the same checks. Plain
+  `docker compose config` can print resolved values. Use `--services` to
+  list service names or `--quiet` (`-q`) to validate without printing the
+  model. The guard allows only these single options and `--help`.
+- **SSH:** the guard checks remote commands for environment listings. It also
+  checks scripts sent to a remote shell on standard input, such as a
+  here-document for `ssh HOST bash -s` or for `ssh HOST` without a command,
+  also behind a launcher such as `timeout`. A here-document for `ssh HOST cat`
+  stays data.
 
 Plain `env | cut -d= -f1` is allowed too, but it shows later lines of a
 multi-line value in full. The NUL-separated form below does not.
@@ -61,11 +99,17 @@ multi-line value in full. The NUL-separated form below does not.
 | Read one ordinary variable | `printenv NAME` |
 | Check that a token is set | `echo "${NAME:+set}"` |
 | Pass a token to a program | Pipe `printf` into it, for example `curl -K -` |
+| Check container ports | `docker port NAME` or `docker ps --format '{{.Ports}}'` |
+| Check container health | `docker inspect --format '{{.State.Health.Status}}' NAME` |
 
 The handler does not read file contents, and its diagnostic names no path or
 value. Other tools, including `grep -c`, are outside this narrow command guard.
-This is not a general shell sandbox: scripts, dynamic shell expressions, remote
-commands and other ways of reading values require the caller's usual care.
+The container checks follow shell strings, SSH commands (including
+`ssh $OPTS host ...`) and the launchers listed under
+[Privileged containers](#privileged-containers). They do not follow unlisted
+launchers or launchers inside the container. They do not read script files or
+here-documents sent directly to a container shell, evaluate arbitrary shell
+expressions, or cover direct engine API calls.
 
 By default the path patterns are `*.env`, `*.enc.*`, and `~/.ssh/*` except
 `config`, `known_hosts` and `*.pub`. A pattern that starts with `!` is an
