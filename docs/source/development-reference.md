@@ -324,15 +324,18 @@ python3 scripts/lib/agy-settings.py --apply
 python3 scripts/lib/agy-settings.py --check
 ```
 
-`--apply` prints the unified diff before writing atomically (`0600` for a new
-file, preserving mode for an existing file). It defaults only absent keys
-(`toolPermission: "request-review"`, `permissions.allow: []`,
-`useG1Credits: false`) and keeps all existing user keys intact. It refuses
-symlinks, non-regular files, malformed JSON, and duplicate keys. If an existing
-file holds a key or value that managed agy sessions refuse (for example, an
-unknown key, a non-empty `permissions.allow`, `useG1Credits: true`, or a
-non-empty `statusLine.command`), `--apply` preserves the user's setting with a
-warning on stderr and `--check` exits non-zero.
+`--apply` flushes the unified diff to stdout before writing atomically with
+mode `0600` (tightening an existing broader mode to `0600`). It defaults only
+absent keys (`toolPermission: "request-review"`, `permissions.allow: []`,
+`useG1Credits: false`), uses compact JSON when pretty-printing would exceed the
+64 KiB managed-session size limit, and keeps all existing user keys intact. It
+refuses symlinked paths or ancestors, non-regular files, malformed JSON
+(including nonstandard constants such as `NaN`), duplicate keys, and outputs
+that still exceed 64 KiB. If an existing file holds a key or value that managed
+agy sessions refuse (for example, an unknown key, a non-empty
+`permissions.allow`, `useG1Credits: true`, or a non-empty `statusLine.command`),
+`--apply` preserves the user's setting with a warning on stderr and `--check`
+exits non-zero.
 
 ## Diagnosing Untrusted-Input Failures
 

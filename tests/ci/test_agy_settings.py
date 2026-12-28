@@ -242,6 +242,129 @@ class AgySettingsTests(unittest.TestCase):
         self.assertIn("symlink", res.stderr)
         self.assertEqual(target.read_text(encoding="utf-8"), "{}\n")
 
+    def test_large_admitted_file_stays_within_size_limit_or_fails_without_overwrite(self) -> None:
+        self.settings.parent.mkdir(parents=True, mode=0o700)
+        os.chmod(self.home / ".gemini", 0o700)
+
+        # 4,300 entries fit compactly (~51 KiB) but would exceed 64 KiB if pretty-printed.
+        large_admitted = {"trustedWorkspaces": ["/example"] * 4300}
+        compact_in = json.dumps(large_admitted, separators=(",", ":")) + "\n"
+        self.assertLessEqual(len(compact_in.encode("utf-8")), 64 * 1024)
+        self.settings.write_text(compact_in, encoding="utf-8")
+        os.chmod(self.settings, 0o600)
+        self.assert_launch_admits_settings()
+
+        res = self.run_helper("--apply")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertLessEqual(len(self.settings.read_bytes()), 64 * 1024)
+        check = self.run_helper("--check")
+        self.assertEqual(check.returncode, 0, check.stderr)
+        self.assert_launch_admits_settings()
+
+        # If even compact output after adding defaults exceeds 64 KiB, fail without replacing.
+        too_large = {"trustedWorkspaces": ["/example"] * 5955}
+        too_large_in = json.dumps(too_large, separators=(",", ":")) + "\n"
+        self.assertLessEqual(len(too_large_in.encode("utf-8")), 64 * 1024)
+        self.settings.write_text(too_large_in, encoding="utf-8")
+        os.chmod(self.settings, 0o600)
+
+        res = self.run_helper("--apply")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("exceed", res.stderr)
+        self.assertEqual(self.settings.read_text(encoding="utf-8"), too_large_in)
+
+    def test_existing_world_readable_mode_is_rejected_by_check_and_tightened_by_apply(self) -> None:
+        self.settings.parent.mkdir(parents=True, mode=0o700)
+        os.chmod(self.home / ".gemini", 0o700)
+        self.settings.write_text("{}\n", encoding="utf-8")
+        os.chmod(self.settings, 0o644)
+
+        self.assertEqual(self.run_helper("--check").returncode, 1)
+        self.assert_launch_refuses_settings()
+
+        res = self.run_helper("--apply")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(stat.S_IMODE(self.settings.stat().st_mode), 0o600)
+        self.assertEqual(self.run_helper("--check").returncode, 0)
+        self.assert_launch_admits_settings()
+
+        # Existing file with all defaults present but unsafe mode 0644 still fails check and is fixed.
+        os.chmod(self.settings, 0o644)
+        chk = self.run_helper("--check")
+        self.assertEqual(chk.returncode, 1)
+        self.assertIn("owner-private", chk.stderr)
+        self.assert_launch_refuses_settings()
+
+        res = self.run_helper("--apply")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("Mode change", res.stdout)
+        self.assertEqual(stat.S_IMODE(self.settings.stat().st_mode), 0o600)
+        self.assertEqual(self.run_helper("--check").returncode, 0)
+        self.assert_launch_admits_settings()
+
+    def test_stdout_write_failure_does_not_mutate_settings(self) -> None:
+        dev_full = Path("/dev/full")
+        if not dev_full.exists():
+            self.skipTest("/dev/full is not available on this platform")
+        self.settings.parent.mkdir(parents=True, mode=0o700)
+        os.chmod(self.home / ".gemini", 0o700)
+        self.settings.write_text("{}\n", encoding="utf-8")
+        os.chmod(self.settings, 0o600)
+
+        env = dict(os.environ, HOME=str(self.home))
+        with dev_full.open("wb") as full_out:
+            res = subprocess.run(
+                [sys.executable, str(SCRIPT), "--apply"],
+                cwd=ROOT,
+                env=env,
+                stdout=full_out,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+        self.assertNotEqual(res.returncode, 0)
+        self.assertEqual(self.settings.read_text(encoding="utf-8"), "{}\n")
+
+    def test_nonstandard_json_constants_are_rejected_without_rewrite(self) -> None:
+        self.settings.parent.mkdir(parents=True, mode=0o700)
+        os.chmod(self.home / ".gemini", 0o700)
+        for raw in ('{"model":NaN}\n', '{"model":Infinity}\n', '{"model":-Infinity}\n'):
+            with self.subTest(raw=raw.strip()):
+                self.settings.write_text(raw, encoding="utf-8")
+                os.chmod(self.settings, 0o600)
+                for action in ("--dry-run", "--apply", "--check"):
+                    res = self.run_helper(action)
+                    self.assertEqual(res.returncode, 1)
+                    self.assertIn("invalid JSON constant", res.stderr)
+                    self.assertEqual(self.settings.read_text(encoding="utf-8"), raw)
+
+    def test_custom_settings_path_refuses_symlinked_ancestor(self) -> None:
+        outside = self.root / "outside"
+        outside.mkdir(mode=0o700)
+        link = self.root / "link"
+        link.symlink_to(outside)
+
+        # Absolute path through symlinked ancestor with missing child directory.
+        abs_target = link / "sub" / "settings.json"
+        res = self.run_helper("--settings-path", str(abs_target), "--apply")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("symlink", res.stderr)
+        self.assertFalse((outside / "sub").exists())
+
+        # Relative path through symlinked ancestor with missing child directory.
+        env = dict(os.environ, HOME=str(self.home))
+        rel_res = subprocess.run(
+            [sys.executable, str(SCRIPT), "--settings-path", "link/sub/settings.json", "--apply"],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(rel_res.returncode, 1)
+        self.assertIn("symlink", rel_res.stderr)
+        self.assertFalse((outside / "sub").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

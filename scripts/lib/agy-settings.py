@@ -9,9 +9,10 @@ managed `agent-session start --agent agy` launches:
   - `useG1Credits`: `false` (when absent; never turns on paid credits)
 
 All existing user keys are preserved. Preview (`--dry-run`) is the default and
-prints a unified diff without writing. `--apply` prints the diff before writing
-atomically. `--check` verifies that the file has the kit defaults and stays
-inside the managed-session admission contract.
+prints a unified diff without writing. `--apply` flushes the diff to stdout
+before writing atomically with mode `0600`. `--check` verifies that the file
+is owner-private (`0600`), has the kit defaults, and stays inside the
+managed-session admission contract.
 """
 
 from __future__ import annotations
@@ -57,15 +58,26 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
     return result
 
 
+def _reject_json_constant(token: str) -> object:
+    raise ValueError(f"invalid JSON constant: {token}")
+
+
 def check_path_safety(path: Path) -> None:
-    if path.is_symlink():
-        raise ValueError(f"refusing symlinked settings file: {path}")
-    parent = path.parent
-    if parent.is_symlink():
-        raise ValueError(f"refusing symlinked settings directory: {parent}")
-    if parent.name == "antigravity-cli" and parent.parent.name == ".gemini":
-        if parent.parent.is_symlink():
-            raise ValueError(f"refusing symlinked .gemini directory: {parent.parent}")
+    if path.is_absolute():
+        parts = path.parts
+        current = Path(parts[0])
+        rest = parts[1:]
+    else:
+        current = Path.cwd().resolve()
+        rest = path.parts
+
+    for part in rest:
+        if part in ("", "."):
+            continue
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(f"refusing symlinked path component: {current}")
+
     if path.exists() and not path.is_file():
         raise ValueError(f"expected a regular settings file: {path}")
 
@@ -78,7 +90,11 @@ def load_settings(path: Path) -> tuple[dict[str, object], str, bool]:
     if len(raw) > SETTINGS_LIMIT:
         raise ValueError(f"settings file exceeds {SETTINGS_LIMIT} bytes: {path}")
     text = raw.decode("utf-8")
-    data = json.loads(text, object_pairs_hook=_reject_duplicate_keys)
+    data = json.loads(
+        text,
+        object_pairs_hook=_reject_duplicate_keys,
+        parse_constant=_reject_json_constant,
+    )
     if not isinstance(data, dict):
         raise ValueError(f"settings root must be a JSON object: {path}")
     return data, text, True
@@ -97,6 +113,16 @@ def apply_defaults(settings: dict[str, object]) -> dict[str, object]:
     permissions.setdefault("allow", [])
     merged.setdefault("useG1Credits", False)
     return merged
+
+
+def serialize_settings(settings: dict[str, object]) -> str:
+    pretty = json.dumps(settings, indent=2, allow_nan=False) + "\n"
+    if len(pretty.encode("utf-8")) <= SETTINGS_LIMIT:
+        return pretty
+    compact = json.dumps(settings, separators=(",", ":"), allow_nan=False) + "\n"
+    if len(compact.encode("utf-8")) <= SETTINGS_LIMIT:
+        return compact
+    raise ValueError(f"serialized settings exceed {SETTINGS_LIMIT} bytes")
 
 
 def _is_str_list(value: object) -> bool:
@@ -188,6 +214,7 @@ def format_diff(path: Path, before_text: str, after_text: str, existed: bool) ->
 
 
 def ensure_private_parents(path: Path) -> None:
+    check_path_safety(path)
     parent = path.parent
     if parent.name == "antigravity-cli" and parent.parent.name == ".gemini":
         gemini = parent.parent
@@ -202,7 +229,7 @@ def ensure_private_parents(path: Path) -> None:
 def write_atomic(path: Path, content: str) -> None:
     check_path_safety(path)
     ensure_private_parents(path)
-    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
+    mode = 0o600
     tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
     data = content.encode("utf-8")
     fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
@@ -225,6 +252,9 @@ def run_check(path: Path) -> int:
         return 1
 
     issues = find_admission_issues(settings)
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if mode & 0o077 != 0:
+        issues.append(f"settings file mode {oct(mode)} is not owner-private (expected 0o600)")
     if "toolPermission" not in settings:
         issues.append("missing kit default: toolPermission")
     perms = settings.get("permissions")
@@ -245,24 +275,33 @@ def run_check(path: Path) -> int:
 def run_sync(path: Path, *, apply: bool) -> int:
     before, before_text, existed = load_settings(path)
     after = apply_defaults(before)
-    after_text = json.dumps(after, indent=2) + "\n"
+    after_text = serialize_settings(after)
 
     for issue in find_admission_issues(after):
         print(f"warning: managed agy sessions refuse this setting: {issue}", file=sys.stderr)
 
-    changed = (not existed) or (after != before)
-    if not changed:
+    existing_mode = stat.S_IMODE(path.stat().st_mode) if existed else 0o600
+    mode_unsafe = existed and (existing_mode & 0o077 != 0)
+    content_changed = (not existed) or (after != before)
+    if not content_changed and not mode_unsafe:
         print(f"No changes needed for {path}")
         return 0
 
-    diff_text = format_diff(path, before_text, after_text, existed)
-    sys.stdout.write(diff_text)
+    if content_changed:
+        diff_text = format_diff(path, before_text, after_text, existed)
+        sys.stdout.write(diff_text)
+    if mode_unsafe:
+        sys.stdout.write(f"Mode change: {oct(existing_mode)} -> 0o600 for {path}\n")
+    sys.stdout.flush()
+
     if not apply:
         print("Dry run: no files written.")
+        sys.stdout.flush()
         return 0
 
-    write_atomic(path, after_text)
+    write_atomic(path, after_text if content_changed else before_text)
     print(f"Updated {path}")
+    sys.stdout.flush()
     return 0
 
 
