@@ -49,6 +49,7 @@ for managed sessions.
 | Need | Status | Where |
 | --- | --- | --- |
 | Author home policy | Opt-in. The kit installs a verified file. A launcher must put it in the first prompt. | [Install and verify](docs/source/development-reference.md#opt-in-agy-author-policy) |
+| Settings and permissions | Opt-in. `agy-settings.py` previews and applies reviewed defaults while preserving user keys. | [Parity and usage](docs/source/development-reference.md#opt-in-agy-settings-defaults) |
 | Skills, plugins, hooks, reviewer agents | Not shipped for agy | [`SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md#antigravity-agy) |
 | Default setup, sync and doctor | Codex and Claude only | [`SUPPORT_MATRIX.md`](SUPPORT_MATRIX.md#antigravity-agy) |
 | Managed sessions (`agent-session start --agent agy`) | Owned by `nils-cli` | [`agent-session`](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/README.md#start-and-observe-sessions), [provider design](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-provider-design.md), [capability inventory](https://github.com/sympoies/nils-cli/blob/main/crates/agent-session/docs/specs/agy-capability-inventory.md) |
