@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the two hot hooks in a synthetic session, without installing them."""
+"""Measure hook CPU in a synthetic session, without installing anything."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -27,9 +27,9 @@ POLICY = REPO_ROOT / "core/policies/agent-hook/runtime-kit-v1.toml"
 RULES = sorted(tomllib.loads(POLICY.read_text())["rules"], key=lambda r: r["priority"])
 
 
-def handlers(product, event, tool):
-    # Only these two handlers, on the allowed path. The dispatcher and other
-    # handlers are outside the measurement boundary.
+def handlers(product, event, tool, selection):
+    # Handlers on the allowed path: the two hot ones, or every Python handler
+    # the policy selects. The dispatcher is outside the measurement boundary.
     for rule in RULES:
         if product not in rule["products"] or event not in rule["events"]:
             continue
@@ -40,6 +40,23 @@ def handlers(product, event, tool):
             yield GUARD
         elif capability.get("handler_id") == "finish-line-record":
             yield RECORD
+        elif selection == "all" and capability["id"] == "runtime-kit.handler.v1":
+            name = capability["handler_id"] + ".py"
+            if (HOOK_DIR / name).is_file():
+                yield name
+
+
+# Imported at runner startup. Reports the runner's own CPU, all threads and
+# without children, when it exits.
+USAGE = """
+import atexit, os, resource, sys
+def report():
+    if sys.argv[0].endswith('event-runner.py'):
+        usage = resource.getrusage(resource.RUSAGE_SELF)
+        with open(os.environ['BENCHMARK_USAGE'], 'a') as sink:
+            sink.write(f'{usage.ru_utime + usage.ru_stime}\\n')
+atexit.register(report)
+"""
 
 
 # Instrument a separate warm-up session. No tracing in the timing samples.
@@ -115,7 +132,8 @@ def events(product):
     yield "stop", {"hook_event_name": "Stop"}
 
 
-def session(root, product, mode, runner, samples, profile=None):
+def session(root, product, mode, runner, samples, profile=None, hooks=HOOK_DIR,
+            selection="hot"):
     env = dict(PATH=os.environ["PATH"], HOME=str(root), XDG_STATE_HOME=str(root / "state"),
                GIT_CONFIG_NOSYSTEM="1", PYTHONDONTWRITEBYTECODE="1")
     with patch.dict(os.environ, env, clear=True):
@@ -132,10 +150,15 @@ def session(root, product, mode, runner, samples, profile=None):
     if mode != "unmanaged":
         env.update(broker, AGENT_SESSION_COORDINATION_MODE=mode)
     env["AGENT_RUNTIME_PRODUCT"] = product
+    if runner:
+        (root / "usage").mkdir()
+        (root / "usage/usercustomize.py").write_text(USAGE)
+        env.update(PYTHONPATH=str(root / "usage"), BENCHMARK_USAGE=str(root / "usage/seconds"))
     counts = Counter()
+    credited = False
     for case, payload in events(product):
         event = payload["hook_event_name"]
-        names = list(handlers(product, event, payload.get("tool_name")))
+        names = list(handlers(product, event, payload.get("tool_name"), selection))
         payload.update(cwd=str(repo), session_id="product-session")
         data = json.dumps(payload).encode()
         key = case + "/" + event
@@ -144,7 +167,7 @@ def session(root, product, mode, runner, samples, profile=None):
         if runner:
             wire = f"{len(data)}\n".encode() + data
             wire += b"".join(f"524288 {name}\n".encode() for name in names)
-            stream = io.BytesIO(invoke(repo, env, [HOOK_DIR / "event-runner.py"],
+            stream = io.BytesIO(invoke(repo, env, [hooks / "event-runner.py"],
                                        wire, samples, "runner/" + key, None))
             counts["interpreters"] += 1
         for name in names:
@@ -154,7 +177,7 @@ def session(root, product, mode, runner, samples, profile=None):
                 if status or len(output) != size:
                     raise RuntimeError(f"invalid runner response for {key}/{name}")
             else:
-                output = invoke(repo, env, [HOOK_DIR / name], data, samples,
+                output = invoke(repo, env, [hooks / name], data, samples,
                                 name + "/" + key, profile)
                 counts["interpreters"] += 1
             result = json.loads(output or b"{}")
@@ -166,12 +189,17 @@ def session(root, product, mode, runner, samples, profile=None):
             # Simulate exit 0 directly. Never execute shell text from a hook.
             line = next(line for line in wrapper.splitlines() if " --record-outcome " in line)
             args = shlex.split(line.split(" --record-outcome ")[1])
-            invoke(repo, env, [HOOK_DIR / RECORD, "--record-outcome", "0",
+            invoke(repo, env, [hooks / RECORD, "--record-outcome", "0",
                                *args[1:args.index(">/dev/null")]], b"", samples,
                    ("runner/" if runner else "") + "record-outcome", profile)
+            # Read before Stop, whose gate consumes the marker.
+            credited = any((repo / ".cache/agent-validation").rglob("*.cmd0.ran"))
             counts["record-outcome"] += 1
             counts["interpreters"] += 1
-    if not list((repo / ".cache/agent-validation").rglob("*.cmd0.ran")):
+    if runner:
+        samples["runner-self"].extend(
+            float(line) for line in (root / "usage/seconds").read_text().split())
+    if not credited:
         raise RuntimeError("missing validation credit")
     if mode == "enforce":
         leases = json.loads((root / "broker.json").read_text())["leases"]
@@ -193,12 +221,15 @@ def main():
     parser.add_argument("--product", choices=("codex", "claude"), default="codex")
     parser.add_argument("--mode", choices=("unmanaged", "advisory", "enforce"), default="enforce")
     parser.add_argument("--path", choices=("standalone", "runner", "both"), default="both")
+    parser.add_argument("--handlers", choices=("hot", "all"), default="hot")
+    parser.add_argument("--hooks-dir", type=Path, default=HOOK_DIR,
+                        help="run an installed copy of the hooks")
     args = parser.parse_args()
     if args.iterations < 1:
         parser.error("iterations must be positive")
     samples = defaultdict(list)
     profile = {}
-    report = dict(vars(args), python=platform.python_version(), platform=platform.system(),
+    report = dict(vars(args), hooks_dir=str(args.hooks_dir), python=platform.python_version(), platform=platform.system(),
                   load_start=os.getloadavg(), calls_per_session={}, profile=profile)
     for i in range(args.iterations + 1):
         with tempfile.TemporaryDirectory() as tmp:
@@ -210,10 +241,18 @@ def main():
             with tempfile.TemporaryDirectory() as tmp:
                 counts = session(Path(tmp).resolve(), args.product, args.mode, path == "runner",
                                  samples if i else defaultdict(list),
-                                 profile if not i and path == "standalone" else None)
+                                 profile if not i and path == "standalone" else None,
+                                 args.hooks_dir.resolve(), args.handlers)
             if counts != report["calls_per_session"].setdefault(path, counts):
                 raise RuntimeError("handler counts changed")
     report["load_end"] = os.getloadavg()
+    own = samples.pop("runner-self", None)
+    if own:
+        report["runner_self_cpu_ms"] = {
+            "runners": len(own), "mean": round(statistics.mean(own) * 1000, 1),
+            "median": round(statistics.median(own) * 1000, 1),
+            "max": round(max(own) * 1000, 1),
+        }
     report["ms_min_median_max"] = {k: summarize(v) for k, v in samples.items()}
     print(json.dumps(report, indent=2))
 

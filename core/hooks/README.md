@@ -38,6 +38,39 @@ next handler without replaying any request.
 The provider-facing integration is tracked in
 [nils-cli#4214](https://github.com/sympoies/nils-cli/issues/4214).
 
+### Installed bytecode
+
+`sync-runtime-surfaces.sh` writes `<name>.runner.<cache-tag>.pyc` beside
+`hook_common.py` and each installed Python entry point. These are
+[checked-hash](https://peps.python.org/pep-0552/) files with mode `0600`, and
+sync records their digests in the ownership marker. They are published with
+the sources in one directory exchange, so a retired source leaves no bytecode.
+
+Sync compiles every source on each run, with a fixed hash seed, and compares
+each installed file with the result byte for byte. A file that differs is
+reported and replaced even if the marker records its digest. Sync never loads
+an installed bytecode file.
+
+The bytecode decides what is blocked, so the runner loads a file only when all
+of these hold:
+
+- the file and the marker are private regular files with one link, owned by
+  the current user, in a directory that only that user can write;
+- the file's digest matches the marker;
+- its magic number matches the running interpreter and its hash matches the
+  current source.
+
+Otherwise the runner compiles the source. It never writes bytecode, and Python's
+own bytecode caches are not read for these files. Standalone entry points always
+compile. Whoever can write these files can also rewrite the sources beside them.
+
+Bytecode works only with the Python version that made it, so sync builds it
+with the `python3` on its `PATH`, which the runner's `env python3` also starts,
+not with sync's own interpreter. The summary line reports its cache tag. Run
+sync with the same first `python3` as the hook environment: with another
+version every file falls back to its source, so decisions are unchanged but the
+CPU saving is lost.
+
 ### Measuring hook CPU
 
 Run `python3 tests/hooks/benchmark_hook_cpu.py` to compare the coordination
@@ -48,7 +81,7 @@ It installs nothing and reads no session history.
 
 Each session models two reads (one fails), a mutation, an edit (eight files
 for Codex or one Write for Claude), a declared validation and Stop. The
-benchmark requests only these two handlers on the allowed path. Counts
+benchmark by default requests only these two handlers on the allowed path. Counts
 include the separate outcome process. They describe this workload, not
 observed traffic. Runner timings cover the requested handlers together.
 
@@ -59,6 +92,13 @@ reports CPU for loading the shared module, initializing each handler,
 reading validation contracts and running children. These figures explain
 where time goes and should not be added to the timed totals. Compare runs
 on the same host and interpreter and check the reported load averages.
+
+The checkout carries no bytecode. To measure the installed form, pass
+`--hooks-dir` the `hooks` directory of a temporary home that sync populated.
+`--handlers all` requests every Python handler the policy selects (use
+`--mode advisory` or `unmanaged`; the synthetic broker does not support all of
+them under enforcement). `runner_self_cpu_ms` is each runner process's own
+user plus system CPU at exit, all threads, without its children.
 
 ## Sensitive files and environment values
 
