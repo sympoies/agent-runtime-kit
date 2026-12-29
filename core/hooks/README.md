@@ -642,6 +642,14 @@ destinations, commands outside a governed repository, wrapped provider clients,
 and unresolved provider targets fail closed. Provider `--repo`/`-R` overrides
 bind the effective provider reference rather than the hook checkout.
 
+For nested network origins, the guard checks a synthetic three-component
+candidate in an isolated state directory before admission. It uses the full
+lowercase path when `agent-session` accepts the candidate. Only the explicit
+owner/name validation error from nils-cli v1.47.17 selects the last two
+components. Inconclusive checks block enforced edits. The guard never retries
+a refusal under another name. Two-component origins and local filesystem
+paths use parent/project without a probe.
+
 Missing managed owner metadata or a missing/unsafe capability file refuses
 governed mutations in `enforce` mode with a bounded diagnostic. Audited reads
 and exact diagnostic/lifecycle commands keep their existing admission lane;
