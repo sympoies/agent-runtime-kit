@@ -1960,6 +1960,7 @@ import json
 import os
 import stat
 import sys
+import tempfile
 
 settings_path, apply_flag, agents_md_plugin, instruction_files = sys.argv[1:5]
 
@@ -2007,15 +2008,18 @@ if apply_flag != "1":
 
 settings_dir = os.path.dirname(settings_path)
 os.makedirs(settings_dir, exist_ok=True)
-tmp_path = settings_path + ".tmp"
-with open(tmp_path, "w", encoding="utf-8") as handle:
-    json.dump(settings, handle, indent=2)
-    handle.write("\n")
-if os.path.exists(settings_path):
-    os.chmod(tmp_path, stat.S_IMODE(os.stat(settings_path).st_mode))
-else:
-    os.chmod(tmp_path, 0o600)
-os.replace(tmp_path, settings_path)
+mode = stat.S_IMODE(os.stat(settings_path).st_mode) if os.path.exists(settings_path) else 0o600
+fd, tmp_path = tempfile.mkstemp(prefix=".settings.json.", dir=settings_dir)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(settings, handle, indent=2)
+        handle.write("\n")
+        handle.flush()
+        os.fchmod(handle.fileno(), mode)
+    os.replace(tmp_path, settings_path)
+except BaseException:
+    os.unlink(tmp_path)
+    raise
 print(f"claude settings synced: {summary}")
 PY
 }

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 
@@ -112,6 +113,49 @@ class SyncOwnership(unittest.TestCase):
         self.assertFalse(any("managed-block" in line for line in plan.splitlines()),
                          "Codex install still manages a config block")
 
+    def test_codex_upgrades_hook_receipt(self):
+        # Add just the preceding plan's config entry to the current layout.
+        (self.home / "plan.yaml").write_text("""\
+schema_version: 1
+entries:
+  - id: hooks.codex-config
+    kind: managed-block
+    destination: config.toml
+    surface: hooks
+    comment_style: hash
+    body_template: |-
+      # Runtime-kit provider registration is owned by agent-hook setup.
+      # This managed block intentionally contains no hook commands.
+""")
+        install = """agent-runtime install --source-root "$SOURCE_ROOT" --product codex \
+            --live-home "$CODEX_HOME" --state-home "$HOME/state" --apply """
+        receipt = self.home / "state/receipts/codex.json"
+
+        def entry_ids():
+            return {entry["id"] for entry in json.loads(receipt.read_text())["managed_entries"]}
+
+        self.sync(install + '--overlay-path "$HOME/plan.yaml"')
+        before = entry_ids()
+        self.assertIn("hooks.codex-config", before)
+        config = self.codex / "config.toml"
+        closing = "# <<< agent-runtime-kit:hooks <<<"
+        trust = '[projects."/example"]\ntrust_level = "trusted"\n'
+        block = config.read_text()
+        self.assertIn(closing, block)
+        config.write_text(block.replace(closing, trust + closing))
+
+        self.sync(install + "--no-overlay")
+        self.sync("""
+            export XDG_CONFIG_HOME="$HOME/config" XDG_DATA_HOME="$HOME/data"
+            resolve_agent_hook_paths
+            sync_agent_hook_policy
+            sync_agent_hook_setup codex
+        """)
+        self.assertEqual(entry_ids(), before - {"hooks.codex-config"})
+        self.assertEqual(tomllib.loads(config.read_text())["projects"]["/example"],
+                         {"trust_level": "trusted"})
+        self.assertIn("changes=0", self.sync(install + "--no-overlay"))
+
     def test_activation_does_not_reinstall(self):
         output = self.sync("""
             sync_codex_plugin_registry() { echo registry; }
@@ -120,6 +164,19 @@ class SyncOwnership(unittest.TestCase):
             sync_product_activation codex
         """)
         self.assertEqual(output.splitlines(), ["registry", "setup"])
+
+    def test_claude_preserves_settings_tmp(self):
+        settings = self.home / ".claude/settings.json"
+        settings.parent.mkdir()
+        settings.write_text("{}")
+        sibling = settings.with_name("settings.json.tmp")
+        sibling.write_bytes(b"operator draft")
+
+        self.sync('sync_claude_settings "$CLAUDE_CONFIG_DIR"')
+
+        self.assertTrue(sibling.is_file(), "settings.json.tmp was removed")
+        self.assertEqual(sibling.read_bytes(), b"operator draft")
+        self.assertFalse(json.loads(settings.read_text())["autoMemoryEnabled"])
 
     def test_claude_preserves_hook_settings(self):
         settings = self.home / ".claude/settings.json"
