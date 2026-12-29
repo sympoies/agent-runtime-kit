@@ -670,6 +670,104 @@ exit 64
             self.assertEqual(run.call_count, 2)
 
 
+    def test_session_coordination_nested_origins(self) -> None:
+        guard = self._load("nested_origins", "session-coordination-guard.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            payload = {"cwd": str(repo), "tool_input": {"file_path": "file.txt"}}
+
+            def run(args: list[str]) -> subprocess.CompletedProcess[str]:
+                if "rev-parse" in args:
+                    output = str(repo)
+                elif "get-url" in args:
+                    output = origin
+                else:
+                    self.assertIn("--candidate", args)
+                    candidate = Path(args[args.index("--candidate") + 1])
+                    self.assertEqual(str(candidate.parent), args[args.index("--state-dir") + 1])
+                    self.assertNotIn(origin, candidate.read_text())
+                    output = json.dumps({
+                        "schema_version": "cli.agent-session.work-context-check.v1",
+                        "ok": True,
+                        "data": {
+                            "schema_version": "agent-session.conflict-evaluation.v1",
+                            "classification": "clear",
+                            "complete": True, "reasons": [], "peers": [],
+                        },
+                    })
+                return subprocess.CompletedProcess(args, 0, stdout=output)
+
+            for origin, expected in (
+                ("https://gitlab.example.test/Alpha/Sub/Widget.git", "alpha/sub/widget"),
+                ("git@gitlab.example.test:Beta/Sub/Widget.git", "beta/sub/widget"),
+                ("ssh://git@example.test:2222/Alpha/Sub/Widget.git", "alpha/sub/widget"),
+                ("git://example.test/Beta/Sub/Widget.git", "beta/sub/widget"),
+                ("https://github.com/Group/Widget.git", "group/widget"),
+                ("/private/path/Group/Widget.git", "group/widget"),
+                ("file:///private/path/Group/Widget.git", "group/widget"),
+            ):
+                with self.subTest(origin=origin):
+                    with mock.patch.object(guard, "run_cli", side_effect=run) as calls:
+                        operation, result = guard.operation_targets(
+                            payload, "Edit", executable="/fixture/agent-session"
+                        )
+                    self.assertEqual(operation, "edit")
+                    self.assertEqual(result["targets"][0]["repository"], expected)
+                    self.assertEqual(result["checkouts"][0]["repository"], expected)
+                    self.assertEqual(calls.call_count, 3 if expected.count("/") > 1 else 2)
+
+
+    def test_session_coordination_origin_contracts(self) -> None:
+        guard = self._load("origin_contracts", "session-coordination-guard.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            subprocess.run(["git", "init", "--quiet"], cwd=repo, check=True)
+            payload = {"cwd": str(repo), "tool_input": {"file_path": "file.txt"}}
+            for origin, released, full in (
+                ("https://example.invalid/example/repository.git/",
+                 "example/repository.git", "example/repository"),
+                ("/srv/git/example/repository.git/",
+                 "example/repository.git", "example/repository"),
+                ("https://example.invalid/org/My%20Project/example/repository",
+                 "example/repository", None),
+                ("https://example.invalid/repository.git",
+                 "example.invalid/repository", None),
+            ):
+                subprocess.run(
+                    ["git", "config", "remote.origin.url", origin], cwd=repo, check=True
+                )
+                for nested, expected in ((False, released), (True, full)):
+                    with self.subTest(origin=origin, nested=nested), mock.patch.object(
+                        guard, "nested_repository_capability", return_value=nested
+                    ) as probe:
+                        operation, result = guard.operation_targets(
+                            payload, "Edit", executable="/fixture/agent-session"
+                        )
+                        if expected is None:
+                            self.assertEqual((operation, result), (None, "target-boundary-unavailable"))
+                        else:
+                            self.assertEqual(operation, "edit", result)
+                            self.assertEqual(result["targets"][0]["repository"], expected)
+                            self.assertEqual(result["checkouts"][0]["repository"], expected)
+                        probe.assert_called_once_with("/fixture/agent-session")
+
+
+    def test_session_coordination_repository_limits(self) -> None:
+        guard = self._load("repository_limits", "session-coordination-guard.py")
+        longest = "a/" * 206 + "b" * 100
+        self.assertEqual(guard.normalized_repository(longest), longest)
+        for invalid in ("widget", "a//b", "a/b+/c", "a/" + "b" * 101, "xx/" + longest[2:]):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(guard.normalized_repository(invalid))
+        for args in (
+            ["--repo", "Alpha/Sub/Widget", "issue", "edit", "7"],
+            ["issue", "edit", "https://example.test/Alpha/Sub/Widget/-/issues/7"],
+        ):
+            with self.subTest(args=args):
+                _, ref = guard.provider_target(["forge-cli", *args], "other/repo")
+                self.assertEqual(ref["repository"], "alpha/sub/widget")
+
+
     def test_session_coordination_shell_projection_is_checkout_bound(self) -> None:
         spec = importlib.util.spec_from_file_location(
             "session_coordination_checkout_projection_under_test",
@@ -2040,6 +2138,19 @@ if [[ "$*" == *"work-context show"* ]]; then
   printf '%s\n' '{"ok":true,"data":{"schema_version":"agent-session.work-context.v1","session_id":"private-session","session_incarnation":"incarnation-1","claim_id":"claim-1","revision":3,"state":"active"}}'
   exit 0
 fi
+if [[ "$*" == *"--candidate"* ]]; then
+  case "$COORD_SCENARIO" in
+    ambiguous) echo '{"schema_version":"cli.agent-session.work-context-check.v1","ok":false,"error":{"code":"invalid-work-context","message":"private canary"}}'; exit 65 ;;
+    two) echo '{"schema_version":"cli.agent-session.work-context-check.v1","ok":false,"error":{"code":"invalid-work-context","message":"repository must be canonical owner/name"}}'; exit 65 ;;
+    full) echo '{"schema_version":"cli.agent-session.work-context-check.v1","ok":true,"data":{"schema_version":"agent-session.conflict-evaluation.v1","classification":"unknown","complete":false,"reasons":[],"peers":[]}}'; exit 0 ;;
+  esac
+fi
+if [[ "$*" == *"work-context admit"* && "$COORD_SCENARIO" =~ ^(ambiguous|two|full)$ ]]; then
+  while [[ "$1" != "--targets-file" ]]; do shift; done
+  cat "$2" >> "$ADMIT_LOG"
+  echo '{"ok":false,"error":{"code":"uncovered-mutation-scope","message":"private canary"}}'
+  exit 1
+fi
 if [[ "$*" == *"work-context check"* ]]; then
   classification='clear'
   [[ "${COORD_SCENARIO:-}" == 'conflict' ]] && classification='conflict'
@@ -2159,6 +2270,34 @@ exit 64
             )
             self.assertEqual(code, 0, stderr)
             self.assert_blocked(decision, "target-boundary-unavailable")
+
+            subprocess.run(
+                ["git", "remote", "set-url", "origin", "git@example.test:Alpha/Sub/Widget.git"],
+                cwd=repo, check=True,
+            )
+            for scenario, expected in (
+                ("ambiguous", None), ("two", "sub/widget"), ("full", "alpha/sub/widget"),
+            ):
+                with self.subTest(scenario=scenario):
+                    log = root / f"{scenario}.jsonl"
+                    payload = write_payload("src/lib.rs", "edit")
+                    payload.update(tool_use_id=scenario, session_id="private-product-session")
+                    code, decision, stderr = run_enforced_hook(
+                        "session-coordination-guard.py", payload, cwd=repo,
+                        env=dict(base_env, COORD_SCENARIO=scenario, ADMIT_LOG=str(log)),
+                    )
+                    self.assertEqual(code, 0, stderr)
+                    self.assertNotIn("private canary", str(decision))
+                    if expected is None:
+                        self.assert_blocked(decision, "nested-repository-capability-unavailable")
+                        self.assertFalse(log.exists())
+                    else:
+                        self.assert_blocked(decision, "uncovered-mutation-scope")
+                        attempts = log.read_text().splitlines()
+                        self.assertEqual(len(attempts), 1)
+                        attempt = json.loads(attempts[0])
+                        self.assertEqual(attempt["targets"][0]["repository"], expected)
+                        self.assertEqual(attempt["checkouts"][0]["repository"], expected)
 
 
     def test_session_coordination_guard_older_surface_is_advisory_only(self) -> None:

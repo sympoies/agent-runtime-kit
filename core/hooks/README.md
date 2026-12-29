@@ -642,6 +642,16 @@ destinations, commands outside a governed repository, wrapped provider clients,
 and unresolved provider targets fail closed. Provider `--repo`/`-R` overrides
 bind the effective provider reference rather than the hook checkout.
 
+The guard derives both the nils-cli v1.47.17–v1.47.19 checkout name and
+the full-path name from the same origin. Ordinary two-component origins and
+local paths need no probe when the names agree. When they differ, including
+for origins ending in `.git/`, the guard checks a synthetic three-component
+candidate in an isolated state directory before admission. Acceptance selects
+the full-path rules. Only the explicit owner/name validation error selects
+the released rules. An inconclusive check or an invalid name under the
+selected rules blocks enforced edits. The guard never retries a refusal
+under another name.
+
 Missing managed owner metadata or a missing/unsafe capability file refuses
 governed mutations in `enforce` mode with a bounded diagnostic. Audited reads
 and exact diagnostic/lifecycle commands keep their existing admission lane;

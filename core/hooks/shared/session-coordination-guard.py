@@ -24,9 +24,11 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from collections.abc import Callable, Iterable, Mapping
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -1520,32 +1522,92 @@ def edit_paths(payload: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(paths))
 
 
-def repository_id(root: Path) -> str | None:
-    completed = run_cli(["git", "-C", str(root), "remote", "get-url", "origin"])
-    if completed is None or completed.returncode != 0:
+def canonical_repository(value: str) -> str | None:
+    value = value.strip()
+    if len(value) > 512 or "/" not in value:
         return None
-    remote = completed.stdout.strip().removesuffix(".git").rstrip("/")
-    path = (
-        remote.rsplit(":", 1)[-1]
-        if ":" in remote and "/" not in remote.split(":", 1)[0]
-        else remote
-    )
-    parts = path.split("/")
-    if len(parts) < 2:
+    if not all(re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", part) for part in value.split("/")):
         return None
-    owner, repository = parts[-2].lower(), parts[-1].lower()
-    valid = re.compile(r"^[a-z0-9_.-]{1,100}$")
-    if not valid.fullmatch(owner) or not valid.fullmatch(repository):
+    return value.lower()
+
+
+def released_repository(remote: str) -> str | None:
+    # nils-cli v1.47.17 through v1.47.19 strip .git before trailing slashes
+    # and validate only the final two components, even for network origins.
+    while remote.endswith(".git"):
+        remote = remote[:-4]
+    prefix, separator, path = remote.rpartition(":")
+    if not separator or "/" in prefix:
+        path = remote
+    return canonical_repository("/".join(path.rstrip("/").rsplit("/", 2)[-2:]))
+
+
+def full_path_repository(remote: str) -> str | None:
+    remote = remote.rstrip("/")
+    if remote.startswith("file://") or ":" not in remote:
+        # Local paths have no provider namespace. Never project private ancestors.
+        path = "/".join(remote.rsplit("/", 2)[-2:])
+    elif remote.startswith(("http://", "https://", "ssh://", "git://")):
+        host, _, path = remote.split("://", 1)[1].partition("/")
+        if not host.rsplit("@", 1)[-1].split(":", 1)[0]:
+            return None
+    else:
+        host, _, path = remote.partition(":")
+        if "://" in remote or "/" in host or not host.rsplit("@", 1)[-1]:
+            return None
+    path = path.strip("/")
+    while path.endswith(".git"):
+        path = path[:-4]
+    return canonical_repository(path)
+
+
+def nested_repository_capability(executable: str) -> bool | None:
+    # Builds with and without nils-cli #5479 share a version. Check a synthetic
+    # candidate in isolation, before constructing any admission or replay proof.
+    candidate = {
+        "schema_version": "agent-session.work-context-input.v1",
+        "intent": "implementation",
+        "tier": "issue",
+        "summary": "Repository path check",
+        "repositories": ["example/sub/project"],
+    }
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "candidate.json"
+            if not write_private(path, json.dumps(candidate)):
+                return None
+            result = run_cli(
+                common_cli_args(executable, tmp)
+                + ["work-context", "check", "--candidate", str(path), "--format", "json"]
+            )
+    except OSError:
         return None
-    return f"{owner}/{repository}"
+    body = json_body(result)
+    if result is None or body.get("schema_version") != "cli.agent-session.work-context-check.v1":
+        return None
+    data = body.get("data")
+    if (
+        result.returncode == 0
+        and body.get("ok") is True
+        and isinstance(data, dict)
+        and data.get("schema_version") == "agent-session.conflict-evaluation.v1"
+        and data.get("classification") in ("unknown", "clear", "no_known_conflict")
+    ):
+        return True
+    # nils-cli v1.47.17 accepts exactly two components.
+    if result.returncode == 65 and body.get("ok") is False and body.get("error") == {
+        "code": "invalid-work-context",
+        "message": "repository must be canonical owner/name",
+    }:
+        return False
+    return None
 
 
 def canonical_target_path(
     raw: str,
     base: Path,
     known_root: Path | None = None,
-    known_repository: str | None = None,
-) -> tuple[dict[str, str], dict[str, str]] | None:
+) -> tuple[Path, Path] | None:
     lexical = Path(raw).expanduser()
     if not lexical.is_absolute():
         lexical = base / lexical
@@ -1561,8 +1623,7 @@ def canonical_target_path(
             break
     path = lexical.resolve(strict=False)
     root: Path | None = None
-    repository: str | None = None
-    if known_root is not None and known_repository is not None:
+    if known_root is not None:
         try:
             path.relative_to(known_root)
         except ValueError:
@@ -1577,42 +1638,25 @@ def canonical_target_path(
                 probe = probe.parent
             if not nested_checkout:
                 root = known_root
-                repository = known_repository
-    probe = path if path.is_dir() else path.parent
-    if root is None or repository is None:
+    if root is None:
+        probe = path if path.is_dir() else path.parent
         while not probe.exists() and probe != probe.parent:
             probe = probe.parent
         root_raw = bounded_git_toplevel(str(probe))
         if not root_raw:
             return None
         root = Path(root_raw).resolve()
-        repository = repository_id(root)
-        if repository is None:
-            return None
     try:
-        relative = path.relative_to(root)
+        return root, path.relative_to(root)
     except ValueError:
         return None
-    if relative == Path("."):
-        target = {"kind": "repository", "repository": repository, "value": "."}
-    else:
-        target = {
-            "kind": "path-exact",
-            "repository": repository,
-            "value": relative.as_posix(),
-        }
-    return target, {"repository": repository, "path": str(root)}
 
 
 def normalized_repository(raw: str) -> str | None:
-    value = raw.strip().removesuffix(".git").strip("/").lower()
+    value = raw.strip().strip("/").removesuffix(".git")
     if value.startswith(("http://", "https://")):
         value = value.split("/", 3)[-1]
-    parts = value.split("/")
-    valid = re.compile(r"^[a-z0-9_.-]{1,100}$")
-    if len(parts) < 2 or len(parts) > 10 or not all(valid.fullmatch(item) for item in parts):
-        return None
-    return "/".join(parts)
+    return canonical_repository(value)
 
 
 def option_value(words: list[str], names: frozenset[str]) -> str | None:
@@ -1658,7 +1702,7 @@ def provider_target(
             number = int(candidate)
         else:
             url = re.fullmatch(
-                r"https?://[^/]+/(.+?)/(?:(issues|pull|merge_requests))/(\d+)(?:/.*)?",
+                r"https?://[^/]+/([^/]+/.+?)/(?:-/)?(issues|pull|merge_requests)/(\d+)(?:/.*)?",
                 tail[0],
             )
             if url:
@@ -1866,7 +1910,11 @@ def explicit_cross_repository(
 
 
 def operation_targets(
-    payload: Mapping[str, Any], tool: str, *, pull_request_targets: bool = False
+    payload: Mapping[str, Any],
+    tool: str,
+    *,
+    executable: str | None = None,
+    pull_request_targets: bool = False,
 ) -> tuple[str, dict[str, Any]] | tuple[None, str]:
     """Project a tool call onto `agent-session.operation-targets.v1`.
 
@@ -1874,6 +1922,25 @@ def operation_targets(
     pass it only after the admitting agent-session proves it accepts the field;
     otherwise head-bound pull-request commands keep their unresolved result.
     """
+    nested: bool | None = None
+
+    @cache
+    def checkout_name(root: Path) -> tuple[str | None, str | None]:
+        nonlocal nested
+        completed = run_cli(["git", "-C", str(root), "remote", "get-url", "origin"])
+        if completed is None or completed.returncode != 0:
+            return None, None
+        remote = completed.stdout.strip()
+        released = released_repository(remote)
+        full = full_path_repository(remote)
+        if released == full:
+            return released, None
+        if nested is None and executable:
+            nested = nested_repository_capability(executable)
+        if nested is None:
+            return None, "nested-repository-capability-unavailable"
+        return (full if nested else released), None
+
     base = effective_workdir(payload).resolve(strict=False)
     targets: list[dict[str, str]] = []
     checkouts: list[dict[str, str]] = []
@@ -1883,27 +1950,22 @@ def operation_targets(
         paths = edit_paths(payload)
         if not paths:
             return None, "target-extraction-failed"
-        known_root: Path | None = None
-        known_repository: str | None = None
         root_raw = bounded_git_toplevel(str(base))
-        if root_raw:
-            candidate_root = Path(root_raw).resolve()
-            candidate_repository = repository_id(candidate_root)
-            if candidate_repository is not None:
-                known_root = candidate_root
-                known_repository = candidate_repository
+        known_root = Path(root_raw).resolve() if root_raw else None
         for raw in paths:
-            resolved = canonical_target_path(
-                raw,
-                base,
-                known_root=known_root,
-                known_repository=known_repository,
-            )
+            resolved = canonical_target_path(raw, base, known_root)
             if resolved is None:
                 return None, "target-boundary-unavailable"
-            target, checkout = resolved
-            targets.append(target)
-            checkouts.append(checkout)
+            root, relative = resolved
+            repository, reason = checkout_name(root)
+            if repository is None:
+                return None, reason or "target-boundary-unavailable"
+            targets.append({
+                "kind": "repository" if relative == Path(".") else "path-exact",
+                "repository": repository,
+                "value": relative.as_posix(),
+            })
+            checkouts.append({"repository": repository, "path": str(root)})
     else:
         try:
             if base.is_dir():
@@ -1914,9 +1976,9 @@ def operation_targets(
         if not root_raw:
             return None, "outside-governed-repository"
         root = Path(root_raw).resolve()
-        repository = repository_id(root)
+        repository, reason = checkout_name(root)
         if repository is None:
-            return None, "repository-identity-unavailable"
+            return None, reason or "repository-identity-unavailable"
         words = simple_words(command_from(payload))
         command = command_from(payload)
         provider_in_command = re.search(
@@ -2112,6 +2174,12 @@ def claim_recovery_reason(code: str) -> str:
 
 
 def mutation_target_recovery(reason: str) -> str:
+    if reason == "nested-repository-capability-unavailable":
+        return (
+            "Cannot determine how agent-session names this checkout. "
+            "Check that agent-session can validate a work-context candidate. "
+            "[reason: nested-repository-capability-unavailable]"
+        )
     if reason == "cross-repository-shell-target":
         return (
             "Managed mutation targets could not be proven from a cross-repository "
@@ -2171,7 +2239,7 @@ def advisory_pre_tool(
             return ALLOW
     args = common_cli_args(executable, state_dir) + ["work-context", "advise"]
     temporary: Path | None = None
-    operation, targets_or_reason = operation_targets(payload, tool)
+    operation, targets_or_reason = operation_targets(payload, tool, executable=executable)
     if operation is not None and isinstance(targets_or_reason, dict):
         namespace = private_namespace(product, managed_session)
         if ensure_private_dir(namespace):
@@ -2672,6 +2740,7 @@ def _pre_tool_locked(
     target_result = operation_targets(
         payload,
         tool,
+        executable=executable,
         pull_request_targets=bool(command_words)
         and pull_request_head_action(command_words or [])
         and pull_request_target_capability(executable),
