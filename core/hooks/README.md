@@ -960,15 +960,11 @@ exact-old-object compare-and-swap, and post-push read-back contract are
 authoritative. The internal exact lease does not make raw or caller-controlled
 `--force-with-lease` an allowed route.
 
-Install surfaces:
-
-- Codex: `targets/codex/link-map.yaml` installs shared scripts under
-  `$CODEX_HOME/hooks/`; its legacy managed hook block is intentionally empty.
-- Claude: `targets/claude/link-map.yaml` installs shared scripts under
-  `$HOME/.claude/hooks/`; its legacy settings fragment is intentionally
-  empty.
-- `scripts/sync-runtime-surfaces.sh` installs the shared digest-pinned policy
-  and delegates exact Codex/Claude provider ingress to `agent-hook setup`.
+`scripts/sync-runtime-surfaces.sh` materializes shared handlers under
+`$CODEX_HOME/hooks/` and `$HOME/.claude/hooks/`. It installs the shared
+digest-pinned policy and delegates provider registration to `agent-hook setup`.
+Codex registry writes run before the final setup reconciliation. Claude
+settings updates preserve the provider's hook groups.
 
 The installed policy enables the shared Python runner with agent-hook 1.46.1
 and newer; older versions retain standalone handlers. To restore standalone

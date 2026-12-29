@@ -99,7 +99,6 @@ runtime_install_product() {
   local tmp_root="$2"
   local product="$3"
   local artifacts_dir="$4"
-  local doctor_policy="${5:-strict}"
   local live_home state_home expected observed declared sorted install_log doctor_log
   local installed_doctor_json receipt_summary doctor_exit expected_revision
 
@@ -186,8 +185,8 @@ PY
   set -e
 
   if ! python3 "$SCRIPT_DIR/lib/verify-doctor.py" \
-    "$doctor_log" "$product" "$doctor_policy" "$doctor_exit"; then
-    echo "runtime-smoke: doctor policy failed for $product (policy=$doctor_policy exit=$doctor_exit)" >&2
+    "$doctor_log" "$product" "$doctor_exit"; then
+    echo "runtime-smoke: doctor policy failed for $product (exit=$doctor_exit)" >&2
     cat "$doctor_log" >&2
     return 1
   fi
@@ -335,84 +334,6 @@ assert observed == expected, (product, observed, expected)
 PY
 }
 
-# Normalize `$CODEX_HOME/agents` before an install that changes its shape.
-# codex-cli refuses to dispatch a symlinked profile leaf (agent-runtime-kit#58),
-# so the current link map installs that directory as one symlink while the
-# frozen baseline still installs one symlink per profile. `agent-runtime install`
-# converges neither shape onto the other, so the same production helper the
-# sync script runs before install owns the transition in both directions.
-# `helper_root` always supplies the script: the frozen baseline predates this
-# helper, so the rollback leg still loads it from the current portable source
-# while pointing it at the shape the baseline install wants.
-runtime_reset_codex_agents_root() {
-  local helper_root="$1"
-  local desired_root="$2"
-  local product="$3"
-  local live_home="$4"
-  local other_root="$5"
-
-  [ "$product" = codex ] || return 0
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$helper_root/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$desired_root"
-    OWNED_SOURCE_ROOTS=("$desired_root" "$other_root")
-    APPLY=1
-    reset_codex_managed_agents_root "$live_home"
-  )
-}
-
-runtime_remove_retired_surface() {
-  local repo_root="$1"
-  local product="$2"
-  local live_home="$3"
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$repo_root/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$repo_root"
-    APPLY=1
-    cleanup_retired_managed_product_links "$product" "$live_home"
-  )
-}
-
-# Remove skills admitted after the frozen convergence baseline before a
-# rollback rehearsal. Reuse the production cleanup ownership validator so the
-# harness removes only runtime-kit link trees from the current portable source.
-runtime_remove_post_baseline_skills() {
-  local current_root="$1"
-  local baseline_root="$2"
-  local product="$3"
-  local live_home="$4"
-  local current_only skill_id domain skill skill_dir
-
-  current_only="$(comm -23 \
-    "$current_root/tests/sandbox/${product}/expected-skills.txt" \
-    "$baseline_root/tests/sandbox/${product}/expected-skills.txt")"
-  [ -n "$current_only" ] || return 0
-
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$current_root/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$current_root"
-    APPLY=1
-    while IFS= read -r skill_id; do
-      [ -n "$skill_id" ] || continue
-      domain="${skill_id%%.*}"
-      skill="${skill_id#*.}"
-      case "$product" in
-        codex | claude) skill_dir="$live_home/plugins/$domain/skills/$skill" ;;
-        *) return 2 ;;
-      esac
-      [ -d "$skill_dir" ] || return 1
-      quarantine_validate_and_remove_retired_tree \
-        "$skill_dir" "$live_home" skill "$product" "$domain" "$skill" || return 1
-      log "removed post-baseline managed skill link tree product=$product path=$skill_dir"
-    done <<EOF_POST_BASELINE_SKILLS
-$current_only
-EOF_POST_BASELINE_SKILLS
-  )
-}
-
 runtime_assert_operator_config() {
   local product="$1"
   local config_path="$2"
@@ -433,211 +354,80 @@ PY
   esac
 }
 
-runtime_macos_skill_dir() {
-  local live_home="$1"
-  local product="$2"
-
-  case "$product" in
-    codex | claude)
-      printf '%s\n' "$live_home/plugins/computer-use/skills/macos-desktop"
-      ;;
-    *)
-      return 1
-      ;;
-  esac
-}
-
-runtime_assert_macos_helpers_present() {
-  local skill_dir
-  skill_dir="$(runtime_macos_skill_dir "$1" "$2")" || return 1
-  test -e "$skill_dir/bin/macos_desktop.py" || return 1
-  test -e "$skill_dir/scripts/macos-desktop.sh" || return 1
-}
-
-runtime_assert_macos_helpers_absent() {
-  local skill_dir
-  skill_dir="$(runtime_macos_skill_dir "$1" "$2")" || return 1
-  test ! -e "$skill_dir/bin/macos_desktop.py" || return 1
-  test ! -e "$skill_dir/scripts/macos-desktop.sh" || return 1
-}
-
 runtime_convergence_product() {
   local repo_root="$1"
   local prior_root="$2"
   local tmp_root="$3"
   local product="$4"
   local artifacts_dir="$5"
-  local live_home state_home config_path rollback_path baseline_surface operator_surface
-  local idempotent_log public_summary baseline_skill_count current_skill_count
+  local live_home state_home config_path operator_surface stale_dir profile
 
   live_home="$(runtime_live_home "$tmp_root" "$product")"
   state_home="$(runtime_state_home "$tmp_root" "$product")"
   config_path="$(runtime_product_config_path "$live_home" "$product")"
-  baseline_surface="$artifacts_dir/${product}.baseline-managed-surface"
-  operator_surface="$artifacts_dir/${product}.operator-owned"
-  idempotent_log="$artifacts_dir/${product}.idempotent-install.log"
-  public_summary="$artifacts_dir/${product}.portable-summary.json"
-  current_skill_count="$(
-    wc -l <"$repo_root/tests/sandbox/${product}/expected-skills.txt" | tr -d '[:space:]'
-  )"
+  operator_surface="$artifacts_dir/$product.operator-owned"
+  stale_dir="$live_home/plugins/meta/skills/removed-skill"
   mkdir -p "$live_home" "$state_home" "$artifacts_dir"
 
   case "$product" in
     codex)
       printf '[user]\nkeep = true\n' >"$config_path"
-      rollback_path="$live_home/.agents/plugins/marketplace.json"
       ;;
     claude)
       printf '{"userKeep":true}\n' >"$config_path"
-      rollback_path="$live_home/.claude-plugin/marketplace.json"
       ;;
   esac
   printf 'operator-owned\n' >"$live_home/operator-owned.txt"
   cp "$live_home/operator-owned.txt" "$operator_surface"
 
-  runtime_install_product "$prior_root" "$tmp_root" "$product" "$artifacts_dir/baseline" historical || return 1
-  runtime_assert_macos_helpers_present "$live_home" "$product" || return 1
-  baseline_skill_count="$(
-    wc -l <"$artifacts_dir/baseline/${product}.observed-skills.txt" | tr -d '[:space:]'
-  )"
-  [ "$baseline_skill_count" = "66" ] || return 1
-  runtime_assert_operator_config "$product" "$config_path" || return 1
-  cmp "$operator_surface" "$live_home/operator-owned.txt" || return 1
-  cp -L "$rollback_path" "$baseline_surface"
-
-  agent-runtime render \
-    --source-root "$repo_root" \
-    --product "$product" >"$artifacts_dir/${product}.upgrade-render.log" 2>&1 || return 1
-  runtime_reset_codex_agents_root \
-    "$repo_root" "$repo_root" "$product" "$live_home" "$prior_root" \
-    >"$artifacts_dir/${product}.upgrade-agents-reset.log" 2>&1 || return 1
-  agent-runtime install \
-    --source-root "$repo_root" \
-    --product "$product" \
-    --live-home "$live_home" \
-    --state-home "$state_home" \
-    --no-overlay \
-    --apply >"$artifacts_dir/${product}.upgrade-first-apply.log" 2>&1 || return 1
+  runtime_install_product "$prior_root" "$tmp_root" "$product" "$artifacts_dir/prior" || return 1
   runtime_assert_operator_config "$product" "$config_path" || return 1
   cmp "$operator_surface" "$live_home/operator-owned.txt" || return 1
 
-  runtime_remove_retired_surface "$repo_root" "$product" "$live_home" \
-    >"$artifacts_dir/${product}.retired-cleanup-first.log" 2>&1 || return 1
-  agent-runtime prune-stale \
-    --source-root "$repo_root" \
-    --owned-source-root "$prior_root" \
-    --product "$product" \
-    --live-home "$live_home" \
-    --no-overlay \
-    --apply --format json >"$artifacts_dir/${product}.prune-first.json" 2>&1 || return 1
-  runtime_activate_product_registry \
-    "$repo_root" "$product" "$live_home" "$state_home" "$artifacts_dir/head-first" || return 1
-  runtime_install_product \
-    "$repo_root" "$tmp_root" "$product" "$artifacts_dir/head-first" || return 1
-  runtime_assert_macos_helpers_absent "$live_home" "$product" || return 1
-  cmp "$operator_surface" "$live_home/operator-owned.txt" || return 1
+  # Both checkouts use the current layout. Authorize the previous source
+  # for relocation and for removal of this controlled stale link.
+  mkdir -p "$stale_dir" || return 1
+  ln -s "$prior_root/build/$product/plugins/meta/skills/removed-skill/SKILL.md" \
+    "$stale_dir/SKILL.md" || return 1
+  agent-runtime render --source-root "$repo_root" --product "$product" \
+    >"$artifacts_dir/relocate-render.log" 2>&1 || return 1
+  if [ "$product" = codex ]; then
+    [ "$(readlink "$live_home/agents")" = "$prior_root/build/codex/agents" ] || return 1
+    (
+      # shellcheck disable=SC1091
+      SYNC_RUNTIME_SURFACES_LIB=1 . "$repo_root/scripts/sync-runtime-surfaces.sh"
+      SOURCE_ROOT="$repo_root"
+      OWNED_SOURCE_ROOTS=("$prior_root")
+      APPLY=1
+      reset_codex_managed_agents_root "$live_home"
+    ) >"$artifacts_dir/relocate-agents.log" 2>&1 || return 1
+  fi
+  agent-runtime install --source-root "$repo_root" --product "$product" \
+    --live-home "$live_home" --state-home "$state_home" --no-overlay --apply \
+    >"$artifacts_dir/relocate-install.log" 2>&1 || return 1
+  if [ "$product" = codex ]; then
+    [ "$(readlink "$live_home/agents")" = "$repo_root/build/codex/agents" ] || return 1
+    for profile in "$live_home"/agents/*.toml; do
+      [ -f "$profile" ] && [ ! -L "$profile" ] || return 1
+    done
+  else
+    for profile in "$live_home"/agents/*.md; do
+      [ "$(readlink "$profile")" = "$repo_root/build/claude/agents/$(basename "$profile")" ] || return 1
+    done
+  fi
 
-  runtime_remove_post_baseline_skills \
-    "$repo_root" "$prior_root" "$product" "$live_home" \
-    >"$artifacts_dir/${product}.rollback-cleanup.log" 2>&1 || return 1
-  runtime_reset_codex_agents_root \
-    "$repo_root" "$prior_root" "$product" "$live_home" "$repo_root" \
-    >"$artifacts_dir/${product}.rollback-agents-reset.log" 2>&1 || return 1
-  runtime_install_product \
-    "$prior_root" "$tmp_root" "$product" "$artifacts_dir/rollback" historical || return 1
-  runtime_assert_macos_helpers_present "$live_home" "$product" || return 1
-  runtime_activate_product_registry \
-    "$prior_root" "$product" "$live_home" "$state_home" "$artifacts_dir/rollback" || return 1
-  runtime_assert_operator_config "$product" "$config_path" || return 1
-  cmp "$baseline_surface" "$rollback_path" || return 1
-  [ "$(
-    wc -l <"$artifacts_dir/rollback/${product}.observed-skills.txt" | tr -d '[:space:]'
-  )" = "$baseline_skill_count" ] || return 1
-  cmp "$operator_surface" "$live_home/operator-owned.txt" || return 1
-
-  runtime_reset_codex_agents_root \
-    "$repo_root" "$repo_root" "$product" "$live_home" "$prior_root" \
-    >"$artifacts_dir/${product}.upgrade-second-agents-reset.log" 2>&1 || return 1
-  agent-runtime install \
-    --source-root "$repo_root" \
-    --product "$product" \
-    --live-home "$live_home" \
-    --state-home "$state_home" \
-    --no-overlay \
-    --apply >"$artifacts_dir/${product}.upgrade-second-apply.log" 2>&1 || return 1
-  runtime_remove_retired_surface "$repo_root" "$product" "$live_home" \
-    >"$artifacts_dir/${product}.retired-cleanup.log" 2>&1 || return 1
-  test ! -e "$live_home/plugins/browser" || return 1
-  test ! -e "$live_home/plugins/evidence" || return 1
-  cmp "$operator_surface" "$live_home/operator-owned.txt" || return 1
-
-  agent-runtime prune-stale \
-    --source-root "$repo_root" \
-    --owned-source-root "$prior_root" \
-    --product "$product" \
-    --live-home "$live_home" \
-    --no-overlay \
-    --apply --format json >"$artifacts_dir/${product}.prune.json" 2>&1 || return 1
+  [ -L "$stale_dir/SKILL.md" ] || return 1
+  agent-runtime prune-stale --source-root "$repo_root" --owned-source-root "$prior_root" \
+    --product "$product" --live-home "$live_home" --no-overlay --apply --format json \
+    >"$artifacts_dir/prune.json" 2>&1 || return 1
+  [ ! -d "$stale_dir" ] || return 1
   cmp "$operator_surface" "$live_home/operator-owned.txt" || return 1
   runtime_activate_product_registry \
     "$repo_root" "$product" "$live_home" "$state_home" "$artifacts_dir" || return 1
-  cmp "$operator_surface" "$live_home/operator-owned.txt" || return 1
-  runtime_install_product "$repo_root" "$tmp_root" "$product" "$artifacts_dir/upgrade" || return 1
-  runtime_assert_macos_helpers_absent "$live_home" "$product" || return 1
-  cmp "$operator_surface" "$live_home/operator-owned.txt" || return 1
-
-  agent-runtime install \
-    --source-root "$repo_root" \
-    --product "$product" \
-    --live-home "$live_home" \
-    --state-home "$state_home" \
-    --no-overlay \
-    --apply >"$idempotent_log" 2>&1 || return 1
-  grep -q 'changes=0' "$idempotent_log" || return 1
-  runtime_assert_macos_helpers_absent "$live_home" "$product" || return 1
+  runtime_install_product "$repo_root" "$tmp_root" "$product" "$artifacts_dir/current" || return 1
+  grep -Eq 'changes=0([[:space:]]|$)' "$artifacts_dir/current/$product.install.log" || return 1
+  cmp "$artifacts_dir/prior/$product.receipt-summary.json" \
+    "$artifacts_dir/current/$product.receipt-summary.json" || return 1
   runtime_assert_operator_config "$product" "$config_path" || return 1
   cmp "$operator_surface" "$live_home/operator-owned.txt" || return 1
-
-  python3 - \
-    "$artifacts_dir/baseline/${product}.receipt-summary.json" \
-    "$artifacts_dir/upgrade/${product}.receipt-summary.json" \
-    "$public_summary" \
-    "$RUNTIME_SMOKE_SKILL_COUNT" \
-    "$baseline_skill_count" \
-    "$current_skill_count" <<'PY'
-import json
-import pathlib
-import re
-import sys
-
-baseline = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-receipt = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
-skill_count = int(sys.argv[4])
-baseline_skill_count = int(sys.argv[5])
-current_skill_count = int(sys.argv[6])
-assert baseline["source_revision"] != receipt["source_revision"]
-assert baseline["managed_entry_count"] > receipt["managed_entry_count"]
-assert baseline_skill_count == 66
-assert skill_count == current_skill_count
-summary = {
-    "schema": "portable-convergence-summary.v1",
-    "product": receipt["product"],
-    "baseline_revision": baseline["source_revision"],
-    "source_revision": receipt["source_revision"],
-    "baseline_skill_count": baseline_skill_count,
-    "skill_count": skill_count,
-    "receipt_verified": receipt["verified"],
-    "rollback_verified": True,
-    "upgrade_verified": True,
-    "retired_pruned": True,
-    "retired_macos_helpers_pruned": True,
-    "rollback_macos_helpers_restored": True,
-    "registry_activated": True,
-    "idempotent": True,
-}
-text = json.dumps(summary, sort_keys=True) + "\n"
-for forbidden in (r"/Users/", r"/home/", r"ssh://", r"@[0-9]", r"token"):
-    assert re.search(forbidden, text, re.I) is None, forbidden
-pathlib.Path(sys.argv[3]).write_text(text, encoding="utf-8")
-PY
 }

@@ -8,41 +8,15 @@ import re
 import tomllib
 import unittest
 from pathlib import Path
-from typing import Any
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CODEX_CONFIG = REPO_ROOT / "targets/codex/hooks/config.block.toml"
-CLAUDE_CONFIG = REPO_ROOT / "core/hooks/claude/settings.hooks.jsonc"
 INVENTORY = REPO_ROOT / "manifests/hook-rules.yaml"
 POLICY = REPO_ROOT / "core/policies/agent-hook/runtime-kit-v1.toml"
 SYNC = REPO_ROOT / "scripts/sync-runtime-surfaces.sh"
 CUTOVER_CASES = (
     REPO_ROOT / "tests/agent-hook/fixtures/cutover-sequencing-cases.json"
 )
-
-
-def load_claude_fragment() -> dict[str, Any]:
-    cleaned = "\n".join(
-        line
-        for line in CLAUDE_CONFIG.read_text(encoding="utf-8").splitlines()
-        if not line.lstrip().startswith("//")
-    )
-    return json.loads("{\n" + cleaned + "\n}")
-
-
-def provider_commands() -> list[tuple[str, str, str, str]]:
-    commands: list[tuple[str, str, str, str]] = []
-    codex = tomllib.loads(CODEX_CONFIG.read_text(encoding="utf-8")).get("hooks", {})
-    for event, groups in codex.items():
-        for group in groups:
-            for hook in group["hooks"]:
-                commands.append(("codex", event, group.get("matcher", ""), hook["command"]))
-    for event, groups in load_claude_fragment()["hooks"].items():
-        for group in groups:
-            for hook in group["hooks"]:
-                commands.append(("claude", event, group.get("matcher", ""), hook["command"]))
-    return commands
 
 
 class AgentHookCutoverContractTests(unittest.TestCase):
@@ -82,15 +56,12 @@ class AgentHookCutoverContractTests(unittest.TestCase):
         by_id = {rule["id"]: rule for rule in policy["rules"]}
         self.assertTrue(all(rule["id"] in by_id for rule in transactional))
 
-    def test_source_provider_fragments_have_no_rule_specific_or_sibling_ingress(self) -> None:
-        forbidden = re.compile(
-            r"/hooks/(?:[a-z0-9-]+\.(?:py|sh)|claude-pretool-sequence\.py)"
-        )
-        residue = [row for row in provider_commands() if forbidden.search(row[3])]
-        self.assertFalse(
-            residue,
-            f"provider sources still own {len(residue)} rule-specific hooks; first={residue[:2]}",
-        )
+    def test_install_maps_leave_provider_configuration_to_setup(self) -> None:
+        for product, config in (("codex", "config.toml"), ("claude", "settings.json")):
+            link_map = (REPO_ROOT / "targets" / product / "link-map.yaml").read_text()
+            destinations = re.findall(r"^ +destination: (.+)$", link_map, re.MULTILINE)
+            self.assertIn("agents", destinations)
+            self.assertNotIn(config, destinations)
 
     def test_sync_delegates_exact_ingress_ownership_to_agent_hook_setup(self) -> None:
         source = SYNC.read_text(encoding="utf-8")

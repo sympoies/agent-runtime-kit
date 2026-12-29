@@ -5,9 +5,7 @@
 # Overlay merge for this file is per-entry replace, keyed by `id`. The
 # install plan walks `entries` in order. `recursive: true` expands a
 # directory into one symlink per file for plugin/audit trees. Codex skill
-# discovery now flows through the installed `codex-kit` plugin marketplace;
-# the retired flat `$CODEX_HOME/skills/<domain>/<skill>/` root is intentionally
-# absent from this link map.
+# discovery uses the installed codex-kit plugin marketplace.
 
 schema_version: 1
 
@@ -128,12 +126,3 @@ entries:
     kind: plugin-manifest-copy
     source: targets/codex/.agents/plugins/marketplace.json
     destination: .agents/plugins/marketplace.json
-
-  - id: hooks.codex-config
-    kind: managed-block
-    destination: config.toml
-    surface: hooks
-    comment_style: hash
-    body_template: |-
-      # Runtime-kit provider registration is owned by agent-hook setup.
-      # This managed block intentionally contains no hook commands.

@@ -219,19 +219,6 @@ def snapshot_repository_content(repo: Path) -> dict[str, bytes]:
     }
 
 
-def load_claude_hook_fragment() -> dict[str, Any]:
-    text = (
-        REPO_ROOT / "core" / "hooks" / "claude" / "settings.hooks.jsonc"
-    ).read_text(encoding="utf-8")
-    cleaned = "\n".join(
-        line for line in text.splitlines() if not line.lstrip().startswith("//")
-    )
-    parsed = json.loads("{\n" + cleaned + "\n}")
-    if not isinstance(parsed, dict):
-        raise AssertionError("Claude hook fragment did not parse as a JSON object")
-    return parsed
-
-
 def load_hook_inventory() -> list[dict[str, Any]]:
     document = json.loads(
         (REPO_ROOT / "manifests" / "hook-rules.yaml").read_text(encoding="utf-8")
@@ -537,27 +524,6 @@ def command_event_payload(
 
 def write_payload(path: str, content: str) -> dict[str, Any]:
     return {"tool_name": "Write", "tool_input": {"file_path": path, "content": content}}
-
-
-def codex_link_map_hook_body() -> str:
-    lines = (REPO_ROOT / "targets" / "codex" / "link-map.yaml").read_text(
-        encoding="utf-8"
-    ).splitlines()
-    in_codex_config = False
-    in_body = False
-    body: list[str] = []
-    for line in lines:
-        if line == "  - id: hooks.codex-config":
-            in_codex_config = True
-            continue
-        if in_codex_config and line == "    body_template: |-":
-            in_body = True
-            continue
-        if in_body:
-            if line.startswith("  - id: "):
-                break
-            body.append(line[6:] if line.startswith("      ") else line)
-    return "\n".join(body).rstrip() + "\n"
 
 
 class HookTestCase(unittest.TestCase):

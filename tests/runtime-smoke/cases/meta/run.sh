@@ -1142,10 +1142,6 @@ run_sync_runtime_surfaces_prune_fixture_probe() {
   local out="$META_ARTIFACTS_DIR/sync-runtime-surfaces.prune-fixture.txt"
   local codex_home="$TMP_ROOT/sync-prune/codex-home"
   local claude_home="$TMP_ROOT/sync-prune/claude-home"
-  local codex_legacy_stale="$codex_home/skills/meta/removed-skill"
-  local codex_legacy_foreign="$codex_home/skills/meta/foreign-skill"
-  local codex_legacy_alias="$codex_home/skills/meta/agent-docs-alias"
-  local codex_legacy_regular="$codex_home/skills/meta/user-note"
   local codex_stale_dir="$codex_home/plugins/meta/skills/removed-skill"
   local codex_foreign="$codex_home/plugins/meta/skills/foreign-skill/SKILL.md"
   local codex_regular="$codex_home/plugins/meta/skills/user-note/SKILL.md"
@@ -1154,17 +1150,13 @@ run_sync_runtime_surfaces_prune_fixture_probe() {
   local claude_regular="$claude_home/plugins/meta/skills/user-note/SKILL.md"
 
   require_meta_bin agent-runtime || return 1
-  mkdir -p "$codex_home/skills/meta" "$codex_stale_dir/scripts" \
+  mkdir -p "$codex_stale_dir/scripts" \
     "$codex_home/plugins/meta/skills/foreign-skill" \
     "$codex_home/plugins/meta/skills/user-note" \
     "$claude_stale_dir/scripts" \
     "$claude_home/plugins/meta/skills/foreign-skill" \
     "$claude_home/plugins/meta/skills/user-note"
 
-  ln -s "$REPO_ROOT/build/codex/plugins/meta/skills/removed-skill" "$codex_legacy_stale"
-  ln -s /var/empty/foreign-skill "$codex_legacy_foreign"
-  ln -s "$REPO_ROOT/build/codex/plugins/meta/skills/agent-docs" "$codex_legacy_alias"
-  printf 'user note\n' >"$codex_legacy_regular"
   ln -s "$REPO_ROOT/build/codex/plugins/meta/skills/removed-skill/SKILL.md" "$codex_stale_dir/SKILL.md"
   ln -s "$REPO_ROOT/build/codex/plugins/meta/skills/removed-skill/scripts/tool.sh" "$codex_stale_dir/scripts/tool.sh"
   ln -s /var/empty/foreign-skill "$codex_foreign"
@@ -1200,23 +1192,10 @@ run_sync_runtime_surfaces_prune_fixture_probe() {
       --apply
   } >"$out" 2>&1
 
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    cleanup_codex_legacy_flat_skill_root "$codex_home"
-  ) >>"$out" 2>&1
-
-  grep -q "removed legacy Codex flat skill symlink skills/meta/removed-skill" "$out"
   grep -q "removed symlink plugins/meta/skills/removed-skill/SKILL.md" "$out"
   grep -q "removed empty directory plugins/meta/skills/removed-skill" "$out"
   grep -q "skip foreign symlink" "$out"
   grep -q "skip regular file" "$out"
-  test ! -L "$codex_legacy_stale"
-  test -L "$codex_legacy_foreign"
-  test -L "$codex_legacy_alias"
-  test -f "$codex_legacy_regular"
   test ! -d "$codex_stale_dir"
   test -L "$codex_foreign"
   test -f "$codex_regular"
@@ -1272,400 +1251,6 @@ if not any(args[index:index + 2] == expected for index in range(len(args) - 1)):
 PY
 }
 
-run_sync_runtime_surfaces_retired_managed_links_probe() {
-  local root="$TMP_ROOT/sync-retired-managed-links"
-  local previous_source="$root/previous-source"
-  local codex_home="$root/codex-home"
-  local claude_home="$root/claude-home"
-  local product live_home skill_root plugin_manifest status out
-  local mixed_retired mixed_retained mixed_manifest
-  local modified_home modified_skill
-  local fixture_source fixture_live fixture_file fixture_case
-  local integration_home="$root/integration-home"
-  local integration_modified_home="$root/integration-modified-home"
-  local mutation_home="$root/post-snapshot-mutation-home"
-  local mutation_skill="$mutation_home/plugins/browser/skills/canary-check"
-  local tombstone_home="$root/tombstone-collision-home"
-  local tombstone_skill="$tombstone_home/plugins/browser/skills/canary-check"
-  local escape_home="$root/quarantine-escape-home"
-  local escape_external="$root/quarantine-escape-external"
-  local stub_bin="$root/bin"
-  local stub_log="$root/prune.log"
-
-  rm -rf "$root"
-  mkdir -p "$root"
-  git clone -q "$REPO_ROOT" "$previous_source"
-
-  for product in codex claude; do
-    case "$product" in
-      codex)
-        live_home="$codex_home"
-        skill_root="$live_home/plugins/browser/skills/canary-check"
-        plugin_manifest="$live_home/plugins/browser/.codex-plugin/plugin.json"
-        ;;
-      claude)
-        live_home="$claude_home"
-        skill_root="$live_home/plugins/browser/skills/canary-check"
-        plugin_manifest="$live_home/plugins/browser/.claude-plugin/plugin.json"
-        ;;
-    esac
-    mkdir -p "$skill_root"
-    ln -s "$previous_source/build/$product/plugins/browser/skills/canary-check/SKILL.md" \
-      "$skill_root/SKILL.md"
-    mkdir -p "$(dirname "$plugin_manifest")"
-    ln -s "$previous_source/targets/$product/plugins/browser/$(dirname "${plugin_manifest##*/plugins/browser/}")/plugin.json" \
-      "$plugin_manifest"
-    mkdir -p "$live_home/plugins/cache"
-    printf 'preserve unrelated plugin state\n' >"$live_home/plugins/cache/user-state.txt"
-    local retired_mode="$live_home/plugins/conversation/skills/main-agent-mode"
-    mkdir -p "$retired_mode/references"
-    ln -s "$previous_source/build/$product/plugins/conversation/skills/main-agent-mode/SKILL.md" "$retired_mode/SKILL.md"
-    ln -s "$previous_source/build/$product/plugins/conversation/skills/main-agent-mode/references/MAIN_AGENT_MODE_PROTOCOL.md" "$retired_mode/references/MAIN_AGENT_MODE_PROTOCOL.md"
-    mixed_retired="$live_home/plugins/meta/skills/agent-docs/SKILL.md"
-    mixed_retained="$live_home/plugins/meta/skills/bootstrap/SKILL.md"
-    case "$product" in
-      codex) mixed_manifest="$live_home/plugins/meta/.codex-plugin/plugin.json" ;;
-      claude) mixed_manifest="$live_home/plugins/meta/.claude-plugin/plugin.json" ;;
-    esac
-    mkdir -p "$(dirname "$mixed_retired")" "$(dirname "$mixed_retained")" \
-      "$(dirname "$mixed_manifest")"
-    ln -s "$previous_source/build/$product/plugins/meta/skills/agent-docs/SKILL.md" \
-      "$mixed_retired"
-    ln -s "$previous_source/build/$product/plugins/meta/skills/bootstrap/SKILL.md" \
-      "$mixed_retained"
-    ln -s "$previous_source/targets/$product/plugins/meta/$(dirname "${mixed_manifest##*/plugins/meta/}")/plugin.json" \
-      "$mixed_manifest"
-    out="$META_ARTIFACTS_DIR/sync-runtime-surfaces.retired-managed-$product-dry.txt"
-    (
-      # shellcheck disable=SC1091
-      SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-      SOURCE_ROOT="$REPO_ROOT"
-      APPLY=0
-      cleanup_retired_managed_product_links "$product" "$live_home"
-    ) >"$out" 2>&1
-    test -L "$skill_root/SKILL.md"
-    test -L "$plugin_manifest"
-    test -L "$mixed_retired"
-    test -L "$retired_mode/SKILL.md"
-    test -L "$mixed_retained"
-    test -L "$mixed_manifest"
-    grep -q "would remove retired managed plugin link tree" "$out"
-    grep -q "would remove retired managed skill link tree" "$out"
-    (
-      # shellcheck disable=SC1091
-      SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-      SOURCE_ROOT="$REPO_ROOT"
-      APPLY=1
-      cleanup_retired_managed_product_links "$product" "$live_home"
-    )
-    test ! -e "$skill_root"
-    test ! -e "$live_home/plugins/browser"
-    test -f "$live_home/plugins/cache/user-state.txt"
-    test ! -e "$mixed_retired"
-    test ! -e "$retired_mode"
-    test -L "$mixed_retained"
-    test -L "$mixed_manifest"
-    test -d "$live_home/plugins/meta"
-  done
-
-  for product in codex claude; do
-    modified_home="$root/modified-$product-home"
-    modified_skill="$modified_home/plugins/evidence/skills/web-evidence"
-    mkdir -p "$modified_skill"
-    chmod 755 "$modified_skill"
-    printf 'local modification\n' >"$modified_skill/SKILL.md"
-    out="$META_ARTIFACTS_DIR/sync-runtime-surfaces.retired-managed-modified-$product.txt"
-    (
-      # shellcheck disable=SC1091
-      SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-      SOURCE_ROOT="$REPO_ROOT"
-      APPLY=0
-      cleanup_retired_managed_product_links "$product" "$modified_home"
-    ) >"$out.dry" 2>&1
-    test -f "$modified_skill/SKILL.md"
-    grep -q "review-needed retired managed skill link tree" "$out.dry"
-
-    set +e
-    (
-      # shellcheck disable=SC1091
-      SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-      SOURCE_ROOT="$REPO_ROOT"
-      APPLY=1
-      cleanup_retired_managed_product_links "$product" "$modified_home"
-    ) >"$out" 2>&1
-    status=$?
-    set -e
-    [ "$status" -eq 3 ]
-    test -f "$modified_skill/SKILL.md"
-    test ! -e "$modified_home/.agent-runtime-kit-retired-quarantine"
-    python3 - "$modified_skill" <<'PY'
-import os
-import stat
-import sys
-
-assert stat.S_IMODE(os.stat(sys.argv[1]).st_mode) == 0o755
-PY
-    grep -q "review-needed retired managed skill link tree" "$out"
-  done
-
-  for fault in after-rename during-delete before-rmdir; do
-    fault_home="$root/fault-$fault-codex-home"
-    fault_skill="$fault_home/plugins/browser/skills/canary-check"
-    mkdir -p "$fault_skill"
-    chmod 755 "$fault_skill"
-    ln -s "$previous_source/build/codex/plugins/browser/skills/canary-check/SKILL.md" \
-      "$fault_skill/SKILL.md"
-    expected_target="$(readlink "$fault_skill/SKILL.md")"
-    out="$META_ARTIFACTS_DIR/sync-runtime-surfaces.retired-managed-fault-$fault.txt"
-    set +e
-    (
-      # shellcheck disable=SC1091
-      SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-      SOURCE_ROOT="$REPO_ROOT"
-      APPLY=1
-      export AGENT_RUNTIME_KIT_TEST_RETIRE_CLEANUP_FAIL_AT="$fault"
-      cleanup_retired_managed_product_links codex "$fault_home"
-    ) >"$out" 2>&1
-    status=$?
-    set -e
-    [ "$status" -ne 0 ]
-    test -L "$fault_skill/SKILL.md"
-    [ "$(readlink "$fault_skill/SKILL.md")" = "$expected_target" ]
-    python3 - "$fault_skill" <<'PY'
-import os
-import stat
-import sys
-
-root = sys.argv[1]
-assert stat.S_IMODE(os.stat(root).st_mode) == 0o755
-assert sorted(os.listdir(root)) == ["SKILL.md"]
-PY
-    test -z "$(find "$(dirname "$fault_skill")" -maxdepth 1 -name '.*.agent-runtime-kit-retired.*' -print -quit)"
-    grep -q "restored retired managed tree after cleanup failure" "$out"
-  done
-
-  mkdir -p "$mutation_skill"
-  ln -s "$previous_source/build/codex/plugins/browser/skills/canary-check/SKILL.md" \
-    "$mutation_skill/SKILL.md"
-  expected_target="$(readlink "$mutation_skill/SKILL.md")"
-  out="$META_ARTIFACTS_DIR/sync-runtime-surfaces.retired-managed-post-snapshot.txt"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    export AGENT_RUNTIME_KIT_TEST_RETIRE_CLEANUP_INJECT_AFTER_SNAPSHOT=replace
-    cleanup_retired_managed_product_links codex "$mutation_home"
-  ) >"$out" 2>&1
-  status=$?
-  set -e
-  [ "$status" -ne 0 ]
-  test -L "$mutation_skill/SKILL.md"
-  [ "$(readlink "$mutation_skill/SKILL.md")" = "$expected_target" ]
-  python3 - "$mutation_skill" <<'PY'
-import os
-import pathlib
-import sys
-
-root = pathlib.Path(sys.argv[1])
-assert any(
-    path.name != "SKILL.md" and path.is_symlink() and os.readlink(path) == "operator-replacement"
-    for path in root.iterdir()
-)
-PY
-  grep -q "quarantined tombstone captured an unvalidated entry" "$out"
-  grep -q "restored retired managed tree after cleanup failure" "$out"
-
-  mkdir -p "$tombstone_skill"
-  ln -s "$previous_source/build/codex/plugins/browser/skills/canary-check/SKILL.md" \
-    "$tombstone_skill/SKILL.md"
-  expected_target="$(readlink "$tombstone_skill/SKILL.md")"
-  out="$META_ARTIFACTS_DIR/sync-runtime-surfaces.retired-managed-tombstone-collision.txt"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    export AGENT_RUNTIME_KIT_TEST_RETIRE_CLEANUP_INJECT_AFTER_SNAPSHOT=tombstone
-    cleanup_retired_managed_product_links codex "$tombstone_home"
-  ) >"$out" 2>&1
-  status=$?
-  set -e
-  [ "$status" -ne 0 ]
-  test -L "$tombstone_skill/SKILL.md"
-  [ "$(readlink "$tombstone_skill/SKILL.md")" = "$expected_target" ]
-  python3 - "$tombstone_skill" <<'PY'
-import os
-import pathlib
-import sys
-
-root = pathlib.Path(sys.argv[1])
-assert any(
-    path.name != "SKILL.md" and path.is_symlink() and os.readlink(path) == "operator-tombstone"
-    for path in root.iterdir()
-)
-PY
-  grep -q "quarantined entry tombstone collision" "$out"
-  grep -q "restored retired managed tree after cleanup failure" "$out"
-
-  skill_root="$escape_external/browser/skills/canary-check"
-  mkdir -p "$skill_root" "$escape_home"
-  printf 'external sentinel\n' >"$escape_external/sentinel.txt"
-  chmod 755 "$escape_external"
-  ln -s "$previous_source/build/codex/plugins/browser/skills/canary-check/SKILL.md" \
-    "$skill_root/SKILL.md"
-  ln -s "$escape_external" "$escape_home/plugins"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    cleanup_retired_managed_product_links codex "$escape_home"
-  ) >"$META_ARTIFACTS_DIR/sync-runtime-surfaces.retired-quarantine-escape.txt" 2>&1
-  status=$?
-  set -e
-  [ "$status" -ne 0 ]
-  test -L "$skill_root/SKILL.md"
-  test -f "$escape_external/sentinel.txt"
-  python3 - "$escape_external" <<'PY'
-import os
-import stat
-import sys
-
-root = sys.argv[1]
-assert stat.S_IMODE(os.stat(root).st_mode) == 0o755
-assert sorted(os.listdir(root)) == ["browser", "sentinel.txt"]
-PY
-
-  for fixture_case in \
-    invalid-id-slash invalid-id-extra-dot invalid-id-space \
-    canonical-missing canonical-malformed canonical-invalid-list \
-    canonical-invalid-schema canonical-duplicate; do
-    fixture_source="$root/manifest-$fixture_case-source"
-    fixture_live="$root/manifest-$fixture_case-home"
-    fixture_file="$fixture_live/plugins/evidence/skills/web-evidence/SKILL.md"
-    mkdir -p "$fixture_source/manifests" \
-      "$fixture_source/targets/codex/plugins/evidence" \
-      "$(dirname "$fixture_file")"
-    cp "$REPO_ROOT/manifests/retired-skill-ids.json" \
-      "$fixture_source/manifests/retired-skill-ids.json"
-    printf 'active plugin marker\n' >"$fixture_source/targets/codex/plugins/evidence/plugin.json"
-    printf 'preserve me\n' >"$fixture_file"
-    case "$fixture_case" in
-      invalid-id-slash)
-        printf '%s\n' '{"schema":"agent-runtime-kit.retired-skill-ids.v1","skills":["meta.bad/name"]}' \
-          >"$fixture_source/manifests/retired-skill-ids.json"
-        ;;
-      invalid-id-extra-dot)
-        printf '%s\n' '{"schema":"agent-runtime-kit.retired-skill-ids.v1","skills":["meta.bad.name"]}' \
-          >"$fixture_source/manifests/retired-skill-ids.json"
-        ;;
-      invalid-id-space)
-        printf '%s\n' '{"schema":"agent-runtime-kit.retired-skill-ids.v1","skills":["meta.bad name"]}' \
-          >"$fixture_source/manifests/retired-skill-ids.json"
-        ;;
-      canonical-missing)
-        rm -f "$fixture_source/manifests/retired-skill-ids.json"
-        ;;
-      canonical-malformed)
-        printf '{not json\n' >"$fixture_source/manifests/retired-skill-ids.json"
-        ;;
-      canonical-invalid-list)
-        printf '%s\n' '{"schema":"agent-runtime-kit.retired-skill-ids.v1","skills":{}}' \
-          >"$fixture_source/manifests/retired-skill-ids.json"
-        ;;
-      canonical-invalid-schema)
-        printf '%s\n' '{"schema":"unsupported","skills":["meta.agent-docs"]}' \
-          >"$fixture_source/manifests/retired-skill-ids.json"
-        ;;
-      canonical-duplicate)
-        printf '%s\n' '{"schema":"agent-runtime-kit.retired-skill-ids.v1","skills":["meta.agent-docs","meta.agent-docs"]}' \
-          >"$fixture_source/manifests/retired-skill-ids.json"
-        ;;
-    esac
-    set +e
-    (
-      # shellcheck disable=SC1091
-      SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-      SOURCE_ROOT="$fixture_source"
-      APPLY=1
-      cleanup_retired_managed_product_links codex "$fixture_live"
-    ) >"$META_ARTIFACTS_DIR/sync-runtime-surfaces.retired-manifest-$fixture_case.txt" 2>&1
-    status=$?
-    set -e
-    [ "$status" -ne 0 ]
-    test -f "$fixture_file"
-  done
-
-  mkdir -p "$stub_bin" "$integration_home/plugins/browser/skills/canary-check" \
-    "$integration_home/plugins/browser/.codex-plugin"
-  ln -s "$previous_source/build/codex/plugins/browser/skills/canary-check/SKILL.md" \
-    "$integration_home/plugins/browser/skills/canary-check/SKILL.md"
-  ln -s "$previous_source/targets/codex/plugins/browser/.codex-plugin/plugin.json" \
-    "$integration_home/plugins/browser/.codex-plugin/plugin.json"
-  cat >"$stub_bin/agent-runtime" <<'SH'
-#!/usr/bin/env bash
-set -euo pipefail
-if [ "${1:-}" != "prune-stale" ]; then
-  exit 64
-fi
-if [ -e "$EXPECT_REMOVED_PATH" ] || [ -L "$EXPECT_REMOVED_PATH" ]; then
-  echo "prune-stale ran before retired-link cleanup" >&2
-  exit 65
-fi
-printf 'prune-stale\n' >>"$PRUNE_STUB_LOG"
-printf '%s\n' '{"ok":true,"data":{"changes":0,"skipped":0,"records":[]},"changes":0,"skipped":0}'
-SH
-  chmod +x "$stub_bin/agent-runtime"
-  : >"$stub_log"
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    NO_PRUNE=0
-    CODEX_HOME="$integration_home"
-    PATH="$stub_bin:$PATH"
-    EXPECT_REMOVED_PATH="$integration_home/plugins/browser"
-    PRUNE_STUB_LOG="$stub_log"
-    export PATH EXPECT_REMOVED_PATH PRUNE_STUB_LOG CODEX_HOME
-    prune_product codex
-  ) >"$META_ARTIFACTS_DIR/sync-runtime-surfaces.retired-pre-prune.txt" 2>&1
-  grep -q "prune-stale" "$stub_log"
-  test ! -e "$integration_home/plugins/browser"
-
-  modified_skill="$integration_modified_home/plugins/evidence/skills/web-evidence"
-  mkdir -p "$modified_skill"
-  printf 'local modification\n' >"$modified_skill/SKILL.md"
-  : >"$stub_log"
-  set +e
-  (
-    # shellcheck disable=SC1091
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    # shellcheck disable=SC2034 # Read by the sourced sync implementation.
-    NO_PRUNE=0
-    CODEX_HOME="$integration_modified_home"
-    PATH="$stub_bin:$PATH"
-    EXPECT_REMOVED_PATH="$integration_modified_home/plugins/evidence"
-    PRUNE_STUB_LOG="$stub_log"
-    export PATH EXPECT_REMOVED_PATH PRUNE_STUB_LOG CODEX_HOME
-    prune_product codex
-  ) >"$META_ARTIFACTS_DIR/sync-runtime-surfaces.retired-pre-prune-modified.txt" 2>&1
-  status=$?
-  set -e
-  [ "$status" -eq 3 ]
-  test ! -s "$stub_log"
-  test -f "$modified_skill/SKILL.md"
-}
-
-# Apply-mode registry validation is a transaction preflight: malformed provider
-# output must fail before rendering, prompt rewiring, installation, pruning, or
-# activation mutates any live/runtime state.
 run_sync_runtime_surfaces_registry_preflight_probe() {
   local out="$META_ARTIFACTS_DIR/sync-runtime-surfaces.registry-preflight.txt"
   local script="$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
@@ -1829,71 +1414,6 @@ run_sync_runtime_surfaces_prune_review_reporting_probe() {
     ! grep -q "prune=ok" "$out"
 }
 
-run_sync_runtime_surfaces_claude_settings_hooks_probe() {
-  local out="$META_ARTIFACTS_DIR/sync-runtime-surfaces.claude-settings-hooks.txt"
-  local script="$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
-  local claude_home="$TMP_ROOT/sync-claude-settings/claude-home"
-  local settings="$claude_home/settings.json"
-
-  rm -rf "$claude_home"
-  mkdir -p "$claude_home"
-  cat >"$settings" <<'JSON'
-{
-  "theme": "dark",
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "echo custom",
-            "statusMessage": "custom hook"
-          },
-          {
-            "type": "command",
-            "command": "AGENT_RUNTIME_PRODUCT=claude \"$HOME/.claude/hooks/retired-managed-hook.py\"",
-            "statusMessage": "agent-runtime-kit: Retired hook"
-          }
-        ]
-      }
-    ]
-  }
-}
-JSON
-
-  # shellcheck disable=SC1090,SC2034
-  (
-    SYNC_RUNTIME_SURFACES_LIB=1 . "$script"
-    set +e
-    SOURCE_ROOT="$REPO_ROOT"
-    APPLY=1
-    sync_claude_settings_hooks "$claude_home"
-    sync_claude_settings_hooks "$claude_home"
-  ) >"$out" 2>&1
-
-  python3 - "$settings" <<'PY'
-import json
-import sys
-
-settings = json.load(open(sys.argv[1], encoding="utf-8"))
-assert settings["theme"] == "dark", settings
-bash_groups = [
-    group
-    for group in settings["hooks"]["PreToolUse"]
-    if group.get("matcher") == "Bash"
-]
-assert len(bash_groups) == 1, bash_groups
-commands = [hook.get("command") for hook in bash_groups[0]["hooks"]]
-assert "echo custom" in commands, commands
-assert not any("retired-managed-hook.py" in command for command in commands), commands
-assert not any("agent-runtime-kit:" in str(hook.get("statusMessage", "")) for hook in bash_groups[0]["hooks"])
-assert len(commands) == len(set(commands)), commands
-assert commands == ["echo custom"], commands
-PY
-  grep -q "claude settings hooks synced" "$out"
-}
-
 run_sync_runtime_surfaces_claude_agents_md_setting_probe() {
   local out="$META_ARTIFACTS_DIR/sync-runtime-surfaces.claude-agents-md-setting.txt"
   local script="$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
@@ -1927,14 +1447,14 @@ JSON
     set +e
     SOURCE_ROOT="$REPO_ROOT"
     APPLY=1
-    sync_claude_settings_hooks "$claude_home" || exit 11
-    sync_claude_settings_hooks "$claude_home" || exit 12
-    sync_claude_settings_hooks "$optin_home" || exit 18
+    sync_claude_settings "$claude_home" || exit 11
+    sync_claude_settings "$claude_home" || exit 12
+    sync_claude_settings "$optin_home" || exit 18
     verify_claude_agents_md_setting "$claude_home" || exit 13
     if verify_claude_agents_md_setting "$missing_home"; then
       exit 14
     fi
-    if sync_claude_settings_hooks "$invalid_home"; then
+    if sync_claude_settings "$invalid_home"; then
       exit 15
     fi
     # A refused settings merge must fail activation so main rolls back.
@@ -1945,7 +1465,7 @@ JSON
       exit 17
     fi
     APPLY=0
-    sync_claude_settings_hooks "$missing_home" || exit 16
+    sync_claude_settings "$missing_home" || exit 16
   ) >"$out" 2>&1
   status=$?
   [ "$status" -eq 0 ] || return 1
@@ -2878,7 +2398,7 @@ run_execution_capsule_probe() {
 run_sync_runtime_surfaces_codex_hook_order_probe() {
   local out="$META_ARTIFACTS_DIR/codex-hook-order.txt"
   local scenario
-  for scenario in success registry-failure install-failure hook-failure; do
+  for scenario in success registry-failure hook-failure; do
     (
       # shellcheck disable=SC1091
       SYNC_RUNTIME_SURFACES_LIB=1 . "$REPO_ROOT/scripts/sync-runtime-surfaces.sh"
@@ -2887,26 +2407,13 @@ run_sync_runtime_surfaces_codex_hook_order_probe() {
       # shellcheck disable=SC2034 # Read by the sourced sync implementation.
       APPLY=1
       hook_state=converged
-      block_state=present
       sync_codex_plugin_registry() {
-        # Registry writes reserialize config.toml: they can drift the hook
-        # block and drop the comment-only runtime-kit managed block (#215).
         hook_state=drifted
-        block_state=missing
         [ "$scenario" != registry-failure ] || return 23
-      }
-      install_product() {
-        [ "$1" = codex ] || return 29
-        [ "$scenario" != registry-failure ] || return 30
-        [ "$block_state" = missing ] || return 31
-        [ "$scenario" != install-failure ] || return 28
-        block_state=present
       }
       sync_agent_hook_setup() {
         [ "$1" = codex ] || return 25
         [ "$scenario" != registry-failure ] || return 26
-        [ "$scenario" != install-failure ] || return 32
-        [ "$block_state" = present ] || return 33
         [ "$hook_state" = drifted ] || return 27
         [ "$scenario" != hook-failure ] || return 24
         hook_state=converged
@@ -2915,11 +2422,9 @@ run_sync_runtime_surfaces_codex_hook_order_probe() {
       sync_product_activation codex || result=$?
       case "$scenario" in
         success)
-          [ "$result" = 0 ] && [ "$hook_state" = converged ] &&
-            [ "$block_state" = present ]
+          [ "$result" = 0 ] && [ "$hook_state" = converged ]
           ;;
         registry-failure) [ "$result" = 23 ] ;;
-        install-failure) [ "$result" = 28 ] ;;
         hook-failure) [ "$result" = 24 ] ;;
       esac
     ) >>"$out" 2>&1 || return 1
@@ -2956,18 +2461,17 @@ record_case "meta.runtime-sync.no-prune" "sync-runtime-surfaces no-prune flag re
 record_case "meta.runtime-sync.worktree-guard" "sync-runtime-surfaces apply refuses linked git worktrees and AGENT_HOME runtime-state source roots" run_sync_runtime_surfaces_worktree_guard_probe
 record_case "meta.runtime-sync.prune" "sync-runtime-surfaces prune fixture removes stale owned surfaces only" run_sync_runtime_surfaces_prune_fixture_probe
 record_case "meta.runtime-sync.prior-owned-root" "sync-runtime-surfaces forwards an explicitly authorized prior source root to prune-stale" run_sync_runtime_surfaces_prior_owned_root_probe
-record_case "meta.runtime-sync.retired-managed-links" "sync-runtime-surfaces removes repository-owned retired symlink trees and preserves modified trees" run_sync_runtime_surfaces_retired_managed_links_probe
+record_case "meta.runtime-sync.ownership" "Sync respects directory, pruning and provider ownership" python3 "$SCRIPT_DIR/cases/meta/test_sync.py"
 record_case "meta.runtime-sync.registry-preflight" "sync-runtime-surfaces validates provider registry data before any apply mutation" run_sync_runtime_surfaces_registry_preflight_probe
 record_case "meta.runtime-sync.recursive-stale" "prune-stale skips retired recursive-file managed skill directory (upstream gap characterization)" run_sync_runtime_surfaces_prune_recursive_stale_probe
 record_case "meta.runtime-sync.review-report" "sync-runtime-surfaces reports prune=review-needed when prune-stale leaves stale candidates" run_sync_runtime_surfaces_prune_review_reporting_probe
-record_case "meta.runtime-sync.claude-hooks" "sync-runtime-surfaces merges Claude settings hooks without dropping custom hooks" run_sync_runtime_surfaces_claude_settings_hooks_probe
 record_case "meta.runtime-sync.claude-agents-md" "sync-runtime-surfaces owns the Claude agents-md instructionFiles setting and verifies it" run_sync_runtime_surfaces_claude_agents_md_setting_probe
 record_case "meta.runtime-sync.claude-registry" "sync-runtime-surfaces materializes and installs Claude plugins for skill visibility" run_sync_runtime_surfaces_claude_plugin_registry_probe
 record_case "meta.runtime-sync.codex-marketplace" "sync-runtime-surfaces ships Codex marketplace entries with required policy metadata" run_sync_runtime_surfaces_codex_marketplace_shape_probe
 record_case "meta.runtime-sync.codex-registry" "sync-runtime-surfaces materializes and installs Codex plugins by default" run_sync_runtime_surfaces_codex_plugin_registry_probe
 record_case "meta.runtime-sync.codex-missing" "sync-runtime-surfaces fails Codex plugin activation when the Codex CLI is unavailable" run_sync_runtime_surfaces_codex_plugin_registry_missing_cli_probe
 record_case "meta.runtime-sync.codex-preview" "sync-runtime-surfaces prints a Codex activation plan without executing it under dry-run" run_sync_runtime_surfaces_codex_plugin_registry_planned_probe
-record_case "meta.runtime-sync.codex-hook-order" "Codex activation restores managed surfaces and reconciles hooks after registry writes and preserves activation failures" run_sync_runtime_surfaces_codex_hook_order_probe
+record_case "meta.runtime-sync.codex-hook-order" "Codex reconciles hooks after registry writes and propagates failures" run_sync_runtime_surfaces_codex_hook_order_probe
 record_case "meta.product-leak-unused-allow" "product leak audit rejects allowlist entries without active rendered artifacts" run_product_leak_unused_allow_probe
 
 exit "$failures"

@@ -104,7 +104,7 @@ a uniform shape:
 - Source: `./AGENTS.md` in this repo, the project-local shared policy file.
 - Install mechanism: not installed by `agent-runtime`; it ships as part
   of the repo working tree. The enabling user setting is owned by
-  `sync_claude_settings_hooks` in `scripts/sync-runtime-surfaces.sh`.
+  `sync_claude_settings` in `scripts/sync-runtime-surfaces.sh`.
 - Acceptance lane: `meta.runtime-sync.claude-agents-md` covers the
   settings merge and verification; loading itself is covered indirectly by
   any Claude session opened in this repo.
@@ -229,9 +229,7 @@ a uniform shape:
 
 - Claude reads from: `$HOME/.claude/hooks/<name>.*` invoked by the
   setup-owned `agent-hook dispatch --product claude` ingress.
-- Source: portable logic under `core/hooks/shared/`; Claude adapter slot
-  reserved under `core/hooks/claude/` (`core/hooks/` tree present in
-  repo).
+- Source: portable logic under `core/hooks/shared/`.
 - Claude native auto-memory remains project-local. Sync sets
   `autoMemoryEnabled` to `false` unless the user has set an explicit value.
   Persona launchers can supply isolated settings.
@@ -255,7 +253,7 @@ a uniform shape:
   Adopted lease-v2 provenance survives same-session refresh, receipt-bound
   revocation changes no content, and the only lease-free dirty exception is a
   sole recognized ref-only branch/tag operation.
-- Support today: **shipped (shared scripts symlinked)**; the
+- Support today: **shipped (shared scripts materialized)**; the
   Claude-specific adapter slot is **planned-not-shipped** (manifest +
   link-map describe it; no `targets/claude/hooks/` files exist today).
 
@@ -268,13 +266,11 @@ a uniform shape:
 - Source: `core/policies/agent-hook/runtime-kit-v1.toml` with the audited
   inventory in `manifests/hook-rules.yaml`.
 - Install mechanism: `scripts/sync-runtime-surfaces.sh --apply --product
-  claude` clears retired runtime-kit commands, installs the digest-pinned XDG
-  policy/config, then applies the exact reviewed `agent-hook setup` plan.
-  Setup preserves custom user hooks and unrelated settings.
-- Acceptance lane: runtime-smoke `meta.runtime-sync` fixture
-  validates custom hook preservation, retired managed hook removal,
-  setup-owned insertion, and idempotency. Agent-hook migration tests enforce
-  one dispatcher per event/matcher group.
+  claude` installs the digest-pinned policy and applies the reviewed
+  `agent-hook setup` plan. The separate settings update preserves all hook
+  groups while configuring instruction files and the memory default.
+- Acceptance lane: runtime-smoke checks custom hook preservation and
+  idempotency. Agent-hook tests enforce one dispatcher per event/matcher group.
 - Claude version: the block names `Interrupt`, which Claude Code knows from
   2.1.335. An older version opens a Settings Warning dialog at each interactive
   start and waits for an answer. Upgrade Claude Code before applying the block.
@@ -315,10 +311,10 @@ a uniform shape:
   (`CLAUDE_KIT_STATE_HOME`).
 - Source: contract in `manifests/runtime-roots.yaml` and
   `manifests/product-capabilities.yaml`.
-- Install mechanism: `agent-runtime install` sets the env var via the
-  managed block; the `agent-out` CLI allocates artifact paths at runtime.
+- Install mechanism: Sync resolves the state home from `CLAUDE_KIT_STATE_HOME`
+  or its XDG default. The `agent-out` CLI allocates artifact paths at runtime.
 - Acceptance lane: `runtime-smoke --mode convergence` verifies a clean receipt,
-  backup restore rehearsal, retired-surface prune, stubbed plugin activation,
+  checkout relocation, stale-link pruning, stubbed plugin activation,
   active-ID read-back, installed-runtime provenance, and idempotent reapply in
   an isolated runtime home.
 - Support today: **shipped (env var + runtime allocator)**.
@@ -390,8 +386,8 @@ Positions are the `scripts/ci/all.sh` positions listed in
   [#279](https://github.com/sympoies/agent-runtime-kit/issues/279)).
 - Position 8 — surface manifest acceptance executes **runtime-smoke
   convergence mode** from `manifests/surfaces.yaml`; it proves a portable
-  historical 66-to-current-skill upgrade, rollback, prune, exact registry
-  refs, receipt/ID transition, operator-state preservation, idempotency, and
+  checkout relocation, stale-link pruning, exact registry refs, receipt
+  digests, active skill IDs, operator-state preservation, idempotency, and
   redacted route contract fixtures without real product credentials.
 - Position 9 — `agent-runtime doctor --class skill-surface --product codex` —
   Codex-only today; **no Claude-side skill-surface diagnostic** in the

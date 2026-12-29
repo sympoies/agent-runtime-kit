@@ -6,7 +6,6 @@ from shared_hook_helpers import (
     HookTestCase,
     Path,
     REPO_ROOT,
-    codex_link_map_hook_body,
     command_matches_validation,
     command_payload,
     effective_workdir,
@@ -5172,26 +5171,6 @@ class CommandGuardsTests(HookTestCase):
         handlers = {rule.get("legacy_handler") for rule in multiedit}
         self.assertNotIn("mcp-secret-scan", handlers)
         self.assertIn("portable-paths-scan", handlers)
-
-
-    def test_provider_fragments_defer_path_resolution_to_agent_hook(self) -> None:
-        codex_block = (REPO_ROOT / "targets" / "codex" / "hooks" / "config.block.toml").read_text(
-            encoding="utf-8"
-        )
-        claude_fragment = (
-            REPO_ROOT / "core" / "hooks" / "claude" / "settings.hooks.jsonc"
-        ).read_text(encoding="utf-8")
-        self.assertNotIn("command =", codex_block)
-        self.assertNotIn('"command"', claude_fragment)
-        self.assertIn("agent-hook setup", codex_block)
-        self.assertIn("agent-hook setup", claude_fragment)
-
-
-    def test_codex_hook_block_source_matches_install_body_template(self) -> None:
-        source_block = (REPO_ROOT / "targets" / "codex" / "hooks" / "config.block.toml").read_text(
-            encoding="utf-8"
-        )
-        self.assertEqual(source_block, codex_link_map_hook_body())
 
 
     def test_delivery_trusts_absolute_configured_cli_before_path_winner(self) -> None:
