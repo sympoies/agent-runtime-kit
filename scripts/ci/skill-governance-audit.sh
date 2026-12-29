@@ -333,6 +333,11 @@ def codex_reviewer_profile_errors(root: Path) -> list[str]:
     if not manifest_path.is_file():
         return ["missing manifests/agents.yaml"]
 
+    matrix = root / "tests/runtime-smoke/acceptance-matrix.yaml"
+    models = re.findall(r"^codex_reviewer_model: (\S+)$", matrix.read_text(encoding="utf-8"), re.M)
+    if len(models) != 1:
+        return ["expected one codex_reviewer_model in acceptance-matrix.yaml"]
+    expected_model = models[0]
     reviewers = [
         entry
         for entry in parse_agents(manifest_path)
@@ -375,10 +380,9 @@ def codex_reviewer_profile_errors(root: Path) -> list[str]:
                 "model_reasoning_effort, and sandbox_mode"
             )
             continue
-        expected_model = "gpt-5.6-sol"
         expected_effort = "low" if name == "reviewer-quick" else "medium"
         if model != expected_model:
-            errors.append(f"{reviewer_id}: model {model!r} != {expected_model!r}")
+            errors.append(f"{source}/AGENT.md.tera: model {model!r}, expected {expected_model!r}")
         if effort != expected_effort:
             errors.append(f"{reviewer_id}: effort {effort!r} != {expected_effort!r}")
         if sandbox != "read-only":
@@ -2113,13 +2117,23 @@ def validate_reviewer_profile_fixture() -> None:
             policy_target / "code-review-delegation-codex.md",
         )
 
+        matrix = Path("tests/runtime-smoke/acceptance-matrix.yaml")
+        (fixture / matrix.parent).mkdir(parents=True)
+        shutil.copy2(ROOT / matrix, fixture / matrix)
         baseline_errors = codex_reviewer_profile_errors(fixture)
         if baseline_errors:
             fail(f"reviewer-profile fixture baseline failed: {baseline_errors}")
 
         template = fixture / "core" / "agents" / "code-review" / "reviewer-testing" / "AGENT.md.tera"
+        original = template.read_text(encoding="utf-8")
+        model = toml_string(original, "model")
+        template.write_text(original.replace(f'model = "{model}"', 'model = "stale-model"', 1), encoding="utf-8")
+        drift_errors = codex_reviewer_profile_errors(fixture)
+        if not any(str(template.relative_to(fixture)) in error and model in error for error in drift_errors):
+            fail("reviewer-profile fixture did not identify the stale template and expected model")
+
         template.write_text(
-            template.read_text(encoding="utf-8").replace(
+            original.replace(
                 'model_reasoning_effort = "medium"\n', "", 1
             ),
             encoding="utf-8",

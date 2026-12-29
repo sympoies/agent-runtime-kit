@@ -60,7 +60,8 @@ elif [ -z "${OPENAI_API_KEY:-}" ]; then
   exit 1
 fi
 
-python3 - "$REPO_ROOT/manifests/agents.yaml" "$SOURCE_CODEX_HOME/agents" "$INVENTORY_FILE" <<'PY'
+expected_model="$(awk '/^codex_reviewer_model: / {print $2}' "$REPO_ROOT/tests/runtime-smoke/acceptance-matrix.yaml")"
+python3 - "$REPO_ROOT/manifests/agents.yaml" "$SOURCE_CODEX_HOME/agents" "$INVENTORY_FILE" "$expected_model" <<'PY'
 from __future__ import annotations
 
 import re
@@ -70,6 +71,7 @@ from pathlib import Path
 manifest = Path(sys.argv[1])
 agents_dir = Path(sys.argv[2])
 inventory_file = Path(sys.argv[3])
+expected_model = sys.argv[4]
 names: list[str] = []
 reviewer_id = ""
 product = ""
@@ -103,7 +105,6 @@ for name in names:
         ) else None
         for field in ("name", "model", "model_reasoning_effort", "sandbox_mode")
     }
-    expected_model = "gpt-5.6-sol"
     expected_effort = "low" if name == "reviewer-quick" else "medium"
     expected = {
         "name": name,
@@ -129,7 +130,7 @@ inventory_file.write_text("\n".join(names) + "\n", encoding="utf-8")
 PY
 
 {
-  printf 'model = "gpt-5.6-sol"\n'
+  printf 'model = "%s"\n' "$expected_model"
   printf 'model_reasoning_effort = "xhigh"\n'
   printf 'sandbox_mode = "danger-full-access"\n'
   printf '[features]\n'
@@ -222,4 +223,4 @@ while IFS= read -r reviewer; do
   fi
 done <"$INVENTORY_FILE"
 
-echo "codex-reviewer-dispatch: status=pass reviewers=8 parent=gpt-5.6-sol/xhigh/danger-full-access child-profiles=sol/quick-low/specialists-medium/read-only artifacts=$ARTIFACTS_DIR"
+echo "codex-reviewer-dispatch: status=pass reviewers=8 parent=$expected_model/xhigh/danger-full-access child-profiles=$expected_model/quick-low/specialists-medium/read-only artifacts=$ARTIFACTS_DIR"
