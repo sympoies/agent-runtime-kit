@@ -63,7 +63,7 @@ validate_snapshot_ref_boundary() {
 
 # The overridden functions are called indirectly by the historical producer.
 # shellcheck disable=SC2329
-validate_legacy_generated_state_upgrade() (
+validate_generated_state_upgrade() (
   local historical_revision=b8f96eae031eb87462aabeb964feab5208658ca3
   local source="$TMP_ROOT/legacy-generated-state-source"
   local artifacts="$CONVERGENCE_ARTIFACTS_DIR/legacy-generated-state"
@@ -211,7 +211,7 @@ PORTABLE_SOURCE_ROOT="$(runtime_prepare_portable_source "$REPO_ROOT" "$TMP_ROOT/
 products="${PRODUCT:-codex claude}"
 failures=0
 if validate_dirty_source_rejected && validate_snapshot_ref_boundary &&
-  validate_legacy_generated_state_upgrade; then
+  validate_generated_state_upgrade; then
   results_add "convergence.portable-source-boundary" shared-cli pass 1 \
     "dirty content and unrelated refs or objects were excluded; historical generated state survived upgrade and passed installed-runtime diagnosis"
 else

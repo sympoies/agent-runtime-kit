@@ -123,11 +123,11 @@ recovery lane by absolute path:
 
 ```zsh
 # Replace this with your local checkout path.
-export AGENT_DOCS_HOME="/path/to/agent-runtime-kit"
+export AGENT_RUNTIME_SOURCE_ROOT="/path/to/agent-runtime-kit"
 ```
 
 Do not commit a personal absolute path to this repo. Do not point
-`AGENT_DOCS_HOME` at `$AGENT_HOME`, `$HOME/.agents`, `$HOME/.codex`, or
+`AGENT_RUNTIME_SOURCE_ROOT` at `$AGENT_HOME`, `$HOME/.agents`, `$HOME/.codex`, or
 `$HOME/.claude`; it should point at the checked-out `agent-runtime-kit`. `$AGENT_HOME` is reserved for writable `agent-out` state.
 
 For an agent-driven clean install or reinstall on another Mac, use the

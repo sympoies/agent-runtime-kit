@@ -77,7 +77,7 @@ finally:
     def test_finish_line_gate_blocks_unvalidated_edit_then_releases(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             # No edits yet: the gate allows.
             code, decision, stderr = run_hook(
@@ -132,7 +132,7 @@ finally:
         """
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             code, _, stderr = run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -164,24 +164,18 @@ finally:
         # looks in the wrong tree and concludes the lane is unavailable.
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            # Pin the kit anchor: the validated repo carries no lane of its own,
-            # so without this the assertion would follow whatever docs-home the
-            # ambient environment happens to export.
-            env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
-                "AGENT_DOCS_HOME": str(REPO_ROOT),
-            }
+            # A source checkout can locate its own lane without configuration.
 
             code, _, stderr = run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
                 cwd=repo,
-                env=env,
+                unset_env=("AGENT_RUNTIME_SOURCE_ROOT",),
             )
             self.assertEqual(code, 0, stderr)
 
             code, decision, stderr = run_hook(
-                "stop-finish-line-gate.py", {}, cwd=repo, env=env
+                "stop-finish-line-gate.py", {}, cwd=repo, unset_env=("AGENT_RUNTIME_SOURCE_ROOT",)
             )
             self.assertEqual(code, 0, stderr)
             assert decision is not None
@@ -189,8 +183,8 @@ finally:
 
             lane = REPO_ROOT / "scripts" / "validation-recovery.py"
             self.assertTrue(lane.is_file(), f"missing recovery lane: {lane}")
-            self.assertIn(f"{lane} run --repo", reason)
-            self.assertIn(f"{lane} waive --repo", reason)
+            self.assertIn(f"{shlex.quote(str(lane))} run --repo", reason)
+            self.assertIn(f"{shlex.quote(str(lane))} waive --repo", reason)
             # The relative spelling must not survive as the named command.
             self.assertNotIn("`scripts/validation-recovery.py", reason)
             # The lane must not be described as a path inside the validated repo.
@@ -203,7 +197,7 @@ finally:
         # from `__file__` there lands outside the kit entirely, so a location-only
         # resolution silently degrades to the relative spelling in exactly the
         # layout every real session uses. Resolve through the documented
-        # docs-home env instead, and prove it from a copy.
+        # source-root env instead, and prove it from a copy.
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
             installed = Path(tmp) / "provider-home" / "hooks"
@@ -215,37 +209,45 @@ finally:
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
                 cwd=repo,
-                env={"AGENT_RUNTIME_DOCS_HOME": str(repo)},
+                env={"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)},
             )
             self.assertEqual(code, 0, stderr)
 
             # The copy sits four levels below a directory that holds no `scripts/`.
             self.assertFalse((installed.parents[2] / "scripts").exists())
 
-            completed = subprocess.run(
-                [sys.executable, str(installed / "stop-finish-line-gate.py")],
-                input=json.dumps({}),
-                capture_output=True,
-                text=True,
-                cwd=repo,
-                env=gate_env({
-                    "AGENT_RUNTIME_DOCS_HOME": str(repo),
-                    "AGENT_DOCS_HOME": str(REPO_ROOT),
-                }),
-            )
-            self.assertEqual(completed.returncode, 0, completed.stderr)
-            reason = str(json.loads(completed.stdout).get("reason", ""))
+            def block_reason(env):
+                completed = subprocess.run(
+                    [sys.executable, str(installed / "stop-finish-line-gate.py")],
+                    input=json.dumps({}), capture_output=True, text=True, cwd=repo, env=env,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                return str(json.loads(completed.stdout).get("reason", ""))
 
+            env = gate_env({"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)})
+            reason = block_reason(env)
             lane = REPO_ROOT / "scripts" / "validation-recovery.py"
-            self.assertIn(f"{lane} run --repo", reason)
+            self.assertIn(f"{shlex.quote(str(lane))} run --repo", reason)
             self.assertNotIn("`scripts/validation-recovery.py", reason)
+
+            # An installed copy must never direct a user into the validated repo.
+            (repo / "scripts").mkdir(exist_ok=True)
+            (repo / "scripts" / lane.name).touch()
+            for root in (None, ".", str(repo)):
+                with self.subTest(root=root):
+                    env.pop("AGENT_RUNTIME_SOURCE_ROOT", None)
+                    if root is not None:
+                        env["AGENT_RUNTIME_SOURCE_ROOT"] = root
+                    reason = block_reason(env)
+                    self.assertIn("set AGENT_RUNTIME_SOURCE_ROOT", reason)
+                    self.assertNotIn(" run --repo", reason)
 
 
     def test_finish_line_dirty_state_is_scoped_per_session(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
             env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "codex",
             }
 
@@ -292,7 +294,7 @@ finally:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
             env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "codex",
             }
             session_id = "completed-session"
@@ -337,7 +339,7 @@ finally:
 
             for product in ("codex", "claude"):
                 env = {
-                    "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                    "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                     "AGENT_RUNTIME_PRODUCT": product,
                 }
                 edit = write_payload(f"src/{product}.rs", f"fn {product}() {{}}\n")
@@ -349,7 +351,7 @@ finally:
 
             for product in ("codex", "claude"):
                 env = {
-                    "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                    "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                     "AGENT_RUNTIME_PRODUCT": product,
                 }
                 self._run_declared_validation(
@@ -357,7 +359,7 @@ finally:
                 )
 
             codex_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "codex",
             }
             code, decision, stderr = run_hook(
@@ -371,7 +373,7 @@ finally:
             self.assertTrue(session_dir.is_dir())
 
             claude_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "claude",
             }
             code, decision, stderr = run_hook(
@@ -399,11 +401,11 @@ finally:
                 / f"session-{session_key}"
             )
             codex_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "codex",
             }
             claude_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "claude",
             }
 
@@ -491,11 +493,11 @@ finally:
                 / f"session-{session_key}"
             )
             codex_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "codex",
             }
             claude_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "claude",
             }
 
@@ -599,7 +601,7 @@ finally:
                 )
                 envs = {
                     product: {
-                        "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                        "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                         "AGENT_RUNTIME_PRODUCT": product,
                     }
                     for product in ("codex", "claude")
@@ -691,7 +693,7 @@ finally:
             )
             envs = {
                 product: {
-                    "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                    "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                     "AGENT_RUNTIME_PRODUCT": product,
                 }
                 for product in ("codex", "claude")
@@ -778,7 +780,7 @@ finally:
                 / f"session-{session_key}"
             )
             env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "codex",
             }
 
@@ -832,7 +834,7 @@ finally:
             session_id = "unscoped-fallback-alias"
             envs = {
                 product: {
-                    "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                    "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                     "AGENT_RUNTIME_PRODUCT": product,
                 }
                 for product in ("codex", "claude")
@@ -886,7 +888,7 @@ finally:
             )
             envs = {
                 product: {
-                    "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                    "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                     "AGENT_RUNTIME_PRODUCT": product,
                 }
                 for product in ("codex", "claude")
@@ -954,7 +956,7 @@ finally:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
             env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "codex",
             }
             session_id = "cleanup-race-session"
@@ -1021,7 +1023,7 @@ finally:
                 encoding="utf-8",
             )
             env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "codex",
             }
             session_id = "shared-directory-contracts"
@@ -1074,7 +1076,7 @@ finally:
             )
             script.chmod(0o755)
             env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "claude",
                 "AGENT_RUNTIME_STATE_HOME": str(root / "runtime-state"),
             }
@@ -1331,7 +1333,7 @@ finally:
                 encoding="utf-8",
             )
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             run_hook(
                 "finish-line-record.py",
@@ -1436,7 +1438,7 @@ finally:
         with tempfile.TemporaryDirectory() as tmp:
             command = "rm -rf .cache/agent-validation; exit 17"
             repo = self._init_contract_repo(tmp, (command,))
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -1489,7 +1491,7 @@ finally:
                     f"{setup}; exit 17"
                 )
                 repo = self._init_contract_repo(tmp, (command,))
-                base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+                base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
                 run_hook(
                     "finish-line-record.py",
                     write_payload("src/lib.rs", "fn main() {}\n"),
@@ -1537,7 +1539,7 @@ finally:
             repo = self._init_contract_repo(str(repo_path), (command,))
             state_home = root / "runtime-state"
             base_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_STATE_HOME": str(state_home),
             }
             run_hook(
@@ -1594,7 +1596,7 @@ finally:
             repo = self._init_contract_repo(str(repo_path), (command,))
             state_home = root / "runtime-state"
             base_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_STATE_HOME": str(state_home),
             }
             run_hook(
@@ -1645,7 +1647,7 @@ finally:
                 encoding="utf-8",
             )
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -1688,7 +1690,7 @@ finally:
     def test_finish_line_unmatched_authoritative_tombstone_blocks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -1737,7 +1739,7 @@ finally:
             )
             script_a.chmod(0o755)
             script_b.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -1808,7 +1810,7 @@ finally:
             script_b.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             script_a.chmod(0o755)
             script_b.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -1865,7 +1867,7 @@ finally:
             unusable_state = root / "runtime-state"
             unusable_state.write_text("not a directory\n", encoding="utf-8")
             base_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_STATE_HOME": str(unusable_state),
             }
             run_hook(
@@ -1894,7 +1896,7 @@ finally:
             script.parent.mkdir(parents=True)
             script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -1942,7 +1944,7 @@ finally:
             repo = self._init_contract_repo(
                 tmp, ("bash scripts/ci/all.sh", "bash tests/hooks/run.sh")
             )
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -1984,7 +1986,7 @@ finally:
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -2051,7 +2053,7 @@ finally:
     def test_finish_line_generated_wrapper_is_not_warned_or_nested(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             _, rewrite, _ = run_hook(
                 "finish-line-record.py",
                 command_event_payload(
@@ -2086,7 +2088,7 @@ finally:
             repo = self._init_contract_repo(
                 tmp, ("bash scripts/ci/all.sh '||' true",)
             )
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -2115,7 +2117,7 @@ finally:
     def test_finish_line_preserves_expansion_quote_provenance(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp, ("printf %s '$(exit 17)'",))
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             code, advisory, stderr = run_hook(
                 "finish-line-record.py",
                 command_event_payload(
@@ -2137,7 +2139,7 @@ finally:
             script.parent.mkdir(parents=True)
             script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -2194,7 +2196,7 @@ finally:
         for name, (declared, actual, matched) in cases.items():
             with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
                 repo = self._init_contract_repo(tmp, (declared,))
-                base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+                base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
                 code, advisory, stderr = run_hook(
                     "finish-line-record.py",
                     command_event_payload(
@@ -2231,7 +2233,7 @@ finally:
             impostor.chmod(0o755)
             path = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
             base_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "PATH": path,
             }
             run_hook(
@@ -2261,7 +2263,7 @@ finally:
     def test_finish_line_does_not_authorize_non_validation_preamble(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             code, advisory, stderr = run_hook(
                 "finish-line-record.py",
                 command_event_payload(
@@ -2283,7 +2285,7 @@ finally:
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp, ("true; bash scripts/ci/all.sh",))
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -2314,7 +2316,7 @@ finally:
                 script.parent.mkdir(parents=True, exist_ok=True)
                 script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
                 script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -2362,7 +2364,7 @@ finally:
                 script.parent.mkdir(parents=True, exist_ok=True)
                 script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
                 script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -2411,7 +2413,7 @@ finally:
             for script in (script_a, script_b):
                 script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
                 script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -2477,7 +2479,7 @@ finally:
             )
             script_a.chmod(0o755)
             script_b.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -2522,7 +2524,7 @@ finally:
     def test_finish_line_prunes_stale_pending_before_new_attempt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -2554,7 +2556,7 @@ finally:
     def test_finish_line_pending_record_cap_includes_the_new_attempt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -2591,7 +2593,7 @@ finally:
             repo = self._init_contract_repo(str(repo_path))
             state_home = root / "runtime-state"
             base_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_STATE_HOME": str(state_home),
             }
             run_hook(
@@ -2675,7 +2677,7 @@ finally:
             )
             state_home = root / "runtime-state"
             base_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_STATE_HOME": str(state_home),
             }
             run_hook(
@@ -2787,7 +2789,7 @@ finally:
             script.parent.mkdir(parents=True)
             script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             _, first_edit, _ = run_hook(
                 "finish-line-record.py",
@@ -2920,7 +2922,7 @@ finally:
     def test_finish_line_compacts_repeated_persistence_failure_blockers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -2984,7 +2986,7 @@ finally:
             script.parent.mkdir(parents=True)
             script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -3045,7 +3047,7 @@ finally:
             script.parent.mkdir(parents=True)
             script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -3114,7 +3116,7 @@ finally:
             script.parent.mkdir(parents=True)
             script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -3174,7 +3176,7 @@ finally:
             script.parent.mkdir(parents=True)
             script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -3234,7 +3236,7 @@ finally:
             script.parent.mkdir(parents=True)
             script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -3321,7 +3323,7 @@ finally:
             script.parent.mkdir(parents=True)
             script.write_text("#!/usr/bin/env bash\nexit 17\n", encoding="utf-8")
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -3369,7 +3371,7 @@ finally:
             script.parent.mkdir(parents=True)
             script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -3475,7 +3477,7 @@ finally:
                 script.parent.mkdir(parents=True)
                 script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
                 script.chmod(0o755)
-                base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+                base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
                 before = self._snapshot_outside_repo(root, repo)
                 _, edit_decision, _ = run_hook(
                     "finish-line-record.py",
@@ -3525,7 +3527,7 @@ finally:
                 victim, target_is_directory=True
             )
             base_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "codex",
             }
             edit = write_payload("src/lib.rs", "fn main() {}\n")
@@ -3546,7 +3548,7 @@ finally:
             dirty = marker_dir / "project-dev.dirty"
             ran = marker_dir / "project-dev.cmd0.ran"
             dirty.symlink_to(ran.name)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             run_hook(
                 "finish-line-record.py",
@@ -3578,7 +3580,7 @@ finally:
             target = victim / "routing-target"
             target.write_text("unchanged\n", encoding="utf-8")
             repo = self._init_contract_repo(str(repo_path))
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -3618,7 +3620,7 @@ finally:
             target = victim / "lock-target"
             target.write_text("unchanged\n", encoding="utf-8")
             repo = self._init_contract_repo(str(repo_path))
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -3655,7 +3657,7 @@ finally:
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("src/lib.rs", "fn main() {}\n"),
@@ -3685,7 +3687,7 @@ finally:
             repo = self._init_contract_repo(
                 tmp, ("bash scripts/ci/all.sh", "bash tests/hooks/run.sh")
             )
-            env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             code, _, stderr = run_hook(
                 "finish-line-record.py",
@@ -3726,7 +3728,7 @@ finally:
             repo = self._init_contract_repo(
                 tmp, ("bash scripts/ci/all.sh", "bash tests/hooks/run.sh")
             )
-            env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             code, _, stderr = run_hook(
                 "finish-line-record.py",
@@ -3763,7 +3765,7 @@ finally:
         # newline-bearing double-quoted argument) must NOT satisfy the gate.
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp, ("bash scripts/ci/all.sh",))
-            env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             code, _, stderr = run_hook(
                 "finish-line-record.py",
@@ -3797,7 +3799,7 @@ finally:
         # the gate (agent-runtime-kit#351).
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp, ("bash scripts/ci/all.sh",))
-            env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             code, _, stderr = run_hook(
                 "finish-line-record.py",
@@ -3829,7 +3831,7 @@ finally:
         # run AFTER the here-doc closes is still recognized (agent-runtime-kit#351).
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp, ("bash scripts/ci/all.sh",))
-            env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             code, _, stderr = run_hook(
                 "finish-line-record.py",
@@ -3859,7 +3861,7 @@ finally:
     def test_finish_line_record_recognizes_continued_heredoc_opener(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp, ("bash scripts/ci/all.sh",))
-            env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             code, _, stderr = run_hook(
                 "finish-line-record.py",
@@ -3895,7 +3897,7 @@ finally:
             with self.subTest(payload=payload):
                 with tempfile.TemporaryDirectory() as tmp:
                     repo = self._init_contract_repo(tmp, ("bash scripts/ci/all.sh",))
-                    env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+                    env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
                     code, _, stderr = run_hook(
                         "finish-line-record.py",
@@ -3930,7 +3932,7 @@ finally:
             with self.subTest(payload=payload):
                 with tempfile.TemporaryDirectory() as tmp:
                     repo = self._init_contract_repo(tmp, ("bash scripts/ci/all.sh",))
-                    env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+                    env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
                     code, _, stderr = run_hook(
                         "finish-line-record.py",
@@ -3959,7 +3961,7 @@ finally:
     def test_finish_line_record_recognizes_validation_after_commented_heredoc_operator(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp, ("bash scripts/ci/all.sh",))
-            env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             code, _, stderr = run_hook(
                 "finish-line-record.py",
@@ -3989,7 +3991,7 @@ finally:
     def test_finish_line_record_recognizes_validation_after_ansi_c_quoted_heredoc(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp, ("bash scripts/ci/all.sh",))
-            env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             code, _, stderr = run_hook(
                 "finish-line-record.py",
@@ -4025,7 +4027,7 @@ finally:
                     'commands = ["bash scripts/task-tools.sh"]\n'
                     'marker = ".cache/agent-validation/task-tools.ok"\n'
                 )
-            env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             code, _, stderr = run_hook(
                 "finish-line-record.py",
@@ -4105,7 +4107,7 @@ exit 99
                 encoding="utf-8",
             )
             base_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "HOME": str(home),
             }
 
@@ -4151,7 +4153,7 @@ exit 99
                 encoding="utf-8",
             )
             base_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "HOME": str(home),
             }
 
@@ -4200,7 +4202,7 @@ exit 99
 
             def product_env(product: str) -> dict[str, str]:
                 return {
-                    "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                    "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                     "AGENT_RUNTIME_STATE_HOME": str(state_home),
                     "AGENT_RUNTIME_PRODUCT": product,
                 }
@@ -4320,7 +4322,7 @@ exit 99
 
             def product_env(product: str) -> dict[str, str]:
                 return {
-                    "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                    "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                     "AGENT_RUNTIME_STATE_HOME": str(state_home),
                     "AGENT_RUNTIME_PRODUCT": product,
                 }
@@ -4403,7 +4405,7 @@ exit 99
 
             def product_env(product: str) -> dict[str, str]:
                 return {
-                    "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                    "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                     "AGENT_RUNTIME_STATE_HOME": str(state_home),
                     "AGENT_RUNTIME_PRODUCT": product,
                 }
@@ -4601,7 +4603,7 @@ exit 99
     def test_finish_line_gate_waiver_and_suppress_release(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 {"tool_name": "Edit", "tool_input": {"file_path": "src/lib.rs"}},
@@ -4640,7 +4642,7 @@ exit 99
     def test_finish_line_record_ignores_markdown_only_edits(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 write_payload("docs/note.md", "# note\n"),

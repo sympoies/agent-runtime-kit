@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-kit_src="${AGENT_KIT_SRC:-/opt/agent-runtime-kit}"
+kit_src="${AGENT_RUNTIME_SOURCE_ROOT:?set the kit checkout root}"
 fixture_hook="${kit_src}/docker/fixtures/zsh-kit-setup/bootstrap/zsh-kit-setup.zsh"
 work_root="${ZSH_KIT_SMOKE_WORKDIR:-${AGENT_HOME:-${HOME}/.local/state/agent-runtime-kit}/docker-zsh-kit-apply-smoke}"
 repo="${work_root}/fixture-repo"

@@ -476,7 +476,7 @@ run_sync_runtime_surfaces_cli_contract_probe() {
   bash "$REPO_ROOT/scripts/sync-runtime-surfaces.sh" --help >"$help_out" 2>&1
   grep -q "local Codex and" "$help_out"
   grep -q "Claude runtime homes" "$help_out"
-  grep -q "Default: both (Codex + Claude)." "$help_out"
+  grep -q "Default: all (Codex + Claude)." "$help_out"
 
   set +e
   bash "$REPO_ROOT/scripts/sync-runtime-surfaces.sh" \
@@ -485,7 +485,7 @@ run_sync_runtime_surfaces_cli_contract_probe() {
   set -e
 
   [ "$status" -eq 2 ]
-  grep -q "expected codex|claude|both" "$invalid_out"
+  grep -q "expected codex|claude|all" "$invalid_out"
 }
 
 run_sync_runtime_surfaces_home_prompt_apply_probe() {
@@ -928,7 +928,7 @@ for _, sync_line in sync_lines:
 assert sync_products == ["claude", "codex"], sync_products
 assert len(bootstrap_lines) == 1, bootstrap_lines
 bootstrap_line = bootstrap_lines[0][1]
-assert "--product both" in bootstrap_line, bootstrap_line
+assert "--product" not in bootstrap_line, bootstrap_line
 assert "--dry-run" in bootstrap_line, bootstrap_line
 assert "--skip-homebrew-install" in bootstrap_line, bootstrap_line
 assert "--skip-cli-tools" in bootstrap_line, bootstrap_line
@@ -1004,7 +1004,7 @@ case "$command_name" in
     fi
     ;;
   bootstrap-host)
-    printf 'bootstrap-host %s\n' "$product"
+    printf 'bootstrap-host %s\n' "${product:-both}"
     ;;
   prune-stale)
     printf 'prune-stale %s\n' "$product"

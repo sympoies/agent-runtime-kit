@@ -29,8 +29,8 @@ hook_inventory = importlib.util.module_from_spec(generator_spec)
 generator_spec.loader.exec_module(hook_inventory)
 PARITY_CASES = REPO_ROOT / "tests/agent-hook/fixtures/parity-cases.json"
 COORDINATION_CASES = REPO_ROOT / "tests/agent-hook/fixtures/coordination-cases.json"
-LEGACY_REGISTRATIONS = (
-    REPO_ROOT / "tests/agent-hook/fixtures/legacy-registrations.tsv"
+SOURCE_REGISTRATIONS = (
+    REPO_ROOT / "tests/agent-hook/fixtures/source-registrations.tsv"
 )
 # Independent identity of the ordered historical snapshot, not current rules.
 HISTORICAL_LEGACY_SHA256 = "aa88f436a812b6fd9a2ad2957e06ee25f2d8ed0a7e10da6601374404c7304649"
@@ -179,7 +179,7 @@ FORBIDDEN_POLICY_FRAGMENTS = (
 
 def frozen_legacy_registrations() -> list[tuple[str, str, str, str]]:
     rows: list[tuple[str, str, str, str]] = []
-    lines = LEGACY_REGISTRATIONS.read_text(encoding="utf-8").splitlines()
+    lines = SOURCE_REGISTRATIONS.read_text(encoding="utf-8").splitlines()
     if not lines or lines[0] != "# agent-runtime-kit.legacy-hook-registrations.v1":
         raise AssertionError("invalid legacy registration fixture schema")
     for line in lines[1:]:
@@ -283,7 +283,7 @@ class AgentHookPolicyContractTests(unittest.TestCase):
         )
         annotation = next(line for line in block.splitlines() if line.startswith(hook_inventory.ANNOTATION_PREFIX))
         metadata = json.loads(annotation.removeprefix(hook_inventory.ANNOTATION_PREFIX))
-        metadata.pop("legacy_handler", None)
+        metadata.pop("source_handler", None)
         extra = block.replace(
             'id = "runtime.codex.pre-tool-use.bash.forge-label-reminder"',
             'id = "fixture.additional-reminder-registration"',
@@ -298,21 +298,21 @@ class AgentHookPolicyContractTests(unittest.TestCase):
             added = generated["rules"][-1]
             self.assertEqual(added["id"], "fixture.additional-reminder-registration")
             self.assertEqual(added["priority"], 225)
-            self.assertNotIn("legacy_handler", added)
-            self.assertEqual(hook_inventory.legacy_registrations(generated), hook_inventory.legacy_registrations(base))
+            self.assertNotIn("source_handler", added)
+            self.assertEqual(hook_inventory.source_registrations(generated), hook_inventory.source_registrations(base))
             outputs = hook_inventory.generated_files(root)
             self.assertEqual(
-                outputs[root / "tests/agent-hook/fixtures/legacy-registrations.tsv"],
-                LEGACY_REGISTRATIONS.read_text(encoding="utf-8"),
+                outputs[root / "tests/agent-hook/fixtures/source-registrations.tsv"],
+                SOURCE_REGISTRATIONS.read_text(encoding="utf-8"),
             )
             for path, content in outputs.items():
                 path.write_text(content, encoding="utf-8")
             with patch.dict(globals(), {
                 "POLICY": root / hook_inventory.POLICY_PATH,
                 "INVENTORY": root / "manifests/hook-rules.yaml",
-                "LEGACY_REGISTRATIONS": root / "tests/agent-hook/fixtures/legacy-registrations.tsv",
+                "SOURCE_REGISTRATIONS": root / "tests/agent-hook/fixtures/source-registrations.tsv",
             }):
-                self.test_inventory_dispositions_cover_every_legacy_handler()
+                self.test_inventory_dispositions_cover_every_source_handler()
 
     def test_generator_checks_drift_and_writes_only_derived_files(self) -> None:
         with self.inventory_fixture() as directory:
@@ -336,7 +336,7 @@ class AgentHookPolicyContractTests(unittest.TestCase):
             self.assertEqual((root / hook_inventory.POLICY_PATH).read_text(encoding="utf-8"), source)
 
     def test_inventory_annotation_marks_retained_handlers_only(self) -> None:
-        key = hook_inventory.LEGACY
+        key = hook_inventory.SOURCE_HANDLER
         source = POLICY.read_text(encoding="utf-8")
         annotation = next(
             line for line in source.splitlines()
@@ -378,10 +378,10 @@ class AgentHookPolicyContractTests(unittest.TestCase):
         annotation = next(
             line for line in source.splitlines()
             if line.startswith(hook_inventory.ANNOTATION_PREFIX)
-            and "legacy_handler" in json.loads(line.removeprefix(hook_inventory.ANNOTATION_PREFIX))
+            and "source_handler" in json.loads(line.removeprefix(hook_inventory.ANNOTATION_PREFIX))
         )
         metadata = json.loads(annotation.removeprefix(hook_inventory.ANNOTATION_PREFIX))
-        metadata.pop("legacy_handler")
+        metadata.pop("source_handler")
         erased = source.replace(annotation, hook_inventory.ANNOTATION_PREFIX + json.dumps(metadata), 1)
         with self.inventory_fixture() as directory:
             root = Path(directory)
@@ -391,7 +391,7 @@ class AgentHookPolicyContractTests(unittest.TestCase):
             with patch.dict(globals(), {
                 "POLICY": root / hook_inventory.POLICY_PATH,
                 "INVENTORY": root / "manifests/hook-rules.yaml",
-                "LEGACY_REGISTRATIONS": root / "tests/agent-hook/fixtures/legacy-registrations.tsv",
+                "SOURCE_REGISTRATIONS": root / "tests/agent-hook/fixtures/source-registrations.tsv",
             }):
                 with self.assertRaises(AssertionError):
                     self.test_baseline_inventory_is_complete_and_exact()
@@ -412,7 +412,7 @@ class AgentHookPolicyContractTests(unittest.TestCase):
                 if line.startswith(hook_inventory.ANNOTATION_PREFIX)
             )
             metadata = json.loads(annotation.removeprefix(hook_inventory.ANNOTATION_PREFIX))
-            metadata["legacy_handler"] = replacements.pop(rule_id)
+            metadata["source_handler"] = replacements.pop(rule_id)
             changed = block.replace(annotation, hook_inventory.ANNOTATION_PREFIX + json.dumps(metadata), 1)
             swapped = swapped.replace(block, changed, 1)
         self.assertFalse(replacements, "both historical bindings must be swapped")
@@ -421,14 +421,14 @@ class AgentHookPolicyContractTests(unittest.TestCase):
             root = Path(directory)
             self.seed_inventory_fixture(root, swapped)
             outputs = hook_inventory.generated_files(root)
-            legacy = root / "tests/agent-hook/fixtures/legacy-registrations.tsv"
-            self.assertNotEqual(outputs[legacy], LEGACY_REGISTRATIONS.read_text(encoding="utf-8"))
+            fixture = root / "tests/agent-hook/fixtures/source-registrations.tsv"
+            self.assertNotEqual(outputs[fixture], SOURCE_REGISTRATIONS.read_text(encoding="utf-8"))
             for path, content in outputs.items():
                 path.write_text(content, encoding="utf-8")
             with patch.dict(globals(), {
                 "POLICY": root / hook_inventory.POLICY_PATH,
                 "INVENTORY": root / "manifests/hook-rules.yaml",
-                "LEGACY_REGISTRATIONS": legacy,
+                "SOURCE_REGISTRATIONS": fixture,
             }):
                 self.assertEqual(len(frozen_legacy_registrations()), 51)
                 self.assertEqual({row[3] for row in frozen_legacy_registrations()}, EXPECTED_HANDLERS)
@@ -437,14 +437,14 @@ class AgentHookPolicyContractTests(unittest.TestCase):
 
     def test_baseline_inventory_is_complete_and_exact(self) -> None:
         self.assertEqual(
-            hashlib.sha256(LEGACY_REGISTRATIONS.read_bytes()).hexdigest(),
+            hashlib.sha256(SOURCE_REGISTRATIONS.read_bytes()).hexdigest(),
             HISTORICAL_LEGACY_SHA256,
             "historical legacy bindings changed",
         )
         registrations = frozen_legacy_registrations()
         # Snapshot cardinality is historical, not a current-registration total.
         self.assertEqual(len(registrations), 51)
-        expected = hook_inventory.legacy_registrations(hook_inventory.policy_inventory(POLICY))
+        expected = hook_inventory.source_registrations(hook_inventory.policy_inventory(POLICY))
         self.assertEqual(registrations, expected)
         self.assertEqual({row[3] for row in registrations}, EXPECTED_HANDLERS)
         for product in ("codex", "claude"):
@@ -683,23 +683,23 @@ class AgentHookPolicyContractTests(unittest.TestCase):
                        for tool in r.get("matcher", "").split("|") if tool}
             self.assertEqual(starts - results, set(), event)
 
-    def test_inventory_dispositions_cover_every_legacy_handler(self) -> None:
+    def test_inventory_dispositions_cover_every_source_handler(self) -> None:
         inventory = load_inventory()
         self.assertEqual(
             set(inventory),
             {
                 "schema_version",
                 "policy_bundle",
-                "legacy_handler_count",
-                "legacy_registration_count",
+                "source_handler_count",
+                "source_registration_count",
                 "rules",
             },
         )
         self.assertEqual(inventory["schema_version"], "agent-runtime-kit.hook-rules.v1")
         self.assertEqual(inventory["policy_bundle"], "core/policies/agent-hook/runtime-kit-v1.toml")
         expected = hook_inventory.policy_inventory(POLICY)
-        self.assertEqual(inventory["legacy_handler_count"], expected["legacy_handler_count"])
-        self.assertEqual(inventory["legacy_registration_count"], expected["legacy_registration_count"])
+        self.assertEqual(inventory["source_handler_count"], expected["source_handler_count"])
+        self.assertEqual(inventory["source_registration_count"], expected["source_registration_count"])
 
         rules = inventory["rules"]
         self.assertIsInstance(rules, list)
@@ -707,31 +707,31 @@ class AgentHookPolicyContractTests(unittest.TestCase):
         ids = [rule["id"] for rule in rules]
         self.assertEqual(len(ids), len(set(ids)), "duplicate inventory rule id")
         for rule in rules:
-            self.assertEqual(set(rule) - {"legacy_handler"}, INVENTORY_RULE_FIELDS, rule.get("id"))
+            self.assertEqual(set(rule) - {"source_handler"}, INVENTORY_RULE_FIELDS, rule.get("id"))
 
         dispositions: dict[str, set[str]] = defaultdict(set)
         for rule in rules:
-            handler = rule.get("legacy_handler")
+            handler = rule.get("source_handler")
             if handler is not None:
                 dispositions[handler].add(rule["disposition"])
         self.assertEqual(set(dispositions), EXPECTED_HANDLERS)
         for handler, values in dispositions.items():
             self.assertEqual(len(values), 1, f"ambiguous disposition for {handler}")
 
-        legacy_rules = [rule for rule in rules if "legacy_handler" in rule]
+        source_rules = [rule for rule in rules if "source_handler" in rule]
         inventory_registrations = [
             (
                 rule["products"][0],
                 rule["events"][0],
                 rule["matcher"] or "",
-                rule["legacy_handler"],
+                rule["source_handler"],
             )
-            for rule in legacy_rules
+            for rule in source_rules
         ]
         self.assertEqual(inventory_registrations, frozen_legacy_registrations())
 
         priorities: dict[tuple[str, str, str], list[int]] = defaultdict(list)
-        for rule in legacy_rules:
+        for rule in source_rules:
             self.assertEqual(len(rule["products"]), 1, rule["id"])
             self.assertEqual(len(rule["events"]), 1, rule["id"])
             key = (rule["products"][0], rule["events"][0], rule["matcher"] or "")
@@ -740,7 +740,7 @@ class AgentHookPolicyContractTests(unittest.TestCase):
             self.assertEqual(values, sorted(values), key)
             self.assertEqual(len(values), len(set(values)), key)
 
-        added_rules = [rule for rule in rules if "legacy_handler" not in rule]
+        added_rules = [rule for rule in rules if "source_handler" not in rule]
         coordination_rules = [
             rule
             for rule in added_rules
@@ -761,13 +761,13 @@ class AgentHookPolicyContractTests(unittest.TestCase):
             for product in rule["products"]
             for event in rule["events"]
         }
-        legacy_groups = {
+        source_groups = {
             (product, event, matcher)
             for product, event, matcher, _ in frozen_legacy_registrations()
         }
         self.assertEqual(
             selected_groups,
-            legacy_groups
+            source_groups
             | TERMINAL_COORDINATION_GROUPS
             | EXACT_ATTENTION_GROUPS
             | ACTIVITY_INGRESS_GROUPS

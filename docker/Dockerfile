@@ -202,8 +202,7 @@ RUN set -eux; \
     chown agent:agent /home/agent/.zshenv /home/agent/.zshrc
 
 # Stable env contract (mirrors the host AGENT_HOME.md / runtime-roots.yaml).
-ENV AGENT_KIT_SRC=/opt/agent-runtime-kit \
-    AGENT_DOCS_HOME=/opt/agent-runtime-kit \
+ENV AGENT_RUNTIME_SOURCE_ROOT=/opt/agent-runtime-kit \
     CODEX_HOME=/home/agent/.codex \
     XDG_STATE_HOME=/home/agent/.local/state \
     AGENT_HOME=/home/agent/.local/state/agent-runtime-kit \
@@ -215,10 +214,10 @@ RUN chmod 0755 /usr/local/bin/entrypoint.sh
 
 # Bake the source so the rendered live homes (symlinks into the source tree)
 # resolve without any host bind-mount.
-COPY --chown=agent:agent . ${AGENT_KIT_SRC}
+COPY --chown=agent:agent . ${AGENT_RUNTIME_SOURCE_ROOT}
 
 USER agent
-WORKDIR ${AGENT_KIT_SRC}
+WORKDIR ${AGENT_RUNTIME_SOURCE_ROOT}
 
 # Render the product surfaces (build/ is gitignored, so regenerate it here) and
 # activate them into the container's ~/.claude and ~/.codex. Then add the
@@ -228,12 +227,12 @@ RUN set -eux; \
     agent-runtime render --product claude; \
     mkdir -p "${AGENT_HOME}/claude" "${AGENT_HOME}/codex" \
              "${HOME}/.claude" "${CODEX_HOME}"; \
-    agent-runtime install --source-root "${AGENT_KIT_SRC}" --product claude \
+    agent-runtime install --source-root "${AGENT_RUNTIME_SOURCE_ROOT}" --product claude \
       --live-home "${HOME}/.claude" --state-home "${AGENT_HOME}/claude" --apply; \
-    agent-runtime install --source-root "${AGENT_KIT_SRC}" --product codex \
+    agent-runtime install --source-root "${AGENT_RUNTIME_SOURCE_ROOT}" --product codex \
       --live-home "${CODEX_HOME}" --state-home "${AGENT_HOME}/codex" --apply; \
-    ln -sfn "${AGENT_KIT_SRC}/AGENT_HOME.md" "${HOME}/.claude/CLAUDE.md"; \
-    ln -sfn "${AGENT_KIT_SRC}/AGENT_HOME.md" "${CODEX_HOME}/AGENTS.md"
+    ln -sfn "${AGENT_RUNTIME_SOURCE_ROOT}/AGENT_HOME.md" "${HOME}/.claude/CLAUDE.md"; \
+    ln -sfn "${AGENT_RUNTIME_SOURCE_ROOT}/AGENT_HOME.md" "${CODEX_HOME}/AGENTS.md"
 
 WORKDIR /home/agent
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

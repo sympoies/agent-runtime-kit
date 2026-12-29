@@ -13,7 +13,7 @@ set -euo pipefail
 readonly PROG_NAME="sync-runtime-surfaces.sh"
 
 APPLY=0
-PRODUCT="both"
+PRODUCT="all"
 NO_PULL=0
 NO_VERIFY=0
 NO_PRUNE=0
@@ -57,7 +57,7 @@ CLAUDE_AGENTS_MD_INSTRUCTION_FILES="claude-md-and-agents-md"
 
 print_help() {
   cat <<EOF
-Usage: $PROG_NAME [--apply] [--agent-hook-remove] [--product codex|claude|both] [--source-root PATH] [--owned-source-root PATH] [--no-pull] [--no-prune] [--no-verify] [--check-home-policy]
+Usage: $PROG_NAME [--apply] [--agent-hook-remove] [--product codex|claude|all] [--source-root PATH] [--owned-source-root PATH] [--no-pull] [--no-prune] [--no-verify] [--check-home-policy]
 
 Refresh sympoies/agent-runtime-kit managed runtime surfaces into local Codex and
 Claude runtime homes. This is the daily runtime surface refresh
@@ -76,8 +76,8 @@ Options:
       of refreshing runtime surfaces. When a runtime-kit migration snapshot is
       present and provider state has not drifted, restore the exact legacy
       provider bytes captured before cutover.
-  --product codex|claude|both
-      Limit the refresh to one product. Default: both (Codex + Claude).
+  --product codex|claude|all
+      Limit the refresh to one product. Default: all (Codex + Claude).
   --source-root PATH
       Use a specific agent-runtime-kit checkout. Defaults to this script's
       repository root. For --apply, this must be a durable primary checkout;
@@ -236,9 +236,9 @@ parse_args() {
   done
 
   case "$PRODUCT" in
-    codex | claude | both) ;;
+    codex | claude | all) ;;
     *)
-      err "invalid --product value: $PRODUCT (expected codex|claude|both)"
+      err "invalid --product value: $PRODUCT (expected codex|claude|all)"
       exit 2
       ;;
   esac
@@ -393,7 +393,7 @@ selected_products() {
   case "$PRODUCT" in
     codex) printf '%s\n' codex ;;
     claude) printf '%s\n' claude ;;
-    both)
+    all)
       printf '%s\n' codex
       printf '%s\n' claude
       ;;
@@ -404,13 +404,13 @@ product_label() {
   case "$PRODUCT" in
     codex) printf '%s\n' codex ;;
     claude) printf '%s\n' claude ;;
-    both) printf '%s\n' codex+claude ;;
+    all) printf '%s\n' codex+claude ;;
   esac
 }
 
 selected_includes_codex() {
   case "$PRODUCT" in
-    codex | both) return 0 ;;
+    codex | all) return 0 ;;
     claude) return 1 ;;
   esac
 }

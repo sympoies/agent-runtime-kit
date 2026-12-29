@@ -239,7 +239,7 @@ def inventory_rules(
             continue
         if event is not None and event not in rule["events"]:
             continue
-        if handler is not None and rule.get("legacy_handler") != handler:
+        if handler is not None and rule.get("source_handler") != handler:
             continue
         if capability is not None and rule["capability"]["id"] != capability:
             continue
@@ -457,7 +457,7 @@ def run_enforced_hook(
     env: dict[str, str] | None = None,
     dont_write_bytecode: bool = True,
 ) -> tuple[int, dict[str, object] | None, str]:
-    """Run a legacy strict-coordination fixture with explicit enforce mode."""
+    """Run a strict-coordination fixture in enforce mode."""
     enforced_env = dict(env or {})
     enforced_env.setdefault("AGENT_SESSION_COORDINATION_MODE", "enforce")
     return run_hook(

@@ -67,7 +67,7 @@ docker run --rm -it agent-runtime-kit:dev codex --version
 docker run --rm -it agent-runtime-kit:dev zsh --version
 docker run --rm -it agent-runtime-kit:dev zsh-kit --version
 docker run --rm -it agent-runtime-kit:dev \
-  bash -lc '$AGENT_KIT_SRC/docker/smoke-zsh-kit-apply.sh'
+  bash -lc '$AGENT_RUNTIME_SOURCE_ROOT/docker/smoke-zsh-kit-apply.sh'
 
 # Operate on a host project
 docker run --rm -it -v "$PWD:/work" -w /work agent-runtime-kit:dev
@@ -143,7 +143,7 @@ network auth or a private repository:
 
 ```bash
 docker run --rm -it agent-runtime-kit:dev \
-  bash -lc '$AGENT_KIT_SRC/docker/smoke-zsh-kit-apply.sh'
+  bash -lc '$AGENT_RUNTIME_SOURCE_ROOT/docker/smoke-zsh-kit-apply.sh'
 ```
 
 That script creates a temporary local Git repository inside the container,
@@ -223,7 +223,7 @@ These are deliberate v1 simplifications, to revisit after review:
     -v "$AGENT_PRIVATE_SKILLS_HOME:/opt/private-skills:ro" \
     -e AGENT_PRIVATE_SKILLS_HOME=/opt/private-skills \
     agent-runtime-kit:dev \
-    bash -lc '$AGENT_KIT_SRC/scripts/sync-private-skills.sh --apply; exec bash'
+    bash -lc '$AGENT_RUNTIME_SOURCE_ROOT/scripts/sync-private-skills.sh --apply; exec bash'
   ```
 
 - Auth is env/login/mount only; no helper for importing host credentials.

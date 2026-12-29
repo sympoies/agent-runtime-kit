@@ -69,16 +69,6 @@ WAIVER_ENVS = (
     "CLAUDE_KIT_VALIDATION_WAIVER",
 )
 _RECOVERY_LANE_RELATIVE = os.path.join("scripts", "validation-recovery.py")
-# `core/hooks/shared/<this file>` -> the kit root that also holds `scripts/`.
-# `realpath` first because Codex may execute this hook through a source symlink.
-# This only locates the kit when the hook runs from a checkout; `agent-hook
-# setup` materializes flat copies under the provider home, where walking up
-# lands outside the kit entirely. `recovery_lane` tries the docs-home env first
-# for that reason.
-_SOURCE_KIT_ROOT = os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-)
-
 PENDING_SCHEMA = "agent-runtime-validation.pending.v1"
 TOMBSTONE_SCHEMA = "agent-runtime-validation.tombstone.v1"
 TOMBSTONE_MAX_BYTES = 64 * 1024
@@ -88,28 +78,21 @@ SESSION_COMMAND_STATE_SUFFIX = re.compile(
 )
 
 
-def recovery_lane() -> str:
-    """Name the out-of-band recovery lane so it resolves where it is read.
-
-    The block text reaches an agent working in some other repository, so a bare
-    `scripts/...` spelling reads as a path in *that* repository and sends it to a
-    tree that does not hold the lane. The docs-home env is the documented anchor
-    for this kit and is the only one that survives `agent-hook setup`, which
-    installs hooks as flat copies outside the checkout. Fall back to the hook's
-    own location for a source checkout, then to the relative spelling, so a
-    layout that has neither degrades instead of naming a path that is not there.
-    """
-    for root in (
-        os.environ.get("AGENT_RUNTIME_DOCS_HOME"),
-        os.environ.get("AGENT_DOCS_HOME"),
-        _SOURCE_KIT_ROOT,
-    ):
-        if not root:
-            continue
-        candidate = os.path.join(root, _RECOVERY_LANE_RELATIVE)
-        if os.path.isfile(candidate):
-            return candidate
-    return _RECOVERY_LANE_RELATIVE
+def recovery_lane() -> str | None:
+    """Only a source hook can infer the checkout from its own location."""
+    root = os.environ.get("AGENT_RUNTIME_SOURCE_ROOT")
+    if root is None:
+        hook = os.path.realpath(__file__)
+        suffix = "/core/hooks/shared/stop-finish-line-gate.py"
+        if not hook.endswith(suffix):
+            return None
+        root = hook.removesuffix(suffix)
+    if not os.path.isabs(root):
+        return None
+    candidate = os.path.join(root, _RECOVERY_LANE_RELATIVE)
+    if not os.path.isfile(os.path.join(root, "manifests", "hook-rules.yaml")):
+        return None
+    return candidate if os.path.isfile(candidate) else None
 
 
 def regular_file_mtime(path: str) -> float | None:
@@ -561,7 +544,7 @@ def reason(
         )
     lane = recovery_lane()
     target = f"--repo {shlex.quote(repo_root)}{lane_session}"
-    return (
+    guidance = (
         f"Code was edited in {name} but its declared validation has "
         "not passed since the last edit.\n"
         f"Declared validation contract:\n  {full}\n"
@@ -578,6 +561,14 @@ def reason(
         "payload can make executable resolution fail closed.\n"
         "If the shell itself is blocked, or cannot start a tool call in that "
         "checkout, the recovery lane is out-of-band: "
+    )
+    if lane is None:
+        return (
+            guidance + "set AGENT_RUNTIME_SOURCE_ROOT to the absolute kit checkout "
+            f"containing {_RECOVERY_LANE_RELATIVE} and retry.{failure_guidance}"
+        )
+    lane = shlex.quote(lane)
+    return guidance + (
         f"`{lane} run {target}` "
         "executes only the declared command shape, and "
         f"`{lane} waive {target} --reason <text>` "
