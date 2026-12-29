@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Portable historical-upgrade/read-back/rollback and routing-contract acceptance.
+# Portable current install, relocation and routing-contract acceptance.
 
 set -euo pipefail
 
@@ -208,10 +208,6 @@ PY
 python3 "$SCRIPT_DIR/lib/test_verify_doctor.py"
 
 PORTABLE_SOURCE_ROOT="$(runtime_prepare_portable_source "$REPO_ROOT" "$TMP_ROOT/portable-source")"
-# Historical 66-skill revision used for upgrade and rollback checks.
-BASELINE_REVISION=9fd7b418bff38644e293bc9b9d1cf51c7ee2801b
-BASELINE_SOURCE_ROOT="$(runtime_prepare_revision_source \
-  "$PORTABLE_SOURCE_ROOT" "$BASELINE_REVISION" "$TMP_ROOT/baseline-source")"
 products="${PRODUCT:-codex claude}"
 failures=0
 if validate_dirty_source_rejected && validate_snapshot_ref_boundary &&
@@ -224,7 +220,7 @@ else
   failures=1
 fi
 # Run one product's portable lifecycle + routing-contract in isolation. Each
-# product gets its own copies of the portable and baseline snapshots so the
+# product gets its own copies of the current snapshot so the
 # runs never share a mutable `build/<product>/` tree, the global REPO_ROOT, or
 # the results file — the render/install/prune-stale steps write build/<product>/
 # under their source root, and only isolated copies keep concurrent products
@@ -236,38 +232,23 @@ fi
 run_one_product() {
   local product="$1"
   local my_portable="$TMP_ROOT/portable-$product"
-  local my_baseline="$TMP_ROOT/baseline-$product"
+  local my_prior="$TMP_ROOT/prior-$product"
   local lifecycle_status=0
   local product_status=0
 
   cp -a "$PORTABLE_SOURCE_ROOT" "$my_portable"
-  cp -a "$BASELINE_SOURCE_ROOT" "$my_baseline"
+  cp -a "$PORTABLE_SOURCE_ROOT" "$my_prior"
 
   RESULTS_FILE="$TMP_ROOT/results-$product"
   : >"$RESULTS_FILE"
 
   runtime_convergence_product \
-    "$my_portable" "$my_baseline" "$TMP_ROOT" "$product" \
+    "$my_portable" "$my_prior" "$TMP_ROOT" "$product" \
     "$CONVERGENCE_ARTIFACTS_DIR/$product" || lifecycle_status=$?
-  if [ "$lifecycle_status" -eq 0 ] &&
-    python3 - \
-      "$CONVERGENCE_ARTIFACTS_DIR/$product/$product.portable-summary.json" \
-      "$my_portable/tests/sandbox/$product/expected-skills.txt" <<'PY'
-import json
-import pathlib
-import sys
-
-summary = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-current_skill_count = len(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8").splitlines())
-assert summary["baseline_skill_count"] == 66
-assert summary["skill_count"] == current_skill_count
-assert summary["retired_macos_helpers_pruned"] is True
-assert summary["rollback_macos_helpers_restored"] is True
-PY
-  then
+  if [ "$lifecycle_status" -eq 0 ]; then
     results_add "convergence.$product.lifecycle" "$product" pass \
       "$RUNTIME_SMOKE_SKILL_COUNT" \
-      "historical upgrade, helper prune, rollback restore, exact registry activation, receipt transition, and idempotent apply passed"
+      "current checkout relocation, stale-link pruning, exact registry activation, receipt verification, and idempotent apply passed"
   else
     results_add "convergence.$product.lifecycle" "$product" fail 0 \
       "portable lifecycle acceptance failed"
@@ -287,7 +268,7 @@ PY
   return "$product_status"
 }
 
-# Fan out the selected products concurrently; the one-time portable/baseline
+# Fan out the selected products concurrently; the one-time portable
 # snapshot prep and boundary checks above stay serial. Convergence wall-clock
 # drops from the sum of the lifecycles to the slowest single one. bash 3.2
 # has no `wait -n`, so we track pids in a space-separated list and wait on each.

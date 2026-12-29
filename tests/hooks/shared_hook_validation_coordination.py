@@ -19,7 +19,6 @@ from shared_hook_helpers import (
     inventory_rules,
     inventory_tools,
     json,
-    load_claude_hook_fragment,
     mock,
     os,
     run_controller,
@@ -3727,16 +3726,8 @@ exit 64
                     max(rule["priority"] for rule in ordinary),
                 )
 
-        self.assertEqual(load_claude_hook_fragment()["hooks"], {})
-        self.assertNotIn(
-            "command =",
-            (
-                REPO_ROOT / "targets" / "codex" / "hooks" / "config.block.toml"
-            ).read_text(encoding="utf-8"),
-        )
 
-
-    def test_target_hook_fragments_reference_installed_shared_scripts(self) -> None:
+    def test_policy_inventory_covers_executable_shared_scripts(self) -> None:
         shared_registered_scripts = {
             "agent-scope-lock-guard.py",
             "block-direct-git-commit.py",
@@ -3759,12 +3750,6 @@ exit 64
             self.assertTrue((HOOK_DIR / script).is_file(), script)
             self.assertTrue(os.access(HOOK_DIR / script, os.X_OK), script)
 
-        codex_block = (REPO_ROOT / "targets" / "codex" / "hooks" / "config.block.toml").read_text(
-            encoding="utf-8"
-        )
-        claude_fragment = (REPO_ROOT / "core" / "hooks" / "claude" / "settings.hooks.jsonc").read_text(
-            encoding="utf-8"
-        )
         for script in shared_registered_scripts:
             handler = script.rsplit(".", 1)[0]
             rules = (
@@ -3776,8 +3761,6 @@ exit 64
                 rules,
                 f"missing policy inventory for {script}",
             )
-        self.assertNotIn("/hooks/", codex_block)
-        self.assertNotIn("/hooks/", claude_fragment)
 
 
     def test_declared_validation_shape_is_admitted_by_delivery_classifier(

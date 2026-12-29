@@ -201,9 +201,8 @@ SYNC_RUNTIME_SURFACES_LIB=1 . "$1/scripts/sync-runtime-surfaces.sh"
 APPLY="$2"
 PRODUCT="$3"
 sync_codex_plugin_registry() { :; }
-install_product() { :; }
 sync_agent_hook_setup() { printf '%s' "$(product_live_home "$1")" > "$HOOK_HOME"; }
-sync_claude_settings_hooks() { :; }
+sync_claude_settings() { :; }
 sync_claude_plugin_registry() { :; }
 if [ "$APPLY" = "1" ] && selected_includes_codex; then
   preflight_codex_notice_setter

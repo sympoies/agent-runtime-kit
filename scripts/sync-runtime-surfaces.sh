@@ -814,23 +814,13 @@ is_managed_rendered_agents_root() {
 # codex-cli advertises every `$CODEX_HOME/agents/*.toml` in the `spawn_agent`
 # `agent_type` schema but refuses to dispatch a profile whose directory entry is
 # a symlink (agent-runtime-kit#58), so the link map installs the whole directory
-# as one symlink and every leaf stays a regular file. Install will not swap a
-# real directory for a symlink, and the retired layout was exactly that: a real
-# directory of one runtime-kit symlink per profile. Rolling back to a revision
-# that still wants the retired layout hits the mirror-image problem, and would
-# otherwise write through the directory symlink into a rendered tree.
-#
-# So: leave the surface alone when it already matches this source root, remove
-# it when it is provably runtime-kit-owned in either shape, and refuse when
-# anything unmanaged is present. Install then creates whichever shape the active
-# link map declares.
+# as one symlink and every leaf stays a regular file. Only a validated
+# directory symlink can be relocated. Never walk or remove a real directory.
 reset_codex_managed_agents_root() {
   local live_home="$1"
   local agents_root="$live_home/agents"
   local desired="$SOURCE_ROOT/build/codex/agents"
-  local target entry entry_target removed=0
-  local -a owned_entries=()
-  local -a unmanaged_entries=()
+  local target
 
   if [ ! -e "$agents_root" ] && [ ! -L "$agents_root" ]; then
     return 0
@@ -854,48 +844,8 @@ reset_codex_managed_agents_root() {
     return 0
   fi
 
-  if [ ! -d "$agents_root" ]; then
-    err "managed Codex agent root is neither a symlink nor a directory: $agents_root"
-    return 3
-  fi
-
-  for entry in "$agents_root"/* "$agents_root"/.[!.]*; do
-    [ -e "$entry" ] || [ -L "$entry" ] || continue
-    entry_target=""
-    if [ -L "$entry" ]; then
-      entry_target="$(resolve_symlink_target "$entry")" || entry_target=""
-    fi
-    if [ -n "$entry_target" ] &&
-      [ "$(basename "$entry_target")" = "$(basename "$entry")" ] &&
-      is_managed_rendered_agents_root "$(dirname "$entry_target")"; then
-      owned_entries+=("$entry")
-    else
-      unmanaged_entries+=("$(basename "$entry")")
-    fi
-  done
-
-  if [ "${#unmanaged_entries[@]}" -gt 0 ]; then
-    err "Codex agent directory holds entries this sync does not own: ${unmanaged_entries[*]}"
-    err "move them aside first; \$CODEX_HOME/agents is a runtime-kit-owned surface (a personal profile belongs in a project-level .codex/agents/ instead)"
-    return 3
-  fi
-
-  for entry in "${owned_entries[@]+"${owned_entries[@]}"}"; do
-    if [ "$APPLY" = "1" ]; then
-      rm -f "$entry"
-      log "removed retired Codex agent symlink agents/$(basename "$entry")"
-    else
-      log "would remove retired Codex agent symlink agents/$(basename "$entry")"
-    fi
-    removed=$((removed + 1))
-  done
-
-  if [ "$APPLY" = "1" ]; then
-    rmdir "$agents_root"
-    log "removed retired Codex agent directory agents/ (symlinks=$removed)"
-  else
-    log "would remove retired Codex agent directory agents/ (symlinks=$removed)"
-  fi
+  err "expected a managed Codex agent directory symlink at $agents_root; move the existing path aside first"
+  return 3
 }
 
 sync_agent_hook_handlers() {
@@ -1997,47 +1947,21 @@ remove_agent_hook_cutover() {
   return "$status"
 }
 
-sync_claude_settings_hooks() {
+sync_claude_settings() {
   local live_home="$1"
-  local fragment="$SOURCE_ROOT/core/hooks/claude/settings.hooks.jsonc"
   local settings_path="$live_home/settings.json"
 
-  if [ ! -f "$fragment" ]; then
-    err "missing Claude settings hook fragment: $fragment"
-    exit 2
-  fi
-
-  log "syncing Claude settings hooks live_home=$live_home"
-  print_cmd "${RUNTIME_PYTHON:-python3}" - "$fragment" "$settings_path" "$APPLY" \
+  log "syncing Claude settings live_home=$live_home"
+  print_cmd "${RUNTIME_PYTHON:-python3}" - "$settings_path" "$APPLY" \
     "$CLAUDE_AGENTS_MD_PLUGIN" "$CLAUDE_AGENTS_MD_INSTRUCTION_FILES"
-  runtime_python - "$fragment" "$settings_path" "$APPLY" \
+  runtime_python - "$settings_path" "$APPLY" \
     "$CLAUDE_AGENTS_MD_PLUGIN" "$CLAUDE_AGENTS_MD_INSTRUCTION_FILES" <<'PY'
-import copy
 import json
 import os
 import stat
 import sys
 
-fragment_path, settings_path, apply_flag, agents_md_plugin, instruction_files = sys.argv[1:6]
-
-
-def strip_line_comments(text):
-    lines = []
-    for line in text.splitlines():
-        if line.lstrip().startswith("//"):
-            continue
-        lines.append(line)
-    return "\n".join(lines)
-
-
-def load_fragment(path):
-    with open(path, encoding="utf-8") as handle:
-        wrapped = "{\n" + strip_line_comments(handle.read()) + "\n}\n"
-    data = json.loads(wrapped)
-    hooks = data.get("hooks")
-    if not isinstance(hooks, dict):
-        raise SystemExit(f"Claude hook fragment must contain an object hooks block: {path}")
-    return hooks
+settings_path, apply_flag, agents_md_plugin, instruction_files = sys.argv[1:5]
 
 
 def load_settings(path):
@@ -2048,72 +1972,6 @@ def load_settings(path):
     if not isinstance(data, dict):
         raise SystemExit(f"Claude settings root must be a JSON object: {path}")
     return data
-
-
-def is_managed_hook(hook):
-    if not isinstance(hook, dict):
-        return False
-    command = hook.get("command")
-    status = hook.get("statusMessage")
-    if isinstance(status, str) and status.startswith("agent-runtime-kit:"):
-        return True
-    return (
-        isinstance(command, str)
-        and "AGENT_RUNTIME_PRODUCT=claude" in command
-        and "$HOME/.claude/hooks/" in command
-    )
-
-
-def remove_managed_hooks(settings_hooks):
-    for event in list(settings_hooks):
-        groups = settings_hooks.get(event)
-        if not isinstance(groups, list):
-            continue
-        kept_groups = []
-        for group in groups:
-            if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
-                kept_groups.append(group)
-                continue
-            kept_hooks = [hook for hook in group["hooks"] if not is_managed_hook(hook)]
-            if kept_hooks:
-                next_group = copy.deepcopy(group)
-                next_group["hooks"] = kept_hooks
-                kept_groups.append(next_group)
-        if kept_groups:
-            settings_hooks[event] = kept_groups
-        else:
-            settings_hooks.pop(event, None)
-
-
-def append_source_hooks(settings_hooks, source_hooks):
-    managed_count = 0
-    for event, source_groups in source_hooks.items():
-        if not isinstance(source_groups, list):
-            raise SystemExit(f"Claude hook fragment event must be a list: {event}")
-        target_groups = settings_hooks.setdefault(event, [])
-        if not isinstance(target_groups, list):
-            raise SystemExit(f"Claude settings hooks.{event} must be a list")
-        for source_group in source_groups:
-            if not isinstance(source_group, dict) or not isinstance(source_group.get("hooks"), list):
-                raise SystemExit(f"Claude hook fragment group must contain hooks list: {event}")
-            matcher = source_group.get("matcher", "")
-            target_group = None
-            for group in target_groups:
-                if (
-                    isinstance(group, dict)
-                    and group.get("matcher", "") == matcher
-                    and isinstance(group.get("hooks"), list)
-                ):
-                    target_group = group
-                    break
-            if target_group is None:
-                target_group = copy.deepcopy(source_group)
-                target_group["hooks"] = []
-                target_groups.append(target_group)
-            for hook in source_group["hooks"]:
-                target_group["hooks"].append(copy.deepcopy(hook))
-                managed_count += 1
-    return managed_count
 
 
 def ensure_agents_md_setting(settings):
@@ -2135,23 +1993,16 @@ def default_auto_memory_off(settings):
     settings.setdefault("autoMemoryEnabled", False)
 
 
-source_hooks = load_fragment(fragment_path)
 settings = load_settings(settings_path)
-settings_hooks = settings.setdefault("hooks", {})
-if not isinstance(settings_hooks, dict):
+if "hooks" in settings and not isinstance(settings["hooks"], dict):
     raise SystemExit(f"Claude settings hooks block must be a JSON object: {settings_path}")
 
-remove_managed_hooks(settings_hooks)
-managed_count = append_source_hooks(settings_hooks, source_hooks)
 ensure_agents_md_setting(settings)
 default_auto_memory_off(settings)
-summary = (
-    f"managed_hooks={managed_count} "
-    f"agents_md_instruction_files={instruction_files} target={settings_path}"
-)
+summary = f"agents_md_instruction_files={instruction_files} target={settings_path}"
 
 if apply_flag != "1":
-    print(f"claude settings hooks dry-run: {summary}")
+    print(f"claude settings dry-run: {summary}")
     raise SystemExit(0)
 
 settings_dir = os.path.dirname(settings_path)
@@ -2165,7 +2016,7 @@ if os.path.exists(settings_path):
 else:
     os.chmod(tmp_path, 0o600)
 os.replace(tmp_path, settings_path)
-print(f"claude settings hooks synced: {summary}")
+print(f"claude settings synced: {summary}")
 PY
 }
 
@@ -3016,20 +2867,14 @@ sync_product_activation() {
     claude)
       live_home="$(product_live_home "$product")"
       state_home="$(product_state_home "$product")"
-      sync_claude_settings_hooks "$live_home" || return $?
+      sync_claude_settings "$live_home" || return $?
       sync_claude_plugin_registry "$live_home" "$state_home"
       ;;
     codex)
       live_home="$(product_live_home "$product")"
       state_home="$(product_state_home "$product")"
       sync_codex_plugin_registry "$live_home" "$state_home" || return $?
-      # Plugin commands may reserialize config.toml. Codex treats comment
-      # lines directly above a table as part of it, so `marketplace remove`
-      # can delete the comment-only runtime-kit managed block (#215). Restore
-      # the managed surfaces, then reconcile the owned hook block last.
-      if [ "$APPLY" = "1" ]; then
-        install_product "$product" || return $?
-      fi
+      # Registry writes may reserialize config.toml. Reconcile ingress last.
       sync_agent_hook_setup "$product" || return $?
       notice_cli="$CODEX_NOTICE_EXECUTABLE"
       if [ "$APPLY" = "0" ]; then
@@ -3091,672 +2936,6 @@ account_prune_skipped() {
   fi
 }
 
-retired_managed_skill_ids() {
-  runtime_python - "$SOURCE_ROOT/manifests/retired-skill-ids.json" <<'PY'
-import json
-import re
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as handle:
-    data = json.load(handle)
-if data.get("schema") != "agent-runtime-kit.retired-skill-ids.v1":
-    raise SystemExit("retired managed skill manifest has unsupported schema")
-skills = data.get("skills")
-if not isinstance(skills, list) or not skills or len(skills) != len(set(skills)):
-    raise SystemExit("retired managed skill manifest has invalid skills list")
-for skill_id in skills:
-    if re.fullmatch(
-        r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?",
-        skill_id,
-    ) is None:
-        raise SystemExit("retired managed skill manifest has invalid skill id")
-    print(skill_id)
-PY
-}
-
-retired_skill_link_tree_is_owned() {
-  local product="$1"
-  local domain="$2"
-  local skill="$3"
-  local skill_dir="$4"
-  local suffix="/build/$product/plugins/$domain/skills/$skill"
-  local link_path
-  local target_path
-  local candidate_root
-  local rel_link
-  local rel_target
-  local link_count=0
-
-  if find "$skill_dir" -mindepth 1 ! -type d ! -type l -print -quit | grep -q .; then
-    return 1
-  fi
-  while IFS= read -r link_path; do
-    [ -n "$link_path" ] || continue
-    target_path="$(resolve_symlink_target "$link_path")" || return 1
-    case "$target_path" in
-      *"$suffix" | *"$suffix"/*) ;;
-      *) return 1 ;;
-    esac
-    candidate_root="${target_path%%"$suffix"*}"
-    [ -n "$candidate_root" ] || return 1
-    rel_link="${link_path#"$skill_dir"}"
-    rel_link="${rel_link#/}"
-    rel_target="${target_path#"$candidate_root$suffix"}"
-    rel_target="${rel_target#/}"
-    [ "$rel_link" = "$rel_target" ] || return 1
-    is_managed_runtime_kit_checkout_root "$candidate_root" || return 1
-    link_count=$((link_count + 1))
-  done < <(find "$skill_dir" -type l -print)
-  [ "$link_count" -gt 0 ]
-}
-
-retired_plugin_link_tree_is_owned() {
-  local product="$1"
-  local domain="$2"
-  local plugin_dir="$3"
-  local link_path
-  local target_path
-  local candidate_root
-  local suffix
-  local rel_link
-  local rel_target
-  local link_count=0
-
-  if find "$plugin_dir" -mindepth 1 ! -type d ! -type l -print -quit | grep -q .; then
-    return 1
-  fi
-  while IFS= read -r link_path; do
-    [ -n "$link_path" ] || continue
-    target_path="$(resolve_symlink_target "$link_path")" || return 1
-    suffix=""
-    case "$target_path" in
-      *"/build/$product/plugins/$domain" | *"/build/$product/plugins/$domain"/*)
-        suffix="/build/$product/plugins/$domain"
-        ;;
-      *"/targets/$product/plugins/$domain" | *"/targets/$product/plugins/$domain"/*)
-        suffix="/targets/$product/plugins/$domain"
-        ;;
-      *) return 1 ;;
-    esac
-    candidate_root="${target_path%%"$suffix"*}"
-    [ -n "$candidate_root" ] || return 1
-    rel_link="${link_path#"$plugin_dir"}"
-    rel_link="${rel_link#/}"
-    rel_target="${target_path#"$candidate_root$suffix"}"
-    rel_target="${rel_target#/}"
-    [ "$rel_link" = "$rel_target" ] || return 1
-    is_managed_runtime_kit_checkout_root "$candidate_root" || return 1
-    link_count=$((link_count + 1))
-  done < <(find "$plugin_dir" -type l -print)
-  [ "$link_count" -gt 0 ]
-}
-
-quarantine_validate_and_remove_retired_tree() {
-  local tree_path="$1"
-  local live_home="$2"
-  local kind="$3"
-  local product="$4"
-  local domain="$5"
-  local skill="${6:-}"
-
-  runtime_python - "$SOURCE_ROOT" "$live_home" "$tree_path" "$kind" "$product" "$domain" "$skill" <<'PY'
-import ctypes
-import errno
-import os
-import pathlib
-import re
-import stat
-import subprocess
-import sys
-
-source_root, live_home, tree_path, kind, product, domain, skill = sys.argv[1:8]
-open_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-fault_at = os.environ.get("AGENT_RUNTIME_KIT_TEST_RETIRE_CLEANUP_FAIL_AT", "")
-inject_after_snapshot = os.environ.get(
-    "AGENT_RUNTIME_KIT_TEST_RETIRE_CLEANUP_INJECT_AFTER_SNAPSHOT", ""
-)
-
-
-class ReviewNeeded(Exception):
-    pass
-
-
-def git(root, *args):
-    return subprocess.run(
-        ["git", "-C", root, *args],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
-
-
-def same_checkout(candidate):
-    candidate = os.path.realpath(candidate)
-    required = ("AGENT_HOME.md", "manifests/skills.yaml", "scripts/sync-runtime-surfaces.sh")
-    if not all(os.path.isfile(os.path.join(candidate, item)) for item in required):
-        return False
-    top = git(candidate, "rev-parse", "--show-toplevel")
-    if top.returncode != 0 or os.path.realpath(top.stdout.decode().strip()) != candidate:
-        return False
-    if git(candidate, "ls-files", "--error-unmatch", "--", *required).returncode != 0:
-        return False
-    candidate_head = git(candidate, "rev-parse", "HEAD")
-    source_head = git(source_root, "rev-parse", "HEAD")
-    if candidate_head.returncode != 0 or source_head.returncode != 0:
-        return False
-    candidate_sha = candidate_head.stdout.decode().strip()
-    source_sha = source_head.stdout.decode().strip()
-    if git(source_root, "cat-file", "-e", candidate_sha + "^{commit}").returncode != 0:
-        return False
-    if (
-        git(source_root, "merge-base", "--is-ancestor", candidate_sha, source_sha).returncode == 0
-        or git(source_root, "merge-base", "--is-ancestor", source_sha, candidate_sha).returncode == 0
-    ):
-        return True
-    origin = git(source_root, "config", "--local", "--null", "--get-all", "remote.origin.url")
-    if origin.returncode != 0:
-        return False
-    records = origin.stdout.split(b"\0")
-    if not records or records[-1] != b"":
-        return False
-    records.pop()
-    if len(records) != 1:
-        return False
-    try:
-        value = records[0].decode("utf-8")
-    except UnicodeDecodeError:
-        return False
-    if not value or any(ord(char) < 32 or ord(char) == 127 for char in value):
-        return False
-    if os.path.isabs(value):
-        origin_path = value
-    elif value.startswith(("./", "../")):
-        origin_path = os.path.join(source_root, value)
-    else:
-        return False
-    return os.path.isdir(origin_path) and os.path.realpath(origin_path) == candidate
-
-
-def validate_link(raw_target, relative_link):
-    original_parent = os.path.dirname(os.path.join(tree_path, relative_link))
-    target = os.path.normpath(
-        raw_target if os.path.isabs(raw_target) else os.path.join(original_parent, raw_target)
-    )
-    suffixes = (
-        [f"/build/{product}/plugins/{domain}/skills/{skill}"]
-        if kind == "skill"
-        else [f"/build/{product}/plugins/{domain}", f"/targets/{product}/plugins/{domain}"]
-    )
-    for suffix in suffixes:
-        marker = target.rfind(suffix)
-        if marker <= 0:
-            continue
-        remainder = target[marker + len(suffix):]
-        if remainder and not remainder.startswith("/"):
-            continue
-        if remainder.lstrip("/") != relative_link.replace(os.sep, "/"):
-            continue
-        if same_checkout(target[:marker]):
-            return
-    raise ReviewNeeded("symlink target is not an owned runtime-kit path")
-
-
-def maybe_fail(point):
-    if fault_at == point:
-        raise OSError(f"injected retired cleanup failure at {point}")
-
-
-def snapshot_dir(descriptor, relative=()):
-    snapshot = []
-    links = 0
-    for name in sorted(os.listdir(descriptor)):
-        metadata = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
-        child_relative = relative + (name,)
-        if stat.S_ISDIR(metadata.st_mode):
-            snapshot.append(
-                (
-                    child_relative,
-                    "d",
-                    stat.S_IMODE(metadata.st_mode),
-                    None,
-                    metadata.st_dev,
-                    metadata.st_ino,
-                )
-            )
-            child = os.open(name, open_flags, dir_fd=descriptor)
-            try:
-                child_snapshot, child_links = snapshot_dir(child, child_relative)
-                snapshot.extend(child_snapshot)
-                links += child_links
-            finally:
-                os.close(child)
-        elif stat.S_ISLNK(metadata.st_mode):
-            target = os.readlink(name, dir_fd=descriptor)
-            validate_link(target, "/".join(child_relative))
-            snapshot.append(
-                (child_relative, "l", None, target, metadata.st_dev, metadata.st_ino)
-            )
-            links += 1
-        else:
-            raise ReviewNeeded("retired managed tree contains a non-symlink object")
-    return snapshot, links
-
-
-def rename_noreplace(descriptor, source, destination):
-    libc = ctypes.CDLL(None, use_errno=True)
-    source_raw = os.fsencode(source)
-    destination_raw = os.fsencode(destination)
-    if hasattr(libc, "renameat2"):
-        result = libc.renameat2(
-            descriptor,
-            ctypes.c_char_p(source_raw),
-            descriptor,
-            ctypes.c_char_p(destination_raw),
-            1,  # RENAME_NOREPLACE
-        )
-    elif hasattr(libc, "renameatx_np"):
-        result = libc.renameatx_np(
-            descriptor,
-            ctypes.c_char_p(source_raw),
-            descriptor,
-            ctypes.c_char_p(destination_raw),
-            4,  # RENAME_EXCL
-        )
-    else:
-        raise ReviewNeeded("atomic no-replace rename is unavailable")
-    if result == 0:
-        return
-    error = ctypes.get_errno()
-    if error == errno.EEXIST:
-        raise ReviewNeeded("quarantined entry tombstone collision")
-    raise OSError(error, os.strerror(error), destination)
-
-
-def delete_dir(descriptor, expected, relative=()):
-    expected_names = sorted(
-        path[-1] for path in expected if len(path) == len(relative) + 1 and path[:-1] == relative
-    )
-    if sorted(os.listdir(descriptor)) != expected_names:
-        raise ReviewNeeded("quarantined tree changed after validation")
-    for name in expected_names:
-        child_relative = relative + (name,)
-        _, entry_type, mode, target, device, inode = expected[child_relative]
-        metadata = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
-        if metadata.st_dev != device or metadata.st_ino != inode:
-            raise ReviewNeeded("quarantined tree identity changed after validation")
-        if inject_after_snapshot == "replace" and relative == () and name == "SKILL.md":
-            os.symlink("operator-replacement", ".operator-replacement", dir_fd=descriptor)
-            os.replace(
-                ".operator-replacement",
-                name,
-                src_dir_fd=descriptor,
-                dst_dir_fd=descriptor,
-            )
-        tombstone = f".{name}.agent-runtime-kit-delete.{os.getpid()}.{inode}"
-        if inject_after_snapshot == "tombstone" and relative == () and name == "SKILL.md":
-            os.symlink("operator-tombstone", tombstone, dir_fd=descriptor)
-        rename_noreplace(descriptor, name, tombstone)
-        captured = os.stat(tombstone, dir_fd=descriptor, follow_symlinks=False)
-        if captured.st_dev != device or captured.st_ino != inode:
-            raise ReviewNeeded("quarantined tombstone captured an unvalidated entry")
-        if entry_type == "d" and stat.S_ISDIR(captured.st_mode):
-            if stat.S_IMODE(captured.st_mode) != mode:
-                raise ReviewNeeded("quarantined directory mode changed after validation")
-            child = os.open(tombstone, open_flags, dir_fd=descriptor)
-            try:
-                delete_dir(child, expected, child_relative)
-                final_metadata = os.fstat(child)
-                if final_metadata.st_dev != device or final_metadata.st_ino != inode:
-                    raise ReviewNeeded("quarantined directory identity changed during deletion")
-            except BaseException:
-                os.close(child)
-                child = None
-                try:
-                    os.stat(name, dir_fd=descriptor, follow_symlinks=False)
-                except FileNotFoundError:
-                    os.rename(
-                        tombstone, name, src_dir_fd=descriptor, dst_dir_fd=descriptor
-                    )
-                raise
-            finally:
-                if child is not None:
-                    os.close(child)
-            os.rmdir(tombstone, dir_fd=descriptor)
-            maybe_fail("during-delete")
-        elif entry_type == "l" and stat.S_ISLNK(captured.st_mode):
-            if os.readlink(tombstone, dir_fd=descriptor) != target:
-                raise ReviewNeeded("quarantined symlink changed after validation")
-            final_metadata = os.stat(tombstone, dir_fd=descriptor, follow_symlinks=False)
-            if final_metadata.st_dev != device or final_metadata.st_ino != inode:
-                raise ReviewNeeded("quarantined symlink identity changed during deletion")
-            os.unlink(tombstone, dir_fd=descriptor)
-            maybe_fail("during-delete")
-        else:
-            raise ReviewNeeded("quarantined tree changed after validation")
-
-
-def open_snapshot_dir(root_fd, parts):
-    descriptor = os.dup(root_fd)
-    try:
-        for part in parts:
-            child = os.open(part, open_flags, dir_fd=descriptor)
-            os.close(descriptor)
-            descriptor = child
-        return descriptor
-    except BaseException:
-        os.close(descriptor)
-        raise
-
-
-def restore_snapshot(root_fd, snapshot):
-    directories = [entry for entry in snapshot if entry[1] == "d"]
-    links = [entry for entry in snapshot if entry[1] == "l"]
-    for relative, _, mode, _, _, _ in sorted(directories, key=lambda entry: len(entry[0])):
-        parent = open_snapshot_dir(root_fd, relative[:-1])
-        try:
-            name = relative[-1]
-            try:
-                metadata = os.stat(name, dir_fd=parent, follow_symlinks=False)
-            except FileNotFoundError:
-                os.mkdir(name, mode=mode, dir_fd=parent)
-                metadata = os.stat(name, dir_fd=parent, follow_symlinks=False)
-            if not stat.S_ISDIR(metadata.st_mode):
-                raise OSError("rollback directory path changed type")
-        finally:
-            os.close(parent)
-    for relative, _, _, target, _, _ in links:
-        parent = open_snapshot_dir(root_fd, relative[:-1])
-        try:
-            name = relative[-1]
-            try:
-                metadata = os.stat(name, dir_fd=parent, follow_symlinks=False)
-            except FileNotFoundError:
-                os.symlink(target, name, dir_fd=parent)
-            else:
-                if not stat.S_ISLNK(metadata.st_mode) or os.readlink(name, dir_fd=parent) != target:
-                    raise OSError("rollback symlink path changed")
-        finally:
-            os.close(parent)
-    for relative, _, mode, _, _, _ in sorted(
-        directories, key=lambda entry: len(entry[0]), reverse=True
-    ):
-        descriptor = open_snapshot_dir(root_fd, relative)
-        try:
-            os.fchmod(descriptor, mode)
-        finally:
-            os.close(descriptor)
-
-
-def restore_and_rename(parent_fd, leaf, quarantine, candidate_fd, root_mode, snapshot):
-    descriptor = candidate_fd
-    if descriptor is None:
-        descriptor = os.open(quarantine, open_flags, dir_fd=parent_fd)
-    try:
-        if snapshot is not None:
-            restore_snapshot(descriptor, snapshot)
-        os.fchmod(descriptor, root_mode)
-    finally:
-        os.close(descriptor)
-    try:
-        os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
-    except FileNotFoundError:
-        pass
-    else:
-        raise OSError("rollback destination already exists")
-    os.rename(quarantine, leaf, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
-    print("restored retired managed tree after cleanup failure", file=sys.stderr)
-
-
-live = pathlib.Path(live_home)
-tree = pathlib.Path(tree_path)
-try:
-    relative = tree.relative_to(live)
-except ValueError:
-    raise SystemExit(1)
-if not relative.parts or any(part in ("", ".", "..") for part in relative.parts):
-    raise SystemExit(1)
-
-descriptors = []
-quarantine_name = f".{relative.name}.agent-runtime-kit-retired.{os.getpid()}"
-renamed = False
-tree_fd = None
-original_mode = None
-snapshot = None
-try:
-    current = os.open(live_home, open_flags)
-    descriptors.append(current)
-    for component in relative.parts[:-1]:
-        current = os.open(component, open_flags, dir_fd=current)
-        descriptors.append(current)
-    parent_fd = current
-    leaf = relative.parts[-1]
-    candidate_metadata = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
-    if not stat.S_ISDIR(candidate_metadata.st_mode):
-        raise ReviewNeeded("candidate is not a directory")
-    original_mode = stat.S_IMODE(candidate_metadata.st_mode)
-    try:
-        os.stat(quarantine_name, dir_fd=parent_fd, follow_symlinks=False)
-    except FileNotFoundError:
-        pass
-    else:
-        raise ReviewNeeded("quarantine collision")
-    os.rename(leaf, quarantine_name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
-    renamed = True
-    maybe_fail("after-rename")
-    tree_fd = os.open(quarantine_name, open_flags, dir_fd=parent_fd)
-    os.fchmod(tree_fd, 0o700)
-    snapshot, link_count = snapshot_dir(tree_fd)
-    if link_count == 0:
-        raise ReviewNeeded("retired managed tree contains no symlinks")
-    if inject_after_snapshot == "add":
-        os.symlink("operator-added-after-snapshot", "operator-added", dir_fd=tree_fd)
-    delete_dir(tree_fd, {entry[0]: entry for entry in snapshot})
-    maybe_fail("before-rmdir")
-    os.close(tree_fd)
-    tree_fd = None
-    os.rmdir(quarantine_name, dir_fd=parent_fd)
-    renamed = False
-except ReviewNeeded as exc:
-    print(f"review-needed descriptor-bound retired tree: {exc}", file=sys.stderr)
-    if renamed:
-        try:
-            restore_and_rename(
-                descriptors[-1], relative.parts[-1], quarantine_name,
-                tree_fd, original_mode, snapshot,
-            )
-            tree_fd = None
-            renamed = False
-        except OSError as rollback_exc:
-            tree_fd = None
-            print(f"retired managed cleanup rollback failed: {rollback_exc}", file=sys.stderr)
-            raise SystemExit(1)
-    raise SystemExit(3)
-except OSError as exc:
-    print(f"retired managed descriptor cleanup failed: {exc}", file=sys.stderr)
-    if renamed:
-        try:
-            restore_and_rename(
-                descriptors[-1], relative.parts[-1], quarantine_name,
-                tree_fd, original_mode, snapshot,
-            )
-            tree_fd = None
-            renamed = False
-        except OSError as rollback_exc:
-            tree_fd = None
-            print(f"retired managed cleanup rollback failed: {rollback_exc}", file=sys.stderr)
-    raise SystemExit(1)
-finally:
-    if tree_fd is not None:
-        os.close(tree_fd)
-    for descriptor in reversed(descriptors):
-        os.close(descriptor)
-PY
-}
-
-cleanup_retired_managed_product_links() {
-  local product="$1"
-  local live_home="$2"
-  local managed_root
-  local skill_id
-  local domain
-  local skill
-  local skill_dir
-  local domain_dir
-  local removed_skills=0
-  local removed_plugins=0
-  local review_needed=0
-  local retired_ids
-  local retired_domains
-
-  case "$product" in
-    codex | claude) managed_root="$live_home/plugins" ;;
-    *)
-      err "unknown product for retired managed link cleanup: $product"
-      return 2
-      ;;
-  esac
-  [ -d "$managed_root" ] || return 0
-
-  if ! retired_ids="$(retired_managed_skill_ids)" || [ -z "$retired_ids" ]; then
-    err "retired managed skill manifest preflight failed; refusing cleanup"
-    return 1
-  fi
-
-  while IFS= read -r skill_id; do
-    [ -n "$skill_id" ] || continue
-    domain="${skill_id%%.*}"
-    skill="${skill_id#*.}"
-    skill_dir="$managed_root/$domain/skills/$skill"
-    [ -d "$skill_dir" ] || continue
-    if [ "$APPLY" = "0" ]; then
-      if retired_skill_link_tree_is_owned "$product" "$domain" "$skill" "$skill_dir"; then
-        log "would remove retired managed skill link tree product=$product path=$skill_dir"
-        removed_skills=$((removed_skills + 1))
-      else
-        log "review-needed retired managed skill link tree product=$product path=$skill_dir"
-        review_needed=$((review_needed + 1))
-      fi
-    elif quarantine_validate_and_remove_retired_tree \
-      "$skill_dir" "$live_home" skill "$product" "$domain" "$skill"; then
-      log "removed retired managed skill link tree product=$product path=$skill_dir"
-      removed_skills=$((removed_skills + 1))
-    else
-      log "review-needed retired managed skill link tree product=$product path=$skill_dir"
-      review_needed=$((review_needed + 1))
-    fi
-  done <<EOF_RETIRED_MANAGED_SKILLS
-$retired_ids
-EOF_RETIRED_MANAGED_SKILLS
-
-  retired_domains="$(printf '%s\n' "$retired_ids" | sed 's/\..*//' | sort -u)"
-  while IFS= read -r domain; do
-    [ -n "$domain" ] || continue
-    domain_dir="$managed_root/$domain"
-    [ -d "$domain_dir" ] || continue
-    if find "$SOURCE_ROOT/targets/$product/plugins/$domain" -type f -print -quit 2>/dev/null | grep -q .; then
-      continue
-    fi
-    if [ "$APPLY" = "0" ]; then
-      if retired_plugin_link_tree_is_owned "$product" "$domain" "$domain_dir"; then
-        log "would remove retired managed plugin link tree product=$product path=$domain_dir"
-        removed_plugins=$((removed_plugins + 1))
-      elif find "$domain_dir" -mindepth 1 -print -quit | grep -q .; then
-        log "review-needed retired managed plugin link tree product=$product path=$domain_dir"
-        review_needed=$((review_needed + 1))
-      fi
-    elif quarantine_validate_and_remove_retired_tree \
-      "$domain_dir" "$live_home" plugin "$product" "$domain"; then
-      log "removed retired managed plugin link tree product=$product path=$domain_dir"
-      removed_plugins=$((removed_plugins + 1))
-    elif find "$domain_dir" -mindepth 1 -print -quit | grep -q .; then
-      log "review-needed retired managed plugin link tree product=$product path=$domain_dir"
-      review_needed=$((review_needed + 1))
-    fi
-  done <<EOF_RETIRED_PLUGIN_DOMAINS
-$retired_domains
-EOF_RETIRED_PLUGIN_DOMAINS
-
-  log "retired managed link cleanup product=$product skills=$removed_skills plugins=$removed_plugins review_needed=$review_needed"
-  if [ "$review_needed" -gt 0 ] && [ "$APPLY" = "1" ]; then
-    return 3
-  fi
-  return 0
-}
-
-cleanup_codex_legacy_flat_skill_root() {
-  local live_home="$1"
-  local legacy_root="$live_home/skills"
-
-  if [ ! -d "$legacy_root" ]; then
-    return 0
-  fi
-
-  log "cleaning retired Codex flat skill root live_home=$live_home"
-  print_cmd "${RUNTIME_PYTHON:-python3}" - "$SOURCE_ROOT" "$legacy_root" "$APPLY"
-  runtime_python - "$SOURCE_ROOT" "$legacy_root" "$APPLY" <<'PY'
-import os
-import pathlib
-import sys
-
-source_root = pathlib.Path(sys.argv[1]).resolve()
-legacy_root = pathlib.Path(sys.argv[2])
-apply = sys.argv[3] == "1"
-build_plugins = (source_root / "build" / "codex" / "plugins").resolve()
-removed_symlinks = 0
-candidate_dirs = set()
-
-if not legacy_root.exists():
-    sys.exit(0)
-
-for domain_dir in sorted(legacy_root.iterdir()):
-    if domain_dir.is_symlink() or not domain_dir.is_dir():
-        continue
-    for skill_path in sorted(domain_dir.iterdir()):
-        if not skill_path.is_symlink():
-            continue
-        target_raw = os.readlink(skill_path)
-        if os.path.isabs(target_raw):
-            target_path = pathlib.Path(target_raw)
-        else:
-            target_path = skill_path.parent / target_raw
-        target_path = target_path.resolve(strict=False)
-        try:
-            rel_target = target_path.relative_to(build_plugins)
-        except ValueError:
-            continue
-        if len(rel_target.parts) != 3 or rel_target.parts[1] != "skills":
-            continue
-        if domain_dir.name != rel_target.parts[0] or skill_path.name != rel_target.parts[2]:
-            continue
-
-        rel_live = skill_path.relative_to(legacy_root.parent)
-        if apply:
-            skill_path.unlink()
-            print(f"removed legacy Codex flat skill symlink {rel_live}")
-        else:
-            print(f"would remove legacy Codex flat skill symlink {rel_live}")
-        removed_symlinks += 1
-        candidate_dirs.add(domain_dir)
-
-for domain_dir in sorted(candidate_dirs):
-    try:
-        is_empty = not any(domain_dir.iterdir())
-    except FileNotFoundError:
-        continue
-    if not is_empty:
-        continue
-    rel_live = domain_dir.relative_to(legacy_root.parent)
-    if apply:
-        domain_dir.rmdir()
-        print(f"removed empty legacy Codex flat skill directory {rel_live}")
-    else:
-        print(f"would remove empty legacy Codex flat skill directory {rel_live}")
-
-status = "removed" if apply else "planned"
-print(f"legacy Codex flat skill cleanup {status}: symlinks={removed_symlinks}")
-PY
-}
-
 prune_product() {
   local product="$1"
   local live_home
@@ -3778,7 +2957,6 @@ prune_product() {
   fi
 
   log "pruning stale managed surfaces product=$product live_home=$live_home"
-  cleanup_retired_managed_product_links "$product" "$live_home"
 
   prune_cmd=(
     agent-runtime prune-stale
@@ -3792,9 +2970,6 @@ prune_product() {
 
   if [ "$APPLY" = "0" ]; then
     run_cmd "${prune_cmd[@]+"${prune_cmd[@]}"}" --dry-run
-    if [ "$product" = "codex" ]; then
-      cleanup_codex_legacy_flat_skill_root "$live_home"
-    fi
     return 0
   fi
 
@@ -3813,9 +2988,6 @@ prune_product() {
 
   changes="$(printf '%s\n' "$prune_json" | json_number changes)"
   account_prune_skipped "$product" "$prune_json"
-  if [ "$product" = "codex" ]; then
-    cleanup_codex_legacy_flat_skill_root "$live_home"
-  fi
   log "prune product=$product changes=${changes:-0} skipped=${PRUNE_LAST_SKIPPED:-0}"
 }
 

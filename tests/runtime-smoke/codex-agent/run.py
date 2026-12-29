@@ -465,7 +465,7 @@ class BoundaryAcceptance(unittest.TestCase):
         paths = [path for path in (ROOT / 'core/hooks').rglob('*')
                  if path.suffix in ['.py', '.sh', '.toml', '.json', '.jsonc']] + [
             ROOT / 'core/policies/agent-hook/runtime-kit-v1.toml', ROOT / 'manifests/hook-rules.yaml',
-            ROOT / 'targets/codex/hooks/config.block.toml']
+            ROOT / 'targets/codex/link-map.yaml']
         pattern = re.compile(r'codex-cli\s+agent|codex-cli[\'\"]\s*,\s*[\'\"]agent')
         for path in paths:
             # No command-specific branch exists in the current control plane.

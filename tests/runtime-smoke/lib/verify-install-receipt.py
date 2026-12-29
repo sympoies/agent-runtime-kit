@@ -21,33 +21,16 @@ def digest(parts: list[bytes]) -> str:
 def parse_link_map(path: pathlib.Path) -> list[dict[str, object]]:
     lines = path.read_text(encoding="utf-8").splitlines()
     entries: list[dict[str, object]] = []
-    index = 0
     current: dict[str, object] | None = None
-    while index < len(lines):
-        line = lines[index]
+    for line in lines:
         if line.startswith("  - id: "):
             current = {"id": line.removeprefix("  - id: ")}
             entries.append(current)
         elif current is not None and line.startswith("    "):
             field = line[4:]
-            if field == "body_template: |-":
-                body: list[str] = []
-                index += 1
-                while index < len(lines):
-                    body_line = lines[index]
-                    if body_line.startswith("      "):
-                        body.append(body_line[6:])
-                    elif body_line == "":
-                        body.append("")
-                    else:
-                        index -= 1
-                        break
-                    index += 1
-                current["body_template"] = "\n".join(body)
-            elif ": " in field:
+            if ": " in field:
                 key, value = field.split(": ", 1)
                 current[key] = value == "true" if value in ("true", "false") else value
-        index += 1
     if not entries or any("kind" not in item for item in entries):
         raise AssertionError(f"could not parse link-map entries: {path}")
     return entries
@@ -77,11 +60,6 @@ def expected_receipt(
     for entry in entries:
         entry_id = str(entry["id"])
         parts = action_parts.setdefault(entry_id, [])
-        if entry["kind"] == "managed-block":
-            canonical = f"managed-block:{entry['destination']}:{entry['surface']}"
-            parts.extend((canonical.encode(), str(entry["body_template"]).encode()))
-            continue
-
         source_rel = pathlib.Path(str(entry["source"]))
         destination = pathlib.Path(str(entry["destination"]))
         source = source_root / source_rel

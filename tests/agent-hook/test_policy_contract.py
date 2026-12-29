@@ -20,8 +20,6 @@ from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CODEX_CONFIG = REPO_ROOT / "targets/codex/hooks/config.block.toml"
-CLAUDE_CONFIG = REPO_ROOT / "core/hooks/claude/settings.hooks.jsonc"
 INVENTORY = REPO_ROOT / "manifests/hook-rules.yaml"
 POLICY = REPO_ROOT / "core/policies/agent-hook/runtime-kit-v1.toml"
 INVENTORY_GENERATOR = REPO_ROOT / "scripts/dev/hook_policy_inventory.py"
@@ -177,42 +175,6 @@ FORBIDDEN_POLICY_FRAGMENTS = (
     "bearer",
     "token",
 )
-
-
-def load_claude_fragment() -> dict[str, Any]:
-    cleaned = "\n".join(
-        line
-        for line in CLAUDE_CONFIG.read_text(encoding="utf-8").splitlines()
-        if not line.lstrip().startswith("//")
-    )
-    return json.loads("{\n" + cleaned + "\n}")
-
-
-def handler_from_command(command: str) -> str | None:
-    match = re.search(r"/hooks/([a-z0-9-]+)\.(?:py|sh)", command)
-    return match.group(1) if match else None
-
-
-def active_provider_registrations() -> list[tuple[str, str, str, str]]:
-    registrations: list[tuple[str, str, str, str]] = []
-    codex = tomllib.loads(CODEX_CONFIG.read_text(encoding="utf-8"))["hooks"]
-    for event, groups in codex.items():
-        for group in groups:
-            matcher = group.get("matcher", "")
-            for hook in group["hooks"]:
-                handler = handler_from_command(hook["command"])
-                if handler is not None:
-                    registrations.append(("codex", event, matcher, handler))
-
-    claude = load_claude_fragment()["hooks"]
-    for event, groups in claude.items():
-        for group in groups:
-            matcher = group.get("matcher", "")
-            for hook in group["hooks"]:
-                handler = handler_from_command(hook["command"])
-                if handler is not None:
-                    registrations.append(("claude", event, matcher, handler))
-    return registrations
 
 
 def frozen_legacy_registrations() -> list[tuple[str, str, str, str]]:
