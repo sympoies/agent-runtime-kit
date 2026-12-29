@@ -28,6 +28,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable, Iterable, Mapping
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -1530,11 +1531,19 @@ def canonical_repository(value: str) -> str | None:
     return value.lower()
 
 
-def repository_id(root: Path) -> str | None:
-    completed = run_cli(["git", "-C", str(root), "remote", "get-url", "origin"])
-    if completed is None or completed.returncode != 0:
-        return None
-    remote = completed.stdout.strip().rstrip("/")
+def released_repository(remote: str) -> str | None:
+    # nils-cli v1.47.17 through v1.47.19 strip .git before trailing slashes
+    # and validate only the final two components, even for network origins.
+    while remote.endswith(".git"):
+        remote = remote[:-4]
+    prefix, separator, path = remote.rpartition(":")
+    if not separator or "/" in prefix:
+        path = remote
+    return canonical_repository("/".join(path.rstrip("/").rsplit("/", 2)[-2:]))
+
+
+def full_path_repository(remote: str) -> str | None:
+    remote = remote.rstrip("/")
     if remote.startswith("file://") or ":" not in remote:
         # Local paths have no provider namespace. Never project private ancestors.
         path = "/".join(remote.rsplit("/", 2)[-2:])
@@ -1598,8 +1607,7 @@ def canonical_target_path(
     raw: str,
     base: Path,
     known_root: Path | None = None,
-    known_repository: str | None = None,
-) -> tuple[dict[str, str], dict[str, str]] | None:
+) -> tuple[Path, Path] | None:
     lexical = Path(raw).expanduser()
     if not lexical.is_absolute():
         lexical = base / lexical
@@ -1615,8 +1623,7 @@ def canonical_target_path(
             break
     path = lexical.resolve(strict=False)
     root: Path | None = None
-    repository: str | None = None
-    if known_root is not None and known_repository is not None:
+    if known_root is not None:
         try:
             path.relative_to(known_root)
         except ValueError:
@@ -1631,31 +1638,18 @@ def canonical_target_path(
                 probe = probe.parent
             if not nested_checkout:
                 root = known_root
-                repository = known_repository
-    probe = path if path.is_dir() else path.parent
-    if root is None or repository is None:
+    if root is None:
+        probe = path if path.is_dir() else path.parent
         while not probe.exists() and probe != probe.parent:
             probe = probe.parent
         root_raw = bounded_git_toplevel(str(probe))
         if not root_raw:
             return None
         root = Path(root_raw).resolve()
-        repository = repository_id(root)
-        if repository is None:
-            return None
     try:
-        relative = path.relative_to(root)
+        return root, path.relative_to(root)
     except ValueError:
         return None
-    if relative == Path("."):
-        target = {"kind": "repository", "repository": repository, "value": "."}
-    else:
-        target = {
-            "kind": "path-exact",
-            "repository": repository,
-            "value": relative.as_posix(),
-        }
-    return target, {"repository": repository, "path": str(root)}
 
 
 def normalized_repository(raw: str) -> str | None:
@@ -1930,15 +1924,22 @@ def operation_targets(
     """
     nested: bool | None = None
 
-    def checkout_name(repository: str) -> str | None:
+    @cache
+    def checkout_name(root: Path) -> tuple[str | None, str | None]:
         nonlocal nested
-        if repository.count("/") == 1:
-            return repository
+        completed = run_cli(["git", "-C", str(root), "remote", "get-url", "origin"])
+        if completed is None or completed.returncode != 0:
+            return None, None
+        remote = completed.stdout.strip()
+        released = released_repository(remote)
+        full = full_path_repository(remote)
+        if released == full:
+            return released, None
         if nested is None and executable:
             nested = nested_repository_capability(executable)
         if nested is None:
-            return None
-        return repository if nested else "/".join(repository.rsplit("/", 2)[-2:])
+            return None, "nested-repository-capability-unavailable"
+        return (full if nested else released), None
 
     base = effective_workdir(payload).resolve(strict=False)
     targets: list[dict[str, str]] = []
@@ -1949,31 +1950,22 @@ def operation_targets(
         paths = edit_paths(payload)
         if not paths:
             return None, "target-extraction-failed"
-        known_root: Path | None = None
-        known_repository: str | None = None
         root_raw = bounded_git_toplevel(str(base))
-        if root_raw:
-            candidate_root = Path(root_raw).resolve()
-            candidate_repository = repository_id(candidate_root)
-            if candidate_repository is not None:
-                known_root = candidate_root
-                known_repository = candidate_repository
+        known_root = Path(root_raw).resolve() if root_raw else None
         for raw in paths:
-            resolved = canonical_target_path(
-                raw,
-                base,
-                known_root=known_root,
-                known_repository=known_repository,
-            )
+            resolved = canonical_target_path(raw, base, known_root)
             if resolved is None:
                 return None, "target-boundary-unavailable"
-            target, checkout = resolved
-            name = checkout_name(checkout["repository"])
-            if name is None:
-                return None, "nested-repository-capability-unavailable"
-            target["repository"] = checkout["repository"] = name
-            targets.append(target)
-            checkouts.append(checkout)
+            root, relative = resolved
+            repository, reason = checkout_name(root)
+            if repository is None:
+                return None, reason or "target-boundary-unavailable"
+            targets.append({
+                "kind": "repository" if relative == Path(".") else "path-exact",
+                "repository": repository,
+                "value": relative.as_posix(),
+            })
+            checkouts.append({"repository": repository, "path": str(root)})
     else:
         try:
             if base.is_dir():
@@ -1984,12 +1976,9 @@ def operation_targets(
         if not root_raw:
             return None, "outside-governed-repository"
         root = Path(root_raw).resolve()
-        repository = repository_id(root)
+        repository, reason = checkout_name(root)
         if repository is None:
-            return None, "repository-identity-unavailable"
-        repository = checkout_name(repository)
-        if repository is None:
-            return None, "nested-repository-capability-unavailable"
+            return None, reason or "repository-identity-unavailable"
         words = simple_words(command_from(payload))
         command = command_from(payload)
         provider_in_command = re.search(
@@ -2187,7 +2176,7 @@ def claim_recovery_reason(code: str) -> str:
 def mutation_target_recovery(reason: str) -> str:
     if reason == "nested-repository-capability-unavailable":
         return (
-            "Cannot determine how agent-session names nested repositories. "
+            "Cannot determine how agent-session names this checkout. "
             "Check that agent-session can validate a work-context candidate. "
             "[reason: nested-repository-capability-unavailable]"
         )

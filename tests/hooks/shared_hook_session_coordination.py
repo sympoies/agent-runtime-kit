@@ -717,6 +717,41 @@ exit 64
                     self.assertEqual(calls.call_count, 3 if expected.count("/") > 1 else 2)
 
 
+    def test_session_coordination_origin_contracts(self) -> None:
+        guard = self._load("origin_contracts", "session-coordination-guard.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            subprocess.run(["git", "init", "--quiet"], cwd=repo, check=True)
+            payload = {"cwd": str(repo), "tool_input": {"file_path": "file.txt"}}
+            for origin, released, full in (
+                ("https://example.invalid/example/repository.git/",
+                 "example/repository.git", "example/repository"),
+                ("/srv/git/example/repository.git/",
+                 "example/repository.git", "example/repository"),
+                ("https://example.invalid/org/My%20Project/example/repository",
+                 "example/repository", None),
+                ("https://example.invalid/repository.git",
+                 "example.invalid/repository", None),
+            ):
+                subprocess.run(
+                    ["git", "config", "remote.origin.url", origin], cwd=repo, check=True
+                )
+                for nested, expected in ((False, released), (True, full)):
+                    with self.subTest(origin=origin, nested=nested), mock.patch.object(
+                        guard, "nested_repository_capability", return_value=nested
+                    ) as probe:
+                        operation, result = guard.operation_targets(
+                            payload, "Edit", executable="/fixture/agent-session"
+                        )
+                        if expected is None:
+                            self.assertEqual((operation, result), (None, "target-boundary-unavailable"))
+                        else:
+                            self.assertEqual(operation, "edit", result)
+                            self.assertEqual(result["targets"][0]["repository"], expected)
+                            self.assertEqual(result["checkouts"][0]["repository"], expected)
+                        probe.assert_called_once_with("/fixture/agent-session")
+
+
     def test_session_coordination_repository_limits(self) -> None:
         guard = self._load("repository_limits", "session-coordination-guard.py")
         longest = "a/" * 206 + "b" * 100
