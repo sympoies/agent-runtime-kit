@@ -4,6 +4,7 @@
 # tests/runtime-smoke/run.sh can validate it with portable shell tools before
 # later sprints add richer case runners.
 schema_version: 1
+codex_reviewer_model: gpt-6.3-astra
 
 required_fields:
   - id

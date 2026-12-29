@@ -112,10 +112,11 @@ Automated coverage (in default CI):
   reviewer agent.
 - `bash scripts/ci/skill-governance-audit.sh` inventories every
   `code-review.reviewer-*` declaration in `manifests/agents.yaml` and fails
-  when a Codex profile omits or changes its explicit `gpt-5.6-sol` model,
+  when a Codex profile omits or changes the model specified by
+  `codex_reviewer_model` in `tests/runtime-smoke/acceptance-matrix.yaml`,
   the quick reviewer's `low` or a specialist's `medium` reasoning effort, or
   the read-only sandbox. The `--fixture reviewer-profile` negative case proves
-  a missing field is rejected.
+  that the audit rejects a missing field and identifies a stale model pin.
 
 Live product discovery needs an authenticated product session and stays outside
 default CI:
@@ -132,7 +133,7 @@ default CI:
 
   The probe derives all eight reviewer names from `manifests/agents.yaml`,
   validates the installed TOML profiles, and uses an isolated parent configured
-  as `gpt-5.6-sol` / `xhigh` / `danger-full-access` so inherited reasoning and
+  with the same model, `xhigh` reasoning and `danger-full-access` so inherited reasoning and
   sandbox defaults cannot satisfy the child-profile checks. When the dispatch
   schema exposes `agent_type`, it selects every canonical hyphenated reviewer
   identity while deliberately using unrelated `task_name` labels.

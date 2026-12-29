@@ -276,7 +276,7 @@ surfaces:
     products:
       codex:
         state: shipped
-        mechanism: "rendered to `build/codex/agents/<name>.toml`, then one non-recursive `symlinked-file` directory symlink (`agents-tree`) at `$CODEX_HOME/agents`, which keeps every profile leaf a regular file; codex-cli advertises a symlinked leaf in the `spawn_agent` `agent_type` schema but refuses to dispatch it. Codex discovers personal subagents at `~/.codex/agents/*.toml` (TOML name / description / developer_instructions plus explicit model / model_reasoning_effort / `sandbox_mode = read-only`); managed reviewers all pin `gpt-5.6-sol`, with quick at `low` and specialists at `medium` reasoning"
+        mechanism: "rendered to `build/codex/agents/<name>.toml`, then one non-recursive `symlinked-file` directory symlink (`agents-tree`) at `$CODEX_HOME/agents`, which keeps every profile leaf a regular file; codex-cli advertises a symlinked leaf in the `spawn_agent` `agent_type` schema but refuses to dispatch it. Codex discovers personal subagents at `~/.codex/agents/*.toml` (TOML name / description / developer_instructions plus explicit model / model_reasoning_effort / `sandbox_mode = read-only`); managed reviewers pin the model specified by `codex_reviewer_model` in `tests/runtime-smoke/acceptance-matrix.yaml`, with quick at `low` and specialists at `medium` reasoning"
         source_artifacts:
           - "core/agents/<domain>/<name>/AGENT.md.tera -> build/codex/agents/<name>.toml"
         min_product: "0.139.0"
