@@ -197,7 +197,7 @@ surfaces:
     products:
       codex:
         state: shipped
-        mechanism: "rendered to `build/codex/plugins/<p>/skills/<s>/`, copied symlink-free into the materialized `codex-kit` marketplace; once a plugin is installed, Codex discovers each bundled `skills/<skill>/SKILL.md` as `<plugin>:<skill>`. The retired flat skill root (surface 15) is no longer installed."
+        mechanism: "rendered to `build/codex/plugins/<p>/skills/<s>/`, copied symlink-free into the materialized `codex-kit` marketplace; once a plugin is installed, Codex discovers each bundled `skills/<skill>/SKILL.md` as `<plugin>:<skill>`."
         source_artifacts:
           - "core/skills/<domain>/<skill>/ -> build/codex/plugins/<p>/skills/<s>/"
           - scripts/sync-runtime-surfaces.sh
@@ -358,7 +358,7 @@ surfaces:
     products:
       codex:
         state: not-applicable
-        mechanism: "Codex hook activation is TOML-only (surface 16); no `settings.json` equivalent"
+        mechanism: "Codex hook activation is TOML-only (surface 15); no `settings.json` equivalent"
         source_artifacts: []
         min_product: "n/a"
         min_nils_cli: "n/a"
@@ -373,11 +373,10 @@ surfaces:
           - "docs/source/harness-shape-codex.md#9-hook-registration-settingsjson-hooks-block"
       claude:
         state: shipped
-        mechanism: "`sync-runtime-surfaces.sh --apply --product claude` clears retired managed commands, then applies one exact `agent-hook setup` dispatcher per event/matcher group while preserving unrelated settings"
+        mechanism: "`sync-runtime-surfaces.sh --apply --product claude` applies one exact `agent-hook setup` dispatcher per event/matcher group while preserving unrelated settings"
         source_artifacts:
           - core/policies/agent-hook/runtime-kit-v1.toml
           - manifests/hook-rules.yaml
-          - core/hooks/claude/settings.hooks.jsonc
           - scripts/sync-runtime-surfaces.sh
         min_product: "2.1.145"
         min_nils_cli: "v1.26.4"
@@ -529,7 +528,7 @@ surfaces:
         min_nils_cli: "v1.19.2"
         acceptance:
           - kind: ci
-            note: "`bash tests/runtime-smoke/run.sh --mode convergence` verifies a historical 66-to-current-skill upgrade, receipt transition, rollback, retired prune, exact registry refs and active IDs, operator-state preservation, and idempotency"
+            note: "`bash tests/runtime-smoke/run.sh --mode convergence` verifies current checkout relocation, receipt digests, stale-link pruning, exact registry refs and active IDs, operator-state preservation, and idempotency"
             descriptive_only: true
           - kind: live
             note: "—"
@@ -583,11 +582,10 @@ surfaces:
     products:
       codex:
         state: shipped
-        mechanism: "`sync-runtime-surfaces.sh` clears the retired managed block, then applies one exact `agent-hook setup` dispatcher per event/matcher group and composes `notify`"
+        mechanism: "`sync-runtime-surfaces.sh` applies one exact `agent-hook setup` dispatcher per event/matcher group and composes `notify`"
         source_artifacts:
           - core/policies/agent-hook/runtime-kit-v1.toml
           - manifests/hook-rules.yaml
-          - targets/codex/hooks/config.block.toml
           - scripts/sync-runtime-surfaces.sh
         min_product: "0.130.0"
         min_nils_cli: "v1.26.4"
@@ -600,7 +598,7 @@ surfaces:
             descriptive_only: true
         source_manifest:
           - "docs/source/harness-shape-codex.md#15-codex-hook-registration-configtoml-managed-block"
-          - targets/codex/link-map.yaml
+          - tests/agent-hook/test_setup_migration.py
       claude:
         state: not-applicable
         mechanism: "Claude uses `settings.json` block (surface 9) instead; the two are different upstream primitives"

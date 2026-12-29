@@ -218,9 +218,10 @@ or restoration encounters drift, the private `.codex-config-snapshot.*` file is
 retained for operator inspection and the command stops. Keep that recovery
 state private and resolve the refusal before retrying.
 
-`manifests/retired-skill-ids.json` defines the retired skill IDs for both products.
-CI uses full Git history to replay the upgrade and rollback from the 66-skill
-revision pinned in `tests/runtime-smoke/convergence/run.sh`.
+`manifests/retired-skill-ids.json` protects skill governance and routing.
+Sync delegates stale links to `agent-runtime prune-stale`. It leaves flat
+skill roots and real Codex `agents` directories to the operator. Move an
+existing real `agents` directory aside before installing the managed link.
 
 For non-technical operators setting up another Mac through an agent, use the
 copyable clean-reinstall prompt in
@@ -741,15 +742,13 @@ The `manifests/surfaces.yaml` reader in `agent-runtime` rejects an `agy`
 product, so those rows cannot be generated. When the rendered matrix changes,
 replace only the text above that section and keep the section itself.
 
-## Historical convergence boundary
+## Convergence boundary
 
-The convergence fixture installs and rolls back an immutable 66-skill source.
-Under the explicit `v1.31.1` plan retirement, its old plan workflows are no
-longer executable. Baseline and rollback verify exactly the three missing plan
-CLI diagnostics; every other blocking finding still fails. Current-source
-installs require zero blocking findings. Warning admission, exact inventories,
-installed receipts, registry ownership and idempotence
-remain checked throughout the lifecycle.
+Both products install from two independent copies of the current revision.
+The fixture authorizes the previous checkout for relocation, prunes a
+controlled stale link and verifies the receipt digests after reinstall.
+Every blocking doctor finding fails the run. Full history is still required
+for the separate generated-state probe.
 
 ## Validation
 
@@ -1116,10 +1115,9 @@ provider/device acceptance to the designated tester with separately
 authorized test credentials.
 
 Portable convergence mode stays credential-free and isolated. From a clean
-committed clone, it verifies a historical 66-to-current-skill upgrade, receipt
-  revision transition, independently rebuilt receipt entry/plan digests,
-  baseline re-sync rollback, retired-surface prune, exact plugin refs and active
-  skill IDs, operator-state preservation, and idempotency. Its four
+committed clone, it verifies checkout relocation, independently rebuilt
+receipt entry and plan digests, stale-link pruning, exact plugin references,
+active skill IDs, operator-state preservation and idempotency. Its
 redacted prompt/route fixtures validate only the declared routing contract;
 authenticated routing and the bounded desktop action remain the post-merge
 live acceptance lane.

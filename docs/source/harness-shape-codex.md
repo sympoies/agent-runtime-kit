@@ -15,7 +15,7 @@
   `skills/<skill>/SKILL.md` and ignores the manifest `skills` field, so that
   audit array is kept as-is. Issue #437 cut over Codex skill discovery to the
   plugin marketplace and retired the flat `$CODEX_HOME/skills` root
-  (surface 15).
+  (surface 14).
 
 ## Purpose
 
@@ -175,8 +175,7 @@ a uniform shape:
   the marketplace materialization copies it symlink-free beside each plugin's
   `.codex-plugin/plugin.json` (`scripts/sync-runtime-surfaces.sh`). The
   link-map also links it under `$CODEX_HOME/plugins/<domain>/skills`.
-- Install mechanism: default marketplace install (see surface 4); the flat
-  skill root install (surface 15) is retired.
+- Install mechanism: default marketplace install (see surface 4).
 - Acceptance lane: gate 3 render, gate 4 golden, gate 5 drift, and the gate 8
   runtime-smoke codex plugin-registry probe; sandbox install rehearsal diffs
   `tests/sandbox/codex/expected-skills.txt:1-21`.
@@ -217,16 +216,12 @@ a uniform shape:
   directory keeps every leaf a regular file, so every advertised identity
   dispatches. Two consequences follow. Codex has no unmanaged
   `$CODEX_HOME/agents/` slot — the directory is runtime-kit owned, and a
-  personal profile belongs in a project-level `.codex/agents/` instead. And
-  `agent-runtime install` will not swap a real directory for a symlink, so
-  `reset_codex_managed_agents_root` in `scripts/sync-runtime-surfaces.sh` runs
-  before install and normalizes that surface. It leaves an `agents` symlink that
-  already matches the active source root alone (so a converged host still
-  installs zero changes), removes a provably runtime-kit-owned surface in either
-  shape — the retired directory of per-profile symlinks, or a directory symlink
-  into another owned checkout, which is what a rollback to a pre-#58 revision
-  needs — and refuses when anything unmanaged is present. Claude reads a
-  symlinked leaf fine and stays `recursive: true`.
+  personal profile belongs in a project-level `.codex/agents/` instead.
+  Before install, `reset_codex_managed_agents_root` leaves a matching
+  directory symlink untouched. It replaces only a link to a validated
+  runtime-kit checkout or an explicitly authorized prior root. A real
+  directory, regular file or foreign target stops sync with exit 3.
+  Claude retains per-profile links.
 - Acceptance lane: render / golden / audit-drift / sandbox install rehearsal
   gates (the rehearsal pins the installed reviewer agents per product against
   `tests/sandbox/codex/expected-agents.txt`, and pins the Codex install shape
@@ -288,11 +283,9 @@ a uniform shape:
 - Codex reads from: **nowhere**. Codex has no `settings.json`-equivalent
   hook registration; hook activation is TOML-only through
   `$CODEX_HOME/config.toml`.
-- Source: **none** for `settings.json`; the Codex TOML managed block is
-  recorded separately in surface 16.
+- Source: **none** for `settings.json`.
 - Install mechanism: not installed.
-- Acceptance lane: none for `settings.json`; Codex hook acceptance uses
-  the TOML managed block in surface 16.
+- Acceptance lane: see the Codex provider registration in surface 15.
 - Support today: **not-applicable**.
 
 ### 10. Output styles (`output-styles/<name>.md`)
@@ -305,9 +298,7 @@ a uniform shape:
 
 ### 11. Status line (`statusLine` in `settings.json`)
 
-- Codex reads from: **nowhere**. Codex hook/config activation is TOML
-  managed-block based, not `settings.json` based
-  (`manifests/runtime-roots.yaml`).
+- Codex reads from: **nowhere**. Codex uses `config.toml` for hooks.
 - Source: **none**.
 - Install mechanism: not installed.
 - Acceptance lane: none.
@@ -335,7 +326,7 @@ a uniform shape:
 - Install mechanism: `agent-runtime install` resolves runtime roots;
   the `agent-out` CLI allocates artifact paths at runtime.
 - Acceptance lane: `runtime-smoke --mode convergence` verifies a clean receipt,
-  backup restore rehearsal, retired-surface prune, stubbed plugin activation,
+  checkout relocation, stale-link pruning, stubbed plugin activation,
   active-ID read-back, installed-runtime provenance, and idempotent reapply in
   an isolated runtime home.
 - Operating caution: inspect Codex login state with `codex login status`
@@ -364,11 +355,10 @@ a uniform shape:
 - Codex reads from: `$CODEX_HOME/config.toml` TOML hook definitions
   (`manifests/product-capabilities.yaml`, `manifests/runtime-roots.yaml`).
 - Source: `core/policies/agent-hook/runtime-kit-v1.toml` with the audited
-  inventory in `manifests/hook-rules.yaml`. The compatibility source
-  `targets/codex/hooks/config.block.toml` intentionally contains no commands.
-- Install mechanism: `sync-runtime-surfaces.sh` clears the retired managed
-  registrations, installs the digest-pinned XDG policy/config, then applies the
-  exact reviewed `agent-hook setup` plan. Setup owns one dispatcher per
+  inventory in `manifests/hook-rules.yaml`.
+- Install mechanism: `sync-runtime-surfaces.sh` publishes the digest-pinned
+  policy and applies the reviewed `agent-hook setup` plan. It reconciles
+  ingress again after registry writes. Setup owns one dispatcher per
   event/matcher group and composes Codex `notify` without losing a foreign or
   Computer Use notifier.
 - Acceptance lane: agent-hook policy, executable, migration, runtime-smoke,
@@ -437,13 +427,13 @@ Positions are the `scripts/ci/all.sh` positions listed in
   consistency gate.
 - Position 7 — **`agent-runtime audit-drift` + fixtures** — drift audit gate
   (includes the block-tier `plugin-manifest-skills` class for Codex
-  `plugin.json` skills and managed-block checks). No gate validates
+  `plugin.json` skills). No gate validates
   `plugin.json` against a JSON schema; the `schema_ref` file is absent
   ([#279](https://github.com/sympoies/agent-runtime-kit/issues/279)).
 - Position 8 — surface manifest acceptance executes
   **runtime-smoke convergence mode** from `manifests/surfaces.yaml`; it proves
-  a portable historical 66-to-current-skill upgrade, rollback, prune, exact
-  registry refs, receipt/ID transition, operator-state preservation,
+  portable checkout relocation, stale-link pruning, exact registry refs,
+  receipt digests, active skill IDs, operator-state preservation,
   idempotency, and redacted route contract fixtures without real product
   credentials.
 - Position 9 — **`agent-runtime doctor --class skill-surface --product
