@@ -584,6 +584,18 @@ pull_source() {
     return 0
   fi
   if [ "$APPLY" = "1" ]; then
+    if [ "$AGENT_HOOK_REMOVE" = "0" ] && selected_includes_codex; then
+      # Only a timeout blocks the pull. Registry validation may need the
+      # source override for a missing snapshot in the later preflight.
+      local diagnostic status
+      diagnostic="$(codex_local_plugin_list 2>&1 >/dev/null)" || {
+        status=$?
+        if [ "$status" = "124" ]; then
+          printf '%s\n' "$diagnostic" >&2
+          return "$status"
+        fi
+      }
+    fi
     before="$(git hash-object "$SCRIPT_DIR/sync-runtime-surfaces.sh" "$SCRIPT_DIR/lib/runtime-python.sh")"
   fi
   run_cmd git -C "$SOURCE_ROOT" pull --ff-only

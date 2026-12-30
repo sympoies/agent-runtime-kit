@@ -87,6 +87,54 @@ class SyncPullReload(unittest.TestCase):
             self.assertEqual(result.stdout.count("sync script changed during pull; restarting"),
                              0 if change == "none" else 1)
 
+    def test_codex_timeout_before_pull(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            home = root / "home"
+            home.mkdir()
+            env = dict(HOME=str(home), PATH=f"{root}:{os.environ['PATH']}",
+                       GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                       GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.invalid",
+                       GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.invalid")
+
+            def git(cwd, *args):
+                return subprocess.check_output(["git", *args], cwd=cwd, env=env, text=True).strip()
+
+            stub = root / "codex"
+            stub.write_text("""#!/bin/sh
+case "$*" in
+    *--help) exit 0 ;;
+    *"plugin list --json") exec sleep 15 ;;
+    *) exit 1 ;;
+esac
+""")
+            stub.chmod(0o755)
+            upstream = root / "upstream"
+            shutil.copytree(ROOT / "scripts/lib", upstream / "scripts/lib")
+            shutil.copytree(ROOT / "core/hooks/shared", upstream / "core/hooks/shared")
+            shutil.copy(ROOT / "scripts/sync-runtime-surfaces.sh", upstream / "scripts")
+            shutil.copytree(ROOT / "targets/codex/.agents", upstream / "targets/codex/.agents")
+            (upstream / "scripts/ci").mkdir()
+            audit = upstream / "scripts/ci/skill-governance-audit.sh"
+            audit.write_text("exit 0\n")
+            git(upstream, "init", "-q")
+            git(upstream, "add", ".")
+            git(upstream, "commit", "-qm", "initial")
+            checkout = root / "checkout"
+            git(root, "clone", "-q", str(upstream), str(checkout))
+            before = git(checkout, "rev-parse", "HEAD")
+            audit.write_text("# updated\nexit 0\n")
+            git(upstream, "commit", "-qam", "update")
+
+            result = subprocess.run(
+                ["bash", "scripts/sync-runtime-surfaces.sh", "--apply", "--product", "codex"],
+                cwd=checkout, env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 124, result.stdout + result.stderr)
+            self.assertIn("codex --disable remote_plugin plugin list --json", result.stderr)
+            self.assertIn("timed out", result.stderr)
+            self.assertEqual(list(home.iterdir()), [])
+            self.assertEqual(git(checkout, "rev-parse", "HEAD"), before)
+
     def test_pull_that_raises_minimum_is_blocked_before_managed_writes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
