@@ -243,9 +243,13 @@ this repository has no separate downstream deployment owner.
 
 ## Tmux cleanup
 
-`block-unsafe-tmux-cleanup.py` classifies Codex and Claude Bash commands.
-Registration is pending [handler admission](https://github.com/sympoies/nils-cli/issues/5192)
-on all managed hosts. An unknown handler ID invalidates the policy bundle.
+Codex and Claude run `block-unsafe-tmux-cleanup.py` before each Bash call.
+The locked rules fail closed on errors and timeouts because an unchecked
+cleanup can stop other sessions. Before installing the policy, verify that
+every running session uses an `agent-hook` with the
+[higher dispatch limit](https://github.com/sympoies/nils-cli/issues/5605).
+Claude Bash needs 18 executable capabilities. The previous limit of 17
+causes every Claude Bash call to be refused, even a harmless one.
 
 An inherited `TMUX` can select the caller's server even when `TMUX_TMPDIR`
 points elsewhere. For a private probe, use
@@ -271,9 +275,10 @@ It retains a possible tmux match for a variable throughout the input, so reusing
 that variable for a fixed PID can cause a false refusal.
 
 Inspection covers inline shell text, including command chains, shell `-c`
-strings, `eval`, trap actions, substitutions and shell-executed here-documents. It does
-not open files. Direct execution (`./cleanup`), interpreter file arguments
-(`sh cleanup.sh`, `python3 cleanup.py`), sourcing (`.` or `source`), stdin
+strings, `eval`, trap actions, substitutions and here-documents sent to a local
+or SSH shell. Quoted data sent to a command such as `ssh host cat` stays
+data. The guard does not open files. Direct execution (`./cleanup`), interpreter
+file arguments (`sh cleanup.sh`, `python3 cleanup.py`), sourcing (`.` or `source`), stdin
 redirected from a file and generated scripts run later all escape content
 inspection. Arbitrary subprocesses, dynamically assembled commands, aliases,
 functions and general regular expressions cannot be reliably resolved.

@@ -886,6 +886,52 @@ capability = {{ id = "runtime-kit.handler.v1", handler_id = "remote-ssh-advisory
                 self.assertIn("remote-cli exec example.test -- printf hello", output.get("additionalContext", ""))
                 self.assertNotEqual(output.get("permissionDecision"), "deny")
 
+    def test_tmux_cleanup_guard_reaches_provider(self) -> None:
+        fixture = REPO_ROOT / "tests/hooks/fixtures/tmux-cleanup.json"
+        reason = json.loads(fixture.read_text(encoding="utf-8"))["reason"]
+        # Match the installed runner setting without contacting a session broker.
+        policy = self.root / "installed.toml"
+        policy.write_bytes(b"python_runner = true\n" + POLICY.read_bytes())
+        self.write_config(policy)
+        env = {k: v for k, v in self.env.items() if not k.startswith("AGENT_SESSION_")}
+        for product in ("codex", "claude"):
+            # Exercise the configured kit bundle, including the other Bash guards.
+            shutil.copytree(
+                REPO_ROOT / "core/hooks/shared", self.home / f".{product}/hooks",
+                dirs_exist_ok=True,
+            )
+            for command, denied in (
+                ("tmux kill-server", True),
+                ("tmux -L default kill-server", True),
+                ("pkill -x tmux", True),
+                ("killall tmux", True),
+                ("kill $(pgrep -x tmux)", True),
+                ("ssh host bash -s <<'EOF'\ntmux kill-server\nEOF", True),
+                ("tmux -Lprobe kill-server", False),
+                ("tmux -S /tmp/probe.sock kill-server", False),
+                ("tmux list-sessions", False),
+                ("pkill unrelated", False),
+                ("pkill -x tmux-helper", False),
+                ("pgrep tmux; kill $(pgrep unrelated)", False),
+                ("printf '%s' 'tmux kill-server'", False),
+                ("ssh host bash -s <<'EOF'\ntmux -Lprobe kill-server\nEOF", False),
+                ("ssh host cat <<'EOF'\ntmux kill-server\nEOF", False),
+            ):
+                with self.subTest(product=product, command=command):
+                    result = self.run_hook(
+                        "dispatch", "--product", product, "--format", "provider", env=env,
+                        payload={"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                 "cwd": str(self.root), "tool_input": {"command": command}},
+                    )
+                    response = json.loads(result.stdout or "{}")
+                    if denied:
+                        self.assertEqual(response.get("decision"), "block", response)
+                        self.assertEqual(response["reason"], reason)
+                    else:
+                        self.assertIsNone(response.get("decision"), response)
+                        output = response.get("hookSpecificOutput", {})
+                        self.assertNotEqual(output.get("permissionDecision"), "deny", response)
+
     def test_sensitive_read_guard_reaches_provider(self) -> None:
         for product in ("codex", "claude"):
             self.install_source_handler(product, "hook_common.py")

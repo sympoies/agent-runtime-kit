@@ -23,6 +23,7 @@ from hook_common import (
     scoped_simple_commands_with_nested_shells,
     shell_sources,
     strict_guard_readings,
+    strip_heredoc_bodies,
 )
 
 BLOCK_REASON = (
@@ -121,6 +122,14 @@ def classify(
     """Return (unsafe cleanup, produces tmux process matches) for one shell."""
     if depth > 32:
         return True, False
+    if "<<" in source:
+        # Remote stdin runs in its own shell, with no local PID bindings.
+        scripts: list[list[str]] = []
+        for by_line in (False, True):
+            strip_heredoc_bodies(source, by_line=by_line, ssh_scripts=scripts)
+        for script in dict.fromkeys("\n".join(body) for body in scripts):
+            if classify(script, depth + 1)[0]:
+                return True, False
     # A process substitution on stdin feeds the same consumer as a list
     # of substituted arguments. Keep it attached while parsing its body.
     source = re.sub(r"<[ \t]*<\(", " $(", source)

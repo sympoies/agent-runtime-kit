@@ -242,6 +242,24 @@ class AgentHookPolicyContractTests(unittest.TestCase):
                 f"runtime.{product}.pre-tool-use.bash.block-privileged-containers", ids
             )
 
+    def test_tmux_cleanup_guard_is_locked_and_fails_closed(self) -> None:
+        handler = "block-unsafe-tmux-cleanup"
+        rules = {r["id"]: r for r in hook_inventory.policy_inventory(POLICY)["rules"]}
+        for product in ("codex", "claude"):
+            rule = rules[f"runtime.{product}.pre-tool-use.bash.{handler}"]
+            self.assertEqual(
+                (rule["products"], rule["events"], rule["matcher"], rule["priority"]),
+                ([product], ["PreToolUse"], "Bash", 178),
+            )
+            self.assertEqual(rule["capability"], {
+                "id": "runtime-kit.handler.v1", "handler_id": handler,
+            })
+            self.assertEqual(rule["mode"], "enforce")
+            self.assertEqual(rule["override_class"], "locked")
+            self.assertEqual(rule["failure_posture"], "closed")
+            self.assertEqual(rule["timeout_posture"], "closed")
+            self.assertEqual(rule["recovery"], "exact-capability-only")
+
     def test_foreground_bash_limit_is_registered_for_claude_bash(self) -> None:
         # Claude-only registration: the hook reads the Claude Bash timeout and
         # run_in_background fields. The Codex hook surface exposes neither, so
