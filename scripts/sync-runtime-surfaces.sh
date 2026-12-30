@@ -36,6 +36,7 @@ CLAUDE_PREFLIGHT_MARKETPLACE=""
 CLAUDE_PREFLIGHT_INSTALLED_REFS=""
 CLAUDE_PREFLIGHT_MARKETPLACES_JSON=""
 CODEX_PLUGIN_PREFLIGHT_DONE=0
+unset CODEX_PLUGIN_LIST_JSON
 CODEX_PREFLIGHT_MARKETPLACE=""
 CODEX_PREFLIGHT_INSTALLED_REFS=""
 CODEX_PREFLIGHT_MARKETPLACES_JSON=""
@@ -584,17 +585,8 @@ pull_source() {
     return 0
   fi
   if [ "$APPLY" = "1" ]; then
-    if [ "$AGENT_HOOK_REMOVE" = "0" ] && selected_includes_codex; then
-      # Only a timeout blocks the pull. Registry validation may need the
-      # source override for a missing snapshot in the later preflight.
-      local diagnostic status
-      diagnostic="$(codex_local_plugin_list 2>&1 >/dev/null)" || {
-        status=$?
-        if [ "$status" = "124" ]; then
-          printf '%s\n' "$diagnostic" >&2
-          return "$status"
-        fi
-      }
+    if [ "$AGENT_HOOK_REMOVE" = "0" ] && selected_includes_codex && [ -z "${CODEX_PLUGIN_LIST_JSON+x}" ]; then
+      read_codex_plugin_list "$(product_live_home codex)" "$(product_state_home codex)" || return $?
     fi
     before="$(git hash-object "$SCRIPT_DIR/sync-runtime-surfaces.sh" "$SCRIPT_DIR/lib/runtime-python.sh")"
   fi
@@ -607,6 +599,18 @@ pull_source() {
         return 1
       fi
       log "sync script changed during pull; restarting"
+      if [ -n "${CODEX_PLUGIN_LIST_JSON+x}" ]; then
+        # Only this exec inherits the listing. Load the updated definitions
+        # before handing the data to main, keeping stdin and arguments intact.
+        exec bash -c '
+          SYNC_RUNTIME_SURFACES_LIB=1 . "$0"
+          read -r CODEX_PREFLIGHT_MARKETPLACE CODEX_PREFLIGHT_MARKETPLACE_QUERY_DEFERRED <&3
+          CODEX_PLUGIN_LIST_JSON="$(cat <&3)"
+          exec 3<&-
+          main "$@"
+        ' "$SCRIPT_DIR/sync-runtime-surfaces.sh" "$@" 3<<<"$CODEX_PREFLIGHT_MARKETPLACE $CODEX_PREFLIGHT_MARKETPLACE_QUERY_DEFERRED
+$CODEX_PLUGIN_LIST_JSON"
+      fi
       exec bash "$SCRIPT_DIR/sync-runtime-surfaces.sh" "$@"
     fi
     # The pull may have raised the minimum: check it before any managed write.
@@ -2723,7 +2727,7 @@ with subprocess.Popen(["codex", *sys.argv[1:], *query], start_new_session=True) 
 PYTHON
 }
 
-preflight_codex_plugin_registry() {
+read_codex_plugin_list() {
   local live_home="$1"
   local state_home="$2"
   local marketplace_json
@@ -2731,17 +2735,13 @@ preflight_codex_plugin_registry() {
   local materialized_home
   local source_marketplace_root
   local source_marketplace_override
-  local installed_json
-  local installed_refs
-  local marketplaces_json
   CODEX_PREFLIGHT_MARKETPLACE_QUERY_DEFERRED=0
 
-  [ "$APPLY" = "1" ] || return 0
   require_codex_plugin_cli || return $?
 
-  marketplace_json="$(codex_marketplace_json_path "$live_home")"
-  marketplace="$(codex_marketplace_name "$marketplace_json")"
-  materialized_home="$(codex_materialized_marketplace_home "$state_home" "$marketplace")"
+  marketplace_json="$(codex_marketplace_json_path "$live_home")" || return $?
+  marketplace="$(codex_marketplace_name "$marketplace_json")" || return $?
+  materialized_home="$(codex_materialized_marketplace_home "$state_home" "$marketplace")" || return $?
   # Codex cannot inspect its registry while the managed snapshot is missing.
   # Read through the source marketplace for preflight only; the normal refresh
   # materializes the snapshot after render, before any plugin registry writes.
@@ -2760,15 +2760,35 @@ preflight_codex_plugin_registry() {
     source_marketplace_override="$(runtime_python -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$source_marketplace_root")"
     CODEX_PREFLIGHT_MARKETPLACE_QUERY_DEFERRED=1
     log "Codex marketplace snapshot missing; preflighting against source marketplace: $source_marketplace_root"
-  fi
-  if [ "$CODEX_PREFLIGHT_MARKETPLACE_QUERY_DEFERRED" = "1" ]; then
     # Without source_type, a host that never registered the marketplace
     # treats the override as a cached snapshot that does not exist (#213).
-    installed_json="$(codex_local_plugin_list -c "marketplaces.$marketplace.source=$source_marketplace_override" \
+    CODEX_PLUGIN_LIST_JSON="$(codex_local_plugin_list -c "marketplaces.$marketplace.source=$source_marketplace_override" \
       -c "marketplaces.$marketplace.source_type=\"local\"")" || return $?
   else
-    installed_json="$(codex_local_plugin_list)" || return $?
+    CODEX_PLUGIN_LIST_JSON="$(codex_local_plugin_list)" || return $?
   fi
+  CODEX_PREFLIGHT_MARKETPLACE="$marketplace"
+}
+
+preflight_codex_plugin_registry() {
+  local live_home="$1"
+  local state_home="$2"
+  local marketplace_json marketplace installed_json installed_refs marketplaces_json
+
+  [ "$APPLY" = "1" ] || return 0
+  if [ -z "${CODEX_PLUGIN_LIST_JSON+x}" ]; then
+    read_codex_plugin_list "$live_home" "$state_home" || return $?
+  else
+    marketplace_json="$(codex_marketplace_json_path "$live_home")" || return $?
+    marketplace="$(codex_marketplace_name "$marketplace_json")" || return $?
+    if [ "$marketplace" != "$CODEX_PREFLIGHT_MARKETPLACE" ]; then
+      err "Codex marketplace changed during pull; rerun from the updated checkout"
+      return 1
+    fi
+  fi
+  marketplace="$CODEX_PREFLIGHT_MARKETPLACE"
+  installed_json="$CODEX_PLUGIN_LIST_JSON"
+  unset CODEX_PLUGIN_LIST_JSON
   if ! installed_refs="$(codex_installed_plugin_refs_for_marketplace "$installed_json" "$marketplace")"; then
     CODEX_PLUGIN_STATUS="failed-invalid-installed-ref"
     err "Codex plugin registry returned an invalid installed plugin id for the managed marketplace; refusing refresh."
@@ -2784,7 +2804,6 @@ preflight_codex_plugin_registry() {
     fi
   fi
 
-  CODEX_PREFLIGHT_MARKETPLACE="$marketplace"
   CODEX_PREFLIGHT_INSTALLED_REFS="$installed_refs"
   CODEX_PREFLIGHT_MARKETPLACES_JSON="$marketplaces_json"
   CODEX_PLUGIN_PREFLIGHT_DONE=1
