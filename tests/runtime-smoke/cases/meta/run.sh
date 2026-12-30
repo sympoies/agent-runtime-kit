@@ -712,7 +712,7 @@ while [ "${1:-}" = -c ]; do
   shift 2
 done
 case "$*" in
-  "plugin list --json")
+  "--disable remote_plugin plugin list --json")
     printf '{"installed":[],"available":[]}\n'
     ;;
   "plugin marketplace list --json")
@@ -1721,13 +1721,13 @@ if [ "${1:-}" = -c ]; then
   fi
   source_override=1
   shift 2
-elif { [ "$*" = "plugin list --json" ] || [ "$*" = "plugin marketplace list --json" ]; } \
+elif { [ "$*" = "--disable remote_plugin plugin list --json" ] || [ "$*" = "plugin marketplace list --json" ]; } \
   && [ ! -f "$CODEX_STUB_MARKETPLACE/.agents/plugins/marketplace.json" ]; then
   echo 'configured Codex marketplace snapshot is missing' >&2
   exit 1
 fi
 case "$*" in
-  "plugin list --json")
+  "--disable remote_plugin plugin list --json")
     if [ "${CODEX_STUB_BAD_PLUGIN_REF:-0}" = "1" ]; then
       printf '%s\n' '{"installed":[{"pluginId":"outside@other-kit\nlegacy@codex-kit"}],"available":[]}'
     else

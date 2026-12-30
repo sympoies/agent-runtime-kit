@@ -259,7 +259,7 @@ while [ "${1:-}" = -c ]; do
 done
 case "$*" in
   "plugin --help" | "plugin marketplace --help") exit 0 ;;
-  "plugin list --json") printf '%s\n' '{"installed":[],"available":[]}' ; exit 0 ;;
+  "--disable remote_plugin plugin list --json") printf '%s\n' '{"installed":[],"available":[]}' ; exit 0 ;;
   "plugin marketplace list --json") printf '%s\n' '{"marketplaces":[]}' ; exit 0 ;;
 esac
 printf 'codex %s\n' "$*" >>"$PLUGIN_STUB_LOG"

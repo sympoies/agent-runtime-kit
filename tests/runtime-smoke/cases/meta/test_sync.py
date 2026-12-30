@@ -35,6 +35,24 @@ class SyncOwnership(unittest.TestCase):
         self.assertEqual(result.returncode, expected, result.stderr)
         return result.stdout + result.stderr
 
+    def test_codex_plugin_list_timeout_stops_refresh(self):
+        stub = self.home / "codex"
+        stub.write_text("""#!/bin/sh
+case "$*" in
+    *--help) exit 0 ;;
+    *"plugin list --json") exec sleep 15 ;;
+    *) echo "unexpected codex $*" >&2; exit 1 ;;
+esac
+""")
+        stub.chmod(0o755)
+        output = self.sync("""
+            export PATH="$HOME:$PATH"
+            sync_codex_plugin_registry "$CODEX_HOME" "$HOME/state"
+        """, expected=124)
+        self.assertIn("codex --disable remote_plugin plugin list --json", output)
+        self.assertIn("timed out", output)
+        self.assertFalse((self.home / "state/plugin-marketplaces").exists())
+
     def test_prune_only_delegates(self):
         links = {
             "skills/meta/removed-skill": "build/codex/plugins/meta/skills/removed-skill",

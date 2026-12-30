@@ -31,7 +31,7 @@ data = tomllib.loads(config.read_text())
 market = data.get("marketplaces", {}).get("marker-fixture", {})
 if args == ["plugin", "marketplace", "list", "--json"]:
     print(json.dumps({"marketplaces": [{"name": "marker-fixture", "root": market["source"]}]}))
-elif args == ["plugin", "list", "--json"]:
+elif args == ["--disable", "remote_plugin", "plugin", "list", "--json"]:
     print(json.dumps({"installed": [{"pluginId": "demo@marker-fixture"}], "available": []}))
 elif args[:3] == ["plugin", "marketplace", "remove"] or (
     args[:3] == ["plugin", "marketplace", "add"] and market

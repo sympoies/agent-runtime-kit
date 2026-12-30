@@ -2689,6 +2689,28 @@ require_codex_plugin_cli() {
   fi
 }
 
+# Bound the local registry read, including any child started by a CLI launcher.
+codex_local_plugin_list() {
+  runtime_python - "$@" <<'PYTHON'
+import os
+import signal
+import subprocess
+import sys
+
+query = ["--disable", "remote_plugin", "plugin", "list", "--json"]
+command = "codex " + " ".join(query)
+with subprocess.Popen(["codex", *sys.argv[1:], *query], start_new_session=True) as proc:
+    try:
+        status = proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        print(f"error: {command} timed out after 10 seconds", file=sys.stderr)
+        sys.exit(124)
+    if status:
+        sys.exit(f"error: {command} failed; check Codex support for remote_plugin")
+PYTHON
+}
+
 preflight_codex_plugin_registry() {
   local live_home="$1"
   local state_home="$2"
@@ -2730,10 +2752,10 @@ preflight_codex_plugin_registry() {
   if [ "$CODEX_PREFLIGHT_MARKETPLACE_QUERY_DEFERRED" = "1" ]; then
     # Without source_type, a host that never registered the marketplace
     # treats the override as a cached snapshot that does not exist (#213).
-    installed_json="$(codex -c "marketplaces.$marketplace.source=$source_marketplace_override" \
-      -c "marketplaces.$marketplace.source_type=\"local\"" plugin list --json)"
+    installed_json="$(codex_local_plugin_list -c "marketplaces.$marketplace.source=$source_marketplace_override" \
+      -c "marketplaces.$marketplace.source_type=\"local\"")" || return $?
   else
-    installed_json="$(codex plugin list --json)"
+    installed_json="$(codex_local_plugin_list)" || return $?
   fi
   if ! installed_refs="$(codex_installed_plugin_refs_for_marketplace "$installed_json" "$marketplace")"; then
     CODEX_PLUGIN_STATUS="failed-invalid-installed-ref"
