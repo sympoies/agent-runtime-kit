@@ -253,7 +253,7 @@ formula_field_for_key() {
 skip_formula_for_host() {
   local key="$1"
   case "$key" in
-    hammerspoon | im-select | python)
+    cliclick | hammerspoon | im-select | python)
       [ "$(uname -s)" != "Darwin" ]
       ;;
     *)
