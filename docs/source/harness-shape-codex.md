@@ -429,7 +429,8 @@ Positions are the `scripts/ci/all.sh` positions listed in
 - Position 7 — **`agent-runtime audit-drift` + fixtures** — drift audit gate
   (includes the block-tier `plugin-manifest-skills` class for Codex
   `plugin.json` skills). No gate validates
-  `plugin.json` against a JSON schema; the `schema_ref` file is absent
+  `plugin.json` against a JSON schema; `schema_ref` is reserved and its named
+  file need not exist
   ([#279](https://github.com/sympoies/agent-runtime-kit/issues/279)).
 - Position 8 — surface manifest acceptance executes
   **runtime-smoke convergence mode** from `manifests/surfaces.yaml`; it proves

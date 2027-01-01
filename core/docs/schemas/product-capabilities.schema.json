@@ -79,7 +79,7 @@
             },
             "schema_ref": {
               "type": "string",
-              "description": "Reference to the schema used to validate this manifest (`core/docs/schemas/...` or upstream URL).",
+              "description": "Reserved reference (`core/docs/schemas/...` or upstream URL). No gate or tool in this repository validates a rendered `plugin.json` against the named schema, and the named file need not exist. The field is kept because released `agent-runtime` versions read `schema_ref` as a required string; see sympoies/agent-runtime-kit#279.",
               "minLength": 1
             }
           }
