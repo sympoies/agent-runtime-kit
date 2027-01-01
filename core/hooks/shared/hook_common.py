@@ -1010,7 +1010,7 @@ def _scan_semantic_commit_arguments(
     """Return ``(authors, help_requested, writes_message_out, repo)``.
 
     A non-authoring flag counts only when every word before it is a literal,
-    known option or a known option's literal value, as in the DSH port
+    known option or a known option's literal value
     (sympoies/nils-cli#2016, #2020). A dynamic word can expand into a
     value-taking option or into nothing, and an unknown option may take a
     value; either can swallow the flag in semantic-commit's own parser. A
@@ -1613,7 +1613,7 @@ VALIDATION_KEYS = frozenset(
     {"context", "commands", "marker", "description", "product", "products"}
 )
 # Product selectors a declaration may scope a contract to.
-VALIDATION_PRODUCTS = frozenset({"codex", "claude", "dsh"})
+VALIDATION_PRODUCTS = frozenset({"codex", "claude"})
 
 
 def _products_valid(value: Any, *, allow_scalar: bool) -> bool:
@@ -1630,7 +1630,7 @@ def _string_list(value: Any) -> bool:
 
 
 def _checked_entry(entry: Any) -> dict[str, Any]:
-    """Validate one `[[validation]]` table against the agent-hook schema."""
+    """Validate one `[[validation]]` table against the finish-line schema."""
     if not isinstance(entry, dict) or not set(entry) <= VALIDATION_KEYS:
         raise ValueError("validation entry has an unsupported shape")
     context = entry.get("context")
@@ -1706,7 +1706,7 @@ def load_validation_contracts(
 
     Returns one ``{"context": "...", "commands": [...], "marker": "..."}``
     record per declared context, read from the repository-root
-    ``VALIDATION.toml`` (the agent-hook validation contract). Entries scoped
+    ``VALIDATION.toml``. Entries scoped
     with ``product``/``products`` apply only to that runtime product;
     ``every_product`` returns them all.
 
