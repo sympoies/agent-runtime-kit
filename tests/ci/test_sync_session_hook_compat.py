@@ -5,19 +5,24 @@ A running managed session keeps the nils-cli bundle it started with. When
 `sync-runtime-surfaces.sh --apply` installs a policy that names a handler the
 session's older `agent-hook` does not know (or a dispatch group its bundle has
 at the executable-capability budget cap for), every prompt in that session is
-refused until it is restarted. The sync therefore probes each distinct
-reported bundle before it writes anything (sympoies/agent-runtime-kit#615):
+refused until it is restarted. The sync therefore runs a preflight before any
+live-home write (sympoies/agent-runtime-kit#615): it enumerates the running
+managed sessions' bundles (`agent-session list`), and for each distinct bundle
+probes the staged new policy with
 
-- `agent-hook validate` of the staged new policy with the session's bundle;
+- `agent-hook validate` of the staged policy, and
 - the harmless dispatch probes of tests/ci/test_hook_dispatch_budget.py, so a
-  policy that is valid but over the per-event budget is caught before the
-  write, not at the first tool call of a live session.
+  policy that is valid but over the per-event budget is caught up front.
 
-A refusing bundle stops the apply before any write and names the session ids
-and bundle versions. `--allow-incompatible-hook-sessions` continues anyway but
-still lists them. Sessions whose bundle cannot be determined are listed as
-unknown and never counted as compatible. A host without a bundle-reporting
-`agent-session` gets one warning and the sync continues.
+A refusing bundle stops the apply and names the session ids and bundle
+versions. `--allow-incompatible-hook-sessions` continues anyway but still lists
+them. Removal is the recovery path: there a refusal lists the sessions, skips
+the policy publication and removal continues with the current policy. Sessions
+whose bundle cannot be determined — including bundle hooks outside a trusted
+nils-cli installation, non-executable files, and probes that time out or are
+inconclusive for non-budget reasons — are listed as unknown and never counted
+as compatible. A host without a bundle-reporting `agent-session` gets one
+warning and the sync continues.
 
 The bundles here are fixture scripts, so the check runs deterministically on
 any host regardless of which sessions happen to be live.
@@ -25,6 +30,7 @@ any host regardless of which sessions happen to be live.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -76,12 +82,77 @@ case "$1" in
   *) echo "unexpected bundle agent-hook call: $*" >&2; exit 99 ;;
 esac
 """,
+    # The codex groups are inconclusive (a non-budget error) while a later
+    # claude group breaches the budget: the confirmed refusal must still win
+    # over the earlier inconclusive (#615 review).
+    "mixed": """#!/bin/sh
+case "$1" in
+  validate) echo '{"schema_version":"cli.agent-hook.validate.v1","ok":true}' ;;
+  dispatch)
+    case "$*" in
+      *"--product claude"*) echo '{"schema_version":"cli.agent-hook.dispatch.v1","ok":false,"error":{"code":"dispatch-child-budget-exceeded","message":"dispatch group exceeds the executable-capability budget"}}' ;;
+      *) echo '{"schema_version":"cli.agent-hook.dispatch.v1","ok":false,"error":{"code":"handler-file-missing","message":"the handler file is not installed"}}' ;;
+    esac
+    ;;
+  *) echo "unexpected bundle agent-hook call: $*" >&2; exit 99 ;;
+esac
+""",
+    # A stalled bundle: validate never answers, so the shared deadline bounds
+    # the check and the bundle stays unknown instead of hanging the sync
+    # (#615 review). `exec` keeps the sleep the direct child the timeout kills.
+    "stalled": """#!/bin/sh
+case "$1" in
+  validate) exec sleep 30 ;;
+  dispatch) echo '{"schema_version":"cli.agent-hook.dispatch.v1","ok":true,"data":{"action":"allow"}}' ;;
+  *) echo "unexpected bundle agent-hook call: $*" >&2; exit 99 ;;
+esac
+""",
 }
+
+# A bundle hook outside every trusted installation. It records each invocation
+# so the test can prove the sync never executed it (#615 review).
+UNTRUSTED_HOOK = """#!/bin/sh
+echo "called: $1" >> "$INVOCATION_MARKER"
+case "$1" in
+  validate) echo '{"schema_version":"cli.agent-hook.validate.v1","ok":true}' ;;
+  dispatch) echo '{"schema_version":"cli.agent-hook.dispatch.v1","ok":true,"data":{"action":"allow"}}' ;;
+  *) echo "unexpected bundle agent-hook call: $*" >&2; exit 99 ;;
+esac
+"""
+
+# A bundle hook that copies the staged policy the probe handed it, so a test
+# can compare the probed bytes with the bytes the writer publishes (#615
+# review: the preflight must stage exactly what the writer would write).
+CAPTURING_HOOK = """#!/bin/sh
+case "$1" in
+  validate)
+    cfg=""
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = "--config" ]; then cfg="$arg"; fi
+      prev="$arg"
+    done
+    staged=$(sed -n 's|^path = "\\(.*\\)"$|\\1|p' "$cfg")
+    cp "$staged" "$CAPTURE_POLICY"
+    echo '{"schema_version":"cli.agent-hook.validate.v1","ok":true}'
+    ;;
+  dispatch) echo '{"schema_version":"cli.agent-hook.dispatch.v1","ok":true,"data":{"action":"allow"}}' ;;
+  *) echo "unexpected bundle agent-hook call: $*" >&2; exit 99 ;;
+esac
+"""
 
 # The fake agent-session serves one canned `list` document per scenario.
 FAKE_AGENT_SESSION = """#!/bin/sh
 if [ "$1" = list ]; then
   cat "$SESSION_LIST"
+fi
+"""
+
+# A fake agent-session whose list call never answers: the enumeration timeout
+# must degrade to the one-time warning (#615 review).
+STALLED_AGENT_SESSION = """#!/bin/sh
+if [ "$1" = list ]; then
+  exec sleep 30
 fi
 """
 
@@ -94,6 +165,7 @@ AGENT_HOOK_POLICY="$HOME/agent-hook-policy.toml"
 AGENT_HOOK_STATE_DIR="$HOME/agent-hook-state"
 ALLOW_INCOMPATIBLE_HOOK_SESSIONS="$3"
 APPLY=1
+preflight_session_hook_compat "$4"
 sync_agent_hook_policy
 """
 
@@ -112,6 +184,21 @@ def session(session_id: str, *, status: str = "running", bundle=None, report_bun
     return row
 
 
+def bundle_hook(name: str, root: Path) -> str:
+    path = write_executable(root / "bundles" / name / "agent-hook", BUNDLE_HOOKS[name])
+    return str(path)
+
+
+def trusted_roots_env(base: Path, *, with_bundles: bool) -> str:
+    # The fixture bundles live outside every default trust prefix, so the
+    # tests pin them through AGENT_RUNTIME_TRUSTED_CLI_ROOT — the same
+    # override the preflight's trust resolution honors.
+    if not with_bundles:
+        return ""
+    dirs = sorted((base / "bundles").glob("*/agent-hook"))
+    return os.pathsep.join(os.path.realpath(path.parent) for path in dirs)
+
+
 class SyncSessionHookCompatTests(unittest.TestCase):
     def run_sync(
         self,
@@ -120,6 +207,10 @@ class SyncSessionHookCompatTests(unittest.TestCase):
         allow: str = "0",
         with_agent_session: bool = True,
         root: Path,
+        mode: str = "enforce",
+        compat_timeout: str | None = None,
+        agent_session_body: str = FAKE_AGENT_SESSION,
+        extra_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         base = root
         home = base / "home"
@@ -134,7 +225,7 @@ class SyncSessionHookCompatTests(unittest.TestCase):
 
         write_executable(selected / "agent-hook", LOCAL_HOOK)
         if with_agent_session:
-            write_executable(selected / "agent-session", FAKE_AGENT_SESSION)
+            write_executable(selected / "agent-session", agent_session_body)
 
         list_path = base / "session-list.json"
         list_path.write_text(
@@ -149,10 +240,14 @@ class SyncSessionHookCompatTests(unittest.TestCase):
             XDG_DATA_HOME=str(base / "data"),
             XDG_STATE_HOME=str(base / "state"),
             AGENT_SESSION_BIN=str(selected / "agent-session") if with_agent_session else "",
-            AGENT_RUNTIME_TRUSTED_CLI_ROOT="",
+            AGENT_RUNTIME_TRUSTED_CLI_ROOT=trusted_roots_env(base, with_bundles=with_agent_session),
             AGENT_RUNTIME_PYTHON=sys.executable,
             SESSION_LIST=str(list_path),
         )
+        if compat_timeout is not None:
+            env["AGENT_RUNTIME_HOOK_COMPAT_TIMEOUT"] = compat_timeout
+        if extra_env:
+            env.update(extra_env)
         if not with_agent_session:
             # A host with the hook but no agent-session: the pair selector
             # falls back to the PATH hook, whose directory has no sibling.
@@ -166,18 +261,15 @@ class SyncSessionHookCompatTests(unittest.TestCase):
             os.symlink(selected / "agent-hook", bin_dir / "agent-hook")
             env["PATH"] = str(bin_dir)
         return subprocess.run(
-            ["bash", "-c", SYNC_SCRIPT, "bash", str(SYNC), str(source), allow],
+            ["bash", "-c", SYNC_SCRIPT, "bash", str(SYNC), str(source), allow, mode],
             env=env, text=True, capture_output=True, check=False, timeout=120,
         )
-
-    def bundle(self, name: str, root: Path) -> str:
-        return str(write_executable(root / "bundles" / name / "agent-hook", BUNDLE_HOOKS[name]))
 
     def test_compatible_bundle_is_probed_and_policy_applies(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
-            compatible = self.bundle("compatible", base)
-            refusing = self.bundle("refusing", base)
+            compatible = bundle_hook("compatible", base)
+            refusing = bundle_hook("refusing", base)
             rows = [
                 session("session-live", bundle={"version": "1.47.20", "agent_hook": compatible}),
                 # A stopped session is not running and must not be checked.
@@ -194,10 +286,10 @@ class SyncSessionHookCompatTests(unittest.TestCase):
     def test_refusing_bundle_stops_apply_before_any_write(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
-            refusing = self.bundle("refusing", base)
+            refusing = bundle_hook("refusing", base)
             rows = [session("session-old", bundle={"version": "1.47.14", "agent_hook": refusing})]
             result = self.run_sync(rows=rows, root=base)
-            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.returncode, 1, result.stderr)
             self.assertFalse((base / "home/agent-hook-policy.toml").exists())
             self.assertFalse((base / "home/agent-hook-config.toml").exists())
             self.assertIn("session-old", result.stderr)
@@ -207,20 +299,32 @@ class SyncSessionHookCompatTests(unittest.TestCase):
     def test_bundle_that_passes_validate_but_refuses_the_probe_stops_apply(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
-            budget = self.bundle("budget", base)
+            budget = bundle_hook("budget", base)
             rows = [session("session-budget", bundle={"version": "1.47.19", "agent_hook": budget})]
             result = self.run_sync(rows=rows, root=base)
-            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.returncode, 1, result.stderr)
             self.assertFalse((base / "home/agent-hook-policy.toml").exists())
             self.assertFalse((base / "home/agent-hook-config.toml").exists())
             self.assertIn("session-budget", result.stderr)
             self.assertIn("1.47.19", result.stderr)
             self.assertIn("dispatch-child-budget-exceeded", result.stderr)
 
+    def test_inconclusive_group_does_not_hide_a_later_budget_refusal(self) -> None:
+        # #615 review: the codex groups are inconclusive and the claude group
+        # breaches the budget; the confirmed refusal takes precedence.
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            mixed = bundle_hook("mixed", base)
+            rows = [session("session-mixed", bundle={"version": "1.47.19", "agent_hook": mixed})]
+            result = self.run_sync(rows=rows, root=base)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("dispatch budget exceeded for claude/Bash", result.stderr)
+            self.assertIn("sessions=1 compatible=0 unknown=0 incompatible=1", result.stdout)
+
     def test_unknown_bundle_is_listed_and_not_counted_compatible(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
-            compatible = self.bundle("compatible", base)
+            compatible = bundle_hook("compatible", base)
             rows = [
                 session("session-known", bundle={"version": "1.47.20", "agent_hook": compatible}),
                 session("session-unknown", bundle=None),
@@ -233,10 +337,45 @@ class SyncSessionHookCompatTests(unittest.TestCase):
             # The unknown session is never counted as compatible.
             self.assertIn("sessions=2 compatible=1 unknown=1", result.stdout)
 
+    def test_untrusted_bundle_executable_is_listed_unknown_and_never_invoked(self) -> None:
+        # #615 review: a listing that names an executable outside a trusted
+        # nils-cli installation must not hand the sync's environment to it.
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            marker = base / "invocations.log"
+            untrusted = write_executable(base / "outside" / "agent-hook", UNTRUSTED_HOOK)
+            rows = [session("session-odd", bundle={"version": "1.47.20", "agent_hook": str(untrusted)})]
+            result = self.run_sync(
+                rows=rows, root=base,
+                extra_env={"INVOCATION_MARKER": str(marker)},
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("not in a trusted nils-cli installation", result.stdout)
+            self.assertIn("sessions=1 compatible=0 unknown=1 incompatible=0", result.stdout)
+            self.assertFalse(marker.exists(), result.stdout + result.stderr)
+
+    def test_preflight_stages_the_same_bytes_the_writer_publishes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            capture = base / "captured-policy.toml"
+            capturing = write_executable(
+                base / "bundles" / "capturing" / "agent-hook", CAPTURING_HOOK
+            )
+            rows = [session("session-cap", bundle={"version": "1.47.20", "agent_hook": str(capturing)})]
+            result = self.run_sync(
+                rows=rows, root=base,
+                extra_env={"CAPTURE_POLICY": str(capture)},
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            published = (base / "home" / "agent-hook-policy.toml").read_bytes()
+            self.assertEqual(capture.read_bytes(), published)
+            # The runner-marker transformation is part of both computations.
+            self.assertIn(b"python_runner = true", published)
+
     def test_allow_option_continues_and_still_lists_sessions(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
-            refusing = self.bundle("refusing", base)
+            refusing = bundle_hook("refusing", base)
             rows = [session("session-old", bundle={"version": "1.47.14", "agent_hook": refusing})]
             result = self.run_sync(rows=rows, allow="1", root=base)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -244,6 +383,58 @@ class SyncSessionHookCompatTests(unittest.TestCase):
             output = result.stdout + result.stderr
             self.assertIn("session-old", output)
             self.assertIn("1.47.14", output)
+
+    def test_removal_mode_lists_refusal_and_skips_publication(self) -> None:
+        # #615 review: removal is the recovery path. A refusal exits 10 with
+        # the listing so the caller skips the publication and continues.
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            refusing = bundle_hook("refusing", base)
+            rows = [session("session-old", bundle={"version": "1.47.14", "agent_hook": refusing})]
+            result = self.run_sync(rows=rows, root=base, mode="removal")
+            self.assertEqual(result.returncode, 10, result.stderr)
+            self.assertFalse((base / "home/agent-hook-policy.toml").exists())
+            self.assertIn("session-old", result.stderr)
+            self.assertIn("1.47.14", result.stderr)
+            self.assertIn("removing the ingress with the current policy", result.stderr)
+
+    def test_removal_mode_with_allow_flag_publishes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            refusing = bundle_hook("refusing", base)
+            rows = [session("session-old", bundle={"version": "1.47.14", "agent_hook": refusing})]
+            result = self.run_sync(rows=rows, allow="1", root=base, mode="removal")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((base / "home/agent-hook-policy.toml").is_file())
+
+    def test_stalled_probe_is_unknown_and_never_compatible(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            stalled = bundle_hook("stalled", base)
+            rows = [session("session-stall", bundle={"version": "1.47.19", "agent_hook": stalled})]
+            result = self.run_sync(rows=rows, root=base, compat_timeout="2")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("validate timed out", result.stdout)
+            self.assertIn("sessions=1 compatible=0 unknown=1 incompatible=0", result.stdout)
+            self.assertTrue((base / "home/agent-hook-policy.toml").is_file())
+
+    def test_stalled_list_call_warns_once_and_continues(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            compatible = bundle_hook("compatible", base)
+            rows = [session("session-live", bundle={"version": "1.47.20", "agent_hook": compatible})]
+            result = self.run_sync(
+                rows=rows, root=base, compat_timeout="2",
+                agent_session_body=STALLED_AGENT_SESSION,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            warnings = [
+                line for line in result.stderr.splitlines()
+                if "running-session hook compatibility check" in line
+            ]
+            self.assertEqual(len(warnings), 1, result.stderr)
+            self.assertIn("agent-session list timed out", warnings[0])
+            self.assertTrue((base / "home/agent-hook-policy.toml").is_file())
 
     def test_missing_agent_session_warns_once_and_sync_continues(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -288,6 +479,178 @@ class SyncSessionHookCompatTests(unittest.TestCase):
             ["bash", str(SYNC), "--help"], text=True, capture_output=True, check=True,
         ).stdout
         self.assertIn("--allow-incompatible-hook-sessions", help_text)
+
+
+# Drives the real main() with every live-write step stubbed to a sentinel
+# recorder, so a refusal through the full --apply flow proves the preflight
+# ran before the first write to a live home (#615 review).
+MAIN_DRIVER = r"""
+SYNC_RUNTIME_SURFACES_LIB=1 . "$1"
+record() { mkdir -p "$SENTINEL_DIR"; : > "$SENTINEL_DIR/$1"; }
+require_commands() { :; }
+resolve_source_root() { SOURCE_ROOT="$SOURCE_FIXTURE"; }
+resolve_agent_hook_paths() {
+  AGENT_HOOK_EXECUTABLE="$EXEC_FIXTURE"
+  AGENT_HOOK_CONFIG="$LIVE_HOME/agent-hook-config.toml"
+  AGENT_HOOK_POLICY="$LIVE_HOME/agent-hook-policy.toml"
+  AGENT_HOOK_STATE_DIR="$LIVE_HOME/agent-hook-state"
+}
+validate_live_sync_source_root() { :; }
+verify_nils_cli_version_alignment() { return 0; }
+preflight_codex_notice_setter() { :; }
+pull_source() { :; }
+check_source_counts() { :; }
+preflight_selected_product_activation() { :; }
+render_home_prompt_base() { record render-home-prompt-base; }
+render_home_prompt_product() { record "render-home-prompt-product-$1"; }
+ensure_home_prompt() {
+  record "ensure-home-prompt-$1"
+  mkdir -p "$LIVE_HOME/home-prompt"
+  printf 'published\n' > "$LIVE_HOME/home-prompt/AGENTS.md"
+}
+render_product() { record "render-product-$1"; }
+reset_codex_managed_agents_root() {
+  record "reset-codex-$1"
+  ln -sfn "$LIVE_HOME/home-prompt/AGENTS.md" "$LIVE_HOME/codex-agents"
+  return 0
+}
+sync_agent_hook_handlers() { record "handlers-$1-args$#"; return 0; }
+sync_agent_hook_policy() { record policy-writer; }
+prepare_agent_hook_cutover() { record "cutover-prepare-$1"; }
+sync_product_activation() { record "activation-$1"; return 0; }
+complete_agent_hook_cutover() { record "cutover-complete-$1"; }
+install_product() { record "install-$1"; return 0; }
+prune_product() { record "prune-$1"; return 0; }
+rollback_agent_hook_cutover() { record "rollback-$1"; }
+run_verification() { record verification; }
+print_summary() { record summary; }
+remove_agent_hook_cutover() { record "remove-cutover-$1"; return 0; }
+main $DRIVER_ARGS
+"""
+
+
+class FullFlowRefusalTests(unittest.TestCase):
+    def live_snapshot(self, live: Path) -> dict[str, str]:
+        entries: dict[str, str] = {}
+        for path in sorted(live.rglob("*")):
+            relative = str(path.relative_to(live))
+            if path.is_symlink():
+                entries[relative] = "symlink:" + os.readlink(path)
+            elif path.is_file():
+                entries[relative] = "file:" + hashlib.sha256(path.read_bytes()).hexdigest()
+            elif path.is_dir():
+                entries[relative] = "dir"
+        return entries
+
+    def run_main(
+        self,
+        *,
+        rows: list[dict],
+        root: Path,
+        driver_args: str,
+        trusted_root: str,
+    ) -> tuple[subprocess.CompletedProcess[str], Path, Path, dict[str, str]]:
+        base = root
+        live = base / "live"
+        # A previously synced host: prompt, agents symlink and handler dir.
+        (live / ".codex" / "handlers").mkdir(parents=True)
+        (live / ".codex" / "AGENTS.md").write_text("previous prompt\n", encoding="utf-8")
+        os.symlink("../AGENTS.md", live / ".codex/agents")
+        (live / ".codex" / "handlers" / "old.py").write_text("# old\n", encoding="utf-8")
+        sentinel = base / "sentinels"
+
+        source = base / "source"
+        policy_source = source / "core/policies/agent-hook/runtime-kit-v1.toml"
+        policy_source.parent.mkdir(parents=True, exist_ok=True)
+        policy_source.write_text(POLICY, encoding="utf-8")
+
+        selected = base / "selected"
+        write_executable(selected / "agent-hook", LOCAL_HOOK)
+        write_executable(selected / "agent-session", FAKE_AGENT_SESSION)
+
+        list_path = base / "session-list.json"
+        list_path.write_text(
+            json.dumps({"schema_version": "cli.agent-session.list.v1", "ok": True, "data": rows}),
+            encoding="utf-8",
+        )
+
+        env = os.environ.copy()
+        env.update(
+            HOME=str(live),
+            CODEX_HOME=str(live / ".codex"),
+            XDG_CONFIG_HOME=str(base / "config"),
+            XDG_DATA_HOME=str(base / "data"),
+            XDG_STATE_HOME=str(base / "state"),
+            AGENT_RUNTIME_PYTHON=sys.executable,
+            AGENT_RUNTIME_TRUSTED_CLI_ROOT=trusted_root,
+            SESSION_LIST=str(list_path),
+            SENTINEL_DIR=str(sentinel),
+            LIVE_HOME=str(live),
+            SOURCE_FIXTURE=str(source),
+            EXEC_FIXTURE=str(selected / "agent-hook"),
+            DRIVER_ARGS=driver_args,
+        )
+        before = self.live_snapshot(live)
+        result = subprocess.run(
+            ["bash", "-c", MAIN_DRIVER, "bash", str(SYNC)],
+            env=env, text=True, capture_output=True, check=False, timeout=120,
+        )
+        return result, live, sentinel, before
+
+    def test_refusal_through_main_leaves_the_live_home_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            refusing = bundle_hook("refusing", base)
+            rows = [session("session-old", bundle={"version": "1.47.14", "agent_hook": refusing})]
+            result, live, sentinel, before = self.run_main(
+                rows=rows, root=base,
+                driver_args="--apply --product codex",
+                trusted_root=trusted_roots_env(base, with_bundles=True),
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("session-old", result.stderr)
+            self.assertIn("refuses the new policy", result.stderr)
+            # No live-write step ran: the home prompt, the Codex agents
+            # symlink and the handler directory are exactly as before.
+            self.assertFalse(sentinel.exists(), result.stdout)
+            self.assertEqual(self.live_snapshot(live), before)
+
+    def test_compatible_control_through_main_reaches_the_live_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            compatible = bundle_hook("compatible", base)
+            rows = [session("session-live", bundle={"version": "1.47.20", "agent_hook": compatible})]
+            result, live, sentinel, before = self.run_main(
+                rows=rows, root=base,
+                driver_args="--apply --product codex",
+                trusted_root=trusted_roots_env(base, with_bundles=True),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            recorded = {path.name for path in sentinel.iterdir()}
+            self.assertIn("ensure-home-prompt-codex", recorded)
+            self.assertIn("policy-writer", recorded)
+            self.assertIn("summary", recorded)
+            self.assertNotEqual(self.live_snapshot(live), before)
+
+    def test_refusal_through_the_removal_entry_continues_removal(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            refusing = bundle_hook("refusing", base)
+            rows = [session("session-old", bundle={"version": "1.47.14", "agent_hook": refusing})]
+            result, live, sentinel, before = self.run_main(
+                rows=rows, root=base,
+                driver_args="--apply --agent-hook-remove --product codex",
+                trusted_root=trusted_roots_env(base, with_bundles=True),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("session-old", result.stderr)
+            self.assertIn("removing the ingress with the current policy", result.stderr)
+            recorded = {path.name for path in sentinel.iterdir()}
+            # The ingress removal ran; the incompatible publication did not.
+            self.assertIn("remove-cutover-codex", recorded)
+            self.assertNotIn("policy-writer", recorded)
+            # Removal with the current policy leaves the live home as it was.
+            self.assertEqual(self.live_snapshot(live), before)
 
 
 if __name__ == "__main__":

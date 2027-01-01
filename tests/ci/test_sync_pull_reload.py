@@ -239,12 +239,11 @@ esac
                        'ensure_home_prompt() { mkdir -p "$HOME/.claude"; }\n'
                        "render_product() { :; }\n"
                        "prepare_agent_hook_cutover() { exit 0; }\n"
-                       # Pin the #615 running-session enumeration surface: the
-                       # policy sync probes the agent-session beside its own
-                       # hook, and the fixture-home shim has no sibling, so the
-                       # check warns and skips instead of probing live host
-                       # sessions the way this test's stripped environment
-                       # cannot predict.
+                       # Give the sync a deterministic in-fixture hook. The
+                       # shim has no agent-session sibling, so the #615
+                       # running-session preflight warns and skips instead of
+                       # probing live host sessions the way this test's
+                       # stripped environment cannot predict.
                        "resolve_agent_hook_paths() {\n"
                        "  original_resolve_agent_hook_paths\n"
                        '  resolved_hook="$AGENT_HOOK_EXECUTABLE"\n'

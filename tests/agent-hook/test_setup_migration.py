@@ -641,10 +641,10 @@ while not (root / "finish").exists():
     def policy_sync_shim(self) -> str:
         """A passthrough agent-hook with no agent-session sibling.
 
-        The #615 running-session check enumerates bundles through the
+        The #615 running-session preflight enumerates bundles through the
         agent-session beside the sync's own hook. This shim's directory has
-        none, so the check warns and skips deterministically on every host
-        instead of probing whichever sessions happen to run here.
+        none, so any main-driven preflight warns and skips deterministically
+        on every host instead of probing whichever sessions run here.
         """
         shim = self.root / "policy-sync-hook"
         shim.write_text(f'#!/bin/sh\nexec "{AGENT_HOOK}" "$@"\n', encoding="utf-8")
@@ -726,6 +726,11 @@ verify_nils_cli_version_alignment() { :; }
 preflight_codex_notice_setter() { :; }
 pull_source() { :; }
 check_source_counts() { AGENT_HOOK_EXECUTABLE="$PROBE"; }
+# The running-session preflight (#615) has its own suite
+# (tests/ci/test_sync_session_hook_compat.py). This driver pins the cutover
+# order: the probe snapshots the live handlers at the writer's --version call,
+# which the preflight would consume before handler preparation.
+preflight_session_hook_compat() { :; }
 preflight_selected_product_activation() { :; }
 render_home_prompt_base() { :; }
 render_home_prompt_product() { :; }

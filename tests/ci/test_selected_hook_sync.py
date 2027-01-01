@@ -53,7 +53,7 @@ class SelectedHookSyncTests(unittest.TestCase):
             # rejects a `case` nested inside a command substitution (#439).
             for name in ('agent-session', 'agent-hook'):
                 path = selected / name
-                path.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\ncase "$1" in\n --version) echo "agent-hook 1.46.0";;\n list) printf "{\\"schema_version\\":\\"cli.agent-session.list.v1\\",\\"ok\\":true,\\"data\\":[]}\\n";;\n setup) configured=true; case " $* " in *" --remove "*) configured=false;; esac; printf "{\\"schema_version\\":\\"cli.agent-hook.setup.v1\\",\\"ok\\":true,\\"data\\":{\\"schema_version\\":\\"agent-hook.setup-result.v1\\",\\"plan_digest\\":\\"digest\\",\\"configured\\":%s}}\\n" "$configured";;\n doctor) printf "{\\"schema_version\\":\\"cli.agent-hook.doctor.v1\\",\\"ok\\":true,\\"data\\":[{\\"status\\":\\"converged\\"}]}\\n";;\nesac\n')
+                path.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\ncase "$1" in\n --version) echo "agent-hook 1.46.0";;\n setup) configured=true; case " $* " in *" --remove "*) configured=false;; esac; printf "{\\"schema_version\\":\\"cli.agent-hook.setup.v1\\",\\"ok\\":true,\\"data\\":{\\"schema_version\\":\\"agent-hook.setup-result.v1\\",\\"plan_digest\\":\\"digest\\",\\"configured\\":%s}}\\n" "$configured";;\n doctor) printf "{\\"schema_version\\":\\"cli.agent-hook.doctor.v1\\",\\"ok\\":true,\\"data\\":[{\\"status\\":\\"converged\\"}]}\\n";;\nesac\n')
                 path.chmod(0o755)
             bad = poison / 'agent-hook'
             bad.write_text('#!/bin/sh\necho poison >> "$CALL_LOG"\nexit 99\n')
@@ -73,10 +73,9 @@ SOURCE_ROOT="$2"; APPLY=1; sync_agent_hook_policy; sync_agent_hook_setup codex; 
             # through symlinks), so compare canonical forms.
             self.assertIn(str((selected / 'agent-hook').resolve()), result.stdout)
             calls = log.read_text().splitlines()
-            # The extra call is the policy sync's running-session enumeration
-            # (#615): the empty list above means no bundle gets probed.
-            self.assertEqual(len(calls), 8)
-            self.assertTrue(any(call.startswith("list ") for call in calls))
+            # The running-session probe moved out of the writer into the sync's
+            # preflight (#615), so the writer keeps only --version and validate.
+            self.assertEqual(len(calls), 7)
             self.assertTrue(any(call.startswith("validate ") for call in calls))
             self.assertFalse(any('poison' in call for call in calls))
             self.assertTrue(any('--remove' in call for call in calls))

@@ -166,14 +166,6 @@ entries:
         self.sync("""
             export XDG_CONFIG_HOME="$HOME/config" XDG_DATA_HOME="$HOME/data"
             resolve_agent_hook_paths
-            # Pin the #615 running-session enumeration surface: the policy
-            # sync probes the agent-session beside its own hook, and the
-            # fixture-home shim has no sibling, so the check warns and skips
-            # deterministically instead of probing live host sessions.
-            resolved_hook="$AGENT_HOOK_EXECUTABLE"
-            printf '#!/bin/sh\\nexec "%s" "$@"\\n' "$resolved_hook" > "$HOME/hook-shim"
-            chmod 700 "$HOME/hook-shim"
-            AGENT_HOOK_EXECUTABLE="$HOME/hook-shim"
             sync_agent_hook_policy
             sync_agent_hook_setup codex
         """)
