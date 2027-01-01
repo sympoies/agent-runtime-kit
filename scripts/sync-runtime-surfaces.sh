@@ -46,6 +46,7 @@ AGENT_HOOK_POLICY=""
 AGENT_HOOK_STATE_DIR=""
 AGENT_HOOK_REMOVE=0
 AGENT_HOOK_EXECUTABLE=""
+ALLOW_INCOMPATIBLE_HOOK_SESSIONS=0
 # Claude's builtin agents-md plugin skips AGENTS.md whenever an ancestor holds a
 # CLAUDE.md. Under CLAUDE_CONFIG_DIR, ~/.claude/CLAUDE.md is such an ancestor
 # for every repo under $HOME, so the kit owns this user setting.
@@ -58,7 +59,7 @@ CLAUDE_AGENTS_MD_INSTRUCTION_FILES="claude-md-and-agents-md"
 
 print_help() {
   cat <<EOF
-Usage: $PROG_NAME [--apply] [--agent-hook-remove] [--product codex|claude|both] [--source-root PATH] [--owned-source-root PATH] [--no-pull] [--no-prune] [--no-verify] [--check-home-policy]
+Usage: $PROG_NAME [--apply] [--agent-hook-remove] [--allow-incompatible-hook-sessions] [--product codex|claude|both] [--source-root PATH] [--owned-source-root PATH] [--no-pull] [--no-prune] [--no-verify] [--check-home-policy]
 
 Refresh sympoies/agent-runtime-kit managed runtime surfaces into local Codex and
 Claude runtime homes. This is the daily runtime surface refresh
@@ -76,7 +77,19 @@ Options:
       Remove the agent-hook provider ingress for the selected product instead
       of refreshing runtime surfaces. When a runtime-kit migration snapshot is
       present and provider state has not drifted, restore the exact legacy
-      provider bytes captured before cutover.
+      provider bytes captured before cutover. With --apply, a running-session
+      compatibility refusal here skips the policy publication and still
+      removes the ingress with the current policy.
+  --allow-incompatible-hook-sessions
+      Before --apply touches the live home, the sync probes each distinct
+      running session's reported nils-cli bundle: its agent-hook must resolve
+      into a trusted installation, validate the new policy, and pass the
+      dispatch-budget probes of tests/ci/test_hook_dispatch_budget.py. A
+      refusing bundle stops the apply before any live write and names the
+      session ids and bundle versions. This flag continues anyway; the output
+      still lists the sessions.
+      Sessions whose bundle cannot be determined are listed as unknown and are
+      never counted as compatible.
   --product codex|claude|both
       Limit the refresh to one product. Default: both (Codex + Claude).
   --source-root PATH
@@ -165,6 +178,10 @@ parse_args() {
         ;;
       --agent-hook-remove)
         AGENT_HOOK_REMOVE=1
+        shift
+        ;;
+      --allow-incompatible-hook-sessions)
+        ALLOW_INCOMPATIBLE_HOOK_SESSIONS=1
         shift
         ;;
       --product)
@@ -1511,6 +1528,426 @@ PY
       --state-dir "$AGENT_HOOK_STATE_DIR" \
       --format json
   fi
+}
+
+# Running-session hook compatibility preflight (#615). Runs before an apply
+# writes anything to a live home: it enumerates the running managed sessions'
+# nils-cli bundles and probes each distinct bundle with the staged new policy
+# (validate + the harmless dispatch-budget probes). A refusing bundle stops the
+# apply and names the session ids and bundle versions;
+# --allow-incompatible-hook-sessions continues anyway while still listing.
+# Removal mode treats removal as the recovery path: a refusal instead skips
+# the policy publication (exit 10) and removal continues with the current
+# policy. Bundles that cannot be verified — including hooks outside a trusted
+# nils-cli installation, non-executable files, timed-out or inconclusive
+# probes — are listed as unknown and never counted as compatible.
+preflight_session_hook_compat() {
+  local mode="${1:-enforce}"
+  local source_policy="$SOURCE_ROOT/core/policies/agent-hook/runtime-kit-v1.toml"
+
+  if [ ! -f "$source_policy" ]; then
+    # A missing source policy is the writer's error to report; the preflight
+    # stays out of its way instead of adding a second failure mode.
+    return 0
+  fi
+  print_cmd "${RUNTIME_PYTHON:-python3}" - "$source_policy" "$AGENT_HOOK_POLICY" "$AGENT_HOOK_EXECUTABLE" "$ALLOW_INCOMPATIBLE_HOOK_SESSIONS" "$mode"
+  runtime_python - "$source_policy" "$AGENT_HOOK_POLICY" "$AGENT_HOOK_EXECUTABLE" "$ALLOW_INCOMPATIBLE_HOOK_SESSIONS" "$mode" <<'PY'
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+source_path, policy_path, executable, allow_flag, mode = sys.argv[1:6]
+allow_incompatible_sessions = allow_flag == "1"
+removal = mode == "removal"
+
+def skip_publication(reason):
+    print(
+        "warn: the running-session hook compatibility check could not complete "
+        f"({reason}); skipping the policy publication and removing the ingress "
+        "with the current policy",
+        file=sys.stderr,
+    )
+    raise SystemExit(10)
+
+
+# One shared budget bounds the check, with a separate cap on each call.
+try:
+    CHECK_TIMEOUT_SECONDS = float(os.environ.get("AGENT_RUNTIME_HOOK_COMPAT_TIMEOUT", "120"))
+    if not CHECK_TIMEOUT_SECONDS > 0:
+        raise ValueError(CHECK_TIMEOUT_SECONDS)
+except ValueError:
+    reason = "AGENT_RUNTIME_HOOK_COMPAT_TIMEOUT is not a positive number of seconds"
+    if removal:
+        skip_publication(reason)
+    print(f"warn: {reason}; using 120", file=sys.stderr)
+    CHECK_TIMEOUT_SECONDS = 120.0
+CALL_TIMEOUT_SECONDS = 30.0
+deadline = time.monotonic() + CHECK_TIMEOUT_SECONDS
+
+
+def read_source_policy():
+    """The exact bytes the writer would publish, and nothing else.
+
+    Mirrors the writer-side transformation in sync_agent_hook_policy: agent-hook
+    from nils-cli 1.46.1 supports the runner policy field, and the writer
+    injects `python_runner = true` after the bundle marker before digesting.
+    tests/ci/test_sync_session_hook_compat.py pins the two computations to the
+    same staged bytes.
+    """
+    with open(source_path, "rb") as handle:
+        source = handle.read(1024 * 1024 + 1)
+    if len(source) > 1024 * 1024:
+        raise RuntimeError("agent-hook policy source exceeds 1048576 bytes")
+    completed = subprocess.run(
+        [executable, "--version"],
+        check=True, capture_output=True, timeout=CALL_TIMEOUT_SECONDS,
+        encoding="utf-8",
+    )
+    version = completed.stdout
+    match = re.match(r"agent-hook (\d+)\.(\d+)\.(\d+)(?:\s|$)", version)
+    if not match:
+        raise RuntimeError("unable to determine agent-hook version for policy sync")
+    runner = os.environ.get("AGENT_RUNTIME_HOOK_PYTHON_RUNNER", "1")
+    if runner not in {"0", "1"}:
+        raise RuntimeError("AGENT_RUNTIME_HOOK_PYTHON_RUNNER must be 0 or 1")
+    if tuple(map(int, match.groups())) >= (1, 46, 1) and runner == "1":
+        marker = b'bundle_id = "runtime-kit"\n'
+        if source.count(marker) != 1:
+            raise RuntimeError("agent-hook policy must contain exactly one runtime-kit bundle_id")
+        source = source.replace(marker, marker + b"python_runner = true\n", 1)
+    return source
+
+
+def read_installed_policy():
+    # Read-only comparison: the writer re-validates ownership and permissions
+    # when it publishes, so this only needs the bytes to compare against.
+    try:
+        with open(policy_path, "rb") as handle:
+            return handle.read(1024 * 1024 + 1)
+    except OSError:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Trust vocabulary. Mirrors resolved_trusted_cli() from
+# core/hooks/shared/session-coordination-guard.py and the leaf rule from
+# core/hooks/shared/hook_common.py so a bundle hook is executed only from an
+# independently trusted nils-cli installation (#615 review).
+# ---------------------------------------------------------------------------
+
+def resolves_within_its_directory(lexical, resolved):
+    anchored = os.path.join(
+        os.path.realpath(os.path.dirname(lexical)), os.path.basename(lexical)
+    )
+    return resolved == anchored
+
+
+def default_trusted_installation(lexical, resolved):
+    for prefix in ("/opt/homebrew", "/home/linuxbrew/.linuxbrew", "/usr/local"):
+        cellar = os.path.join(prefix, "Cellar", "nils-cli")
+        # The reported bundle path lives inside the Cellar; a prefix bin entry
+        # that resolves into the same Cellar is the same installation.
+        if os.path.commonpath((resolved, cellar)) == cellar:
+            return True
+        if os.path.dirname(lexical) == os.path.join(prefix, "bin") and resolves_within_its_directory(
+            lexical, resolved
+        ):
+            return True
+    if os.path.dirname(lexical) == "/usr/bin" and resolves_within_its_directory(lexical, resolved):
+        return True
+    home_bin = os.path.realpath(
+        os.path.expanduser(os.path.join("~", ".local", "nils-cli", "bin"))
+    )
+    if os.path.realpath(os.path.dirname(lexical)) == home_bin and resolves_within_its_directory(
+        lexical, resolved
+    ):
+        return True
+    return False
+
+
+def trusted_hook(lexical):
+    if not os.path.isabs(lexical) or os.path.basename(lexical) != "agent-hook":
+        return None
+    resolved = os.path.realpath(lexical)
+    if os.path.basename(resolved) != "agent-hook":
+        return None
+    if default_trusted_installation(lexical, resolved):
+        return resolved
+    # Running sessions can still use a different installed version. Keep the
+    # defaults and add only the exact executable directories named at launch.
+    configured = os.environ.get("AGENT_RUNTIME_TRUSTED_CLI_ROOT", "").strip()
+    for root in configured.split(os.pathsep):
+        if os.path.isabs(root) and os.path.dirname(resolved) == os.path.realpath(root):
+            return resolved
+    return None
+
+
+# Mirrors the probe table of tests/ci/test_hook_dispatch_budget.py: the
+# PreToolUse tool matchers a real session drives constantly, for the products
+# this kit's policy defines.
+PROBE_GROUPS = (
+    ("codex", "Bash"),
+    ("codex", "Write"),
+    ("codex", "Edit"),
+    ("codex", "MultiEdit"),
+    ("claude", "Bash"),
+    ("claude", "Write"),
+    ("claude", "Edit"),
+    ("claude", "MultiEdit"),
+)
+BUDGET_ERROR = "dispatch-child-budget-exceeded"
+
+
+def skip_check(reason, *, failed=False):
+    if failed and removal:
+        skip_publication(reason)
+    print(f"warn: {reason}; skipping the running-session hook compatibility check", file=sys.stderr)
+
+
+def agent_session_sibling():
+    # The bundle's agent-session ships beside its agent-hook (and the list
+    # output's `nils_cli_bundle` points inside the same bundle directory), so
+    # the syncing hook's sibling is the enumeration surface. The syncing
+    # executable is already resolved through the sync's trusted CLI machinery;
+    # enumeration is read-only, so a missing sibling can only lose the check,
+    # never widen what the sync writes.
+    candidate = os.path.join(os.path.dirname(os.path.abspath(executable)), "agent-session")
+    if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+        return candidate
+    return None
+
+
+def parse_envelope(text):
+    try:
+        document = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def error_code(document):
+    error = document.get("error")
+    if isinstance(error, dict) and error.get("code"):
+        return str(error["code"])
+    return "unknown"
+
+
+def probe_bundle(hook, source, digest):
+    """Probe one bundle's agent-hook against the staged new policy.
+
+    Returns ("compatible" | "incompatible" | "unknown", reason). Only a
+    validate refusal or a dispatch-budget breach is a proven incompatibility; a
+    probe that fails for any other reason (including a timeout) proves nothing
+    either way and reports unknown instead of a false green. An inconclusive
+    group does not end the sweep: a later confirmed refusal takes precedence
+    over every unknown (#615 review).
+    """
+    inconclusive = None
+    with tempfile.TemporaryDirectory(prefix="agent-hook-compat-") as temporary:
+        staged_policy = os.path.join(temporary, "policy.toml")
+        with open(staged_policy, "wb") as handle:
+            handle.write(source)
+        config = os.path.join(temporary, "config.toml")
+        with open(config, "w", encoding="utf-8") as handle:
+            handle.write(
+                'schema_version = "agent-hook.config.v1"\n\n'
+                "[policy]\n"
+                f"path = {json.dumps(staged_policy)}\n"
+                f"digest = {json.dumps(digest)}\n"
+            )
+        state = os.path.join(temporary, "state")
+
+        def run(arguments, payload=None):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("check deadline exceeded")
+            completed = subprocess.run(
+                [hook, *arguments, "--config", config, "--state-dir", state, "--format", "json"],
+                input=payload,
+                capture_output=True,
+                encoding="utf-8",
+                check=False,
+                cwd=temporary,
+                env={**os.environ, "AGENT_RUNTIME_KIT_HOOK_PHASE": "budget-probe"},
+                timeout=min(remaining, CALL_TIMEOUT_SECONDS),
+            )
+            return parse_envelope(completed.stdout)
+
+        try:
+            validated = run(["validate"])
+        except (TimeoutError, subprocess.TimeoutExpired):
+            return "unknown", "validate timed out"
+        except (OSError, UnicodeDecodeError) as error:
+            return "unknown", f"validate failed: {error}"
+        if validated is None:
+            return "unknown", "validate produced no JSON envelope"
+        if validated.get("ok") is not True:
+            return "incompatible", f"validate rejected: {error_code(validated)}"
+        for product, tool in PROBE_GROUPS:
+            payload = json.dumps({
+                "hook_event_name": "PreToolUse",
+                "tool_name": tool,
+                "cwd": temporary,
+                "tool_input": {"command": "echo probe", "file_path": "README.md"},
+            })
+            try:
+                probed = run(["dispatch", "--product", product], payload)
+            except (TimeoutError, subprocess.TimeoutExpired):
+                inconclusive = inconclusive or f"dispatch {product}/{tool} timed out"
+                continue
+            except (OSError, UnicodeDecodeError) as error:
+                inconclusive = inconclusive or f"dispatch {product}/{tool} failed: {error}"
+                continue
+            if probed is None:
+                inconclusive = inconclusive or f"dispatch {product}/{tool} produced no JSON envelope"
+                continue
+            if probed.get("ok") is True:
+                continue
+            code = error_code(probed)
+            if code == BUDGET_ERROR:
+                return "incompatible", f"dispatch budget exceeded for {product}/{tool}: {code}"
+            inconclusive = inconclusive or f"dispatch {product}/{tool} inconclusive: {code}"
+    if inconclusive is not None:
+        return "unknown", inconclusive
+    return "compatible", ""
+
+
+def check_running_session_compatibility(source, digest):
+    agent_session = agent_session_sibling()
+    if agent_session is None:
+        skip_check("agent-session is unavailable beside the syncing agent-hook")
+        return
+    try:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("check deadline exceeded")
+        completed = subprocess.run(
+            [agent_session, "list", "--format", "json"],
+            capture_output=True, check=False,
+            encoding="utf-8",
+            timeout=min(remaining, CALL_TIMEOUT_SECONDS),
+        )
+        listed = parse_envelope(completed.stdout) if completed.returncode == 0 else None
+    except (TimeoutError, subprocess.TimeoutExpired):
+        skip_check("agent-session list timed out", failed=True)
+        return
+    except UnicodeDecodeError:
+        listed = None
+    if listed is None or listed.get("ok") is not True or not isinstance(listed.get("data"), list):
+        skip_check("agent-session list failed", failed=True)
+        return
+    sessions = [row for row in listed["data"] if isinstance(row, dict) and row.get("status") == "running"]
+    if not sessions:
+        print("agent-hook session compatibility: no running sessions")
+        return
+    if all("nils_cli_bundle" not in row for row in sessions):
+        skip_check("agent-session does not report session bundles (nils-cli 1.47.19 or newer is required)")
+        return
+
+    bundles = {}
+    unknown = []
+    for row in sessions:
+        session_id = str(row.get("id") or "?")
+        bundle = row.get("nils_cli_bundle")
+        if not isinstance(bundle, dict) or not bundle.get("version") or not bundle.get("agent_hook"):
+            unknown.append(session_id)
+            print(f"agent-hook session compatibility: session {session_id} -> unknown (bundle unknown)")
+            continue
+        hook = str(bundle["agent_hook"])
+        entry = bundles.setdefault(hook, {"version": str(bundle["version"]), "sessions": []})
+        entry["sessions"].append(session_id)
+
+    incompatible = []
+    incompatible_sessions = 0
+    compatible_count = 0
+    for hook in sorted(bundles):
+        entry = bundles[hook]
+        names = ",".join(entry["sessions"])
+        if not (os.path.isfile(hook) and os.access(hook, os.X_OK)):
+            unknown.extend(entry["sessions"])
+            print(f"agent-hook session compatibility: sessions {names} bundle {entry['version']} -> unknown (agent-hook is not executable)")
+            continue
+        resolved = trusted_hook(hook)
+        if resolved is None:
+            # An executable outside a trusted nils-cli installation is not run:
+            # executing a path merely because a listing named it would hand the
+            # sync's environment to an arbitrary binary (#615 review).
+            unknown.extend(entry["sessions"])
+            print(f"agent-hook session compatibility: sessions {names} bundle {entry['version']} -> unknown (agent-hook is not in a trusted nils-cli installation)")
+            continue
+        if deadline - time.monotonic() <= 0:
+            unknown.extend(entry["sessions"])
+            print(f"agent-hook session compatibility: sessions {names} bundle {entry['version']} -> unknown (check deadline exceeded)")
+            continue
+        status, reason = probe_bundle(resolved, source, digest)
+        if status == "compatible":
+            compatible_count += len(entry["sessions"])
+            print(f"agent-hook session compatibility: sessions {names} bundle {entry['version']} -> compatible")
+        elif status == "incompatible":
+            incompatible.append((names, entry["version"], hook, reason))
+            incompatible_sessions += len(entry["sessions"])
+        else:
+            unknown.extend(entry["sessions"])
+            print(f"agent-hook session compatibility: sessions {names} bundle {entry['version']} -> unknown ({reason})")
+
+    print(
+        "agent-hook session compatibility: "
+        f"sessions={len(sessions)} compatible={compatible_count} "
+        f"unknown={len(unknown)} incompatible={incompatible_sessions}"
+    )
+    if not incompatible:
+        return
+    listing = "\n".join(
+        f"  sessions {names} (bundle {version}, {hook}): {reason}"
+        for names, version, hook, reason in incompatible
+    )
+    if allow_incompatible_sessions:
+        print(
+            "warn: continuing because --allow-incompatible-hook-sessions was given; "
+            "the listed sessions may refuse prompts until restarted:\n"
+            f"{listing}",
+            file=sys.stderr,
+        )
+        return
+    if removal:
+        print(
+            "warn: running session agent-hook refuses the new policy; skipping the "
+            "policy publication and removing the ingress with the current policy:\n"
+            f"{listing}",
+            file=sys.stderr,
+        )
+        raise SystemExit(10)
+    print(f"error: running session agent-hook refuses the new policy:\n{listing}", file=sys.stderr)
+    print(
+        "error: re-run with --allow-incompatible-hook-sessions to write the policy "
+        "anyway; the listed sessions may refuse prompts until restarted",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+
+
+def run_compatibility_check():
+    source_bytes = read_source_policy()
+    digest = "sha256:" + hashlib.sha256(source_bytes).hexdigest()
+    if read_installed_policy() == source_bytes:
+        # Only a changed policy can break a session; an unchanged one is already
+        # served by every running bundle.
+        raise SystemExit(0)
+    check_running_session_compatibility(source_bytes, digest)
+
+
+try:
+    run_compatibility_check()
+except Exception as error:
+    if removal:
+        skip_publication(error)
+    raise SystemExit(str(error))
+PY
 }
 
 agent_hook_setup_json_value() {
@@ -3334,6 +3771,12 @@ main() {
 
   pull_source "$@"
   check_source_counts
+  if [ "$APPLY" = "1" ] && [ "$AGENT_HOOK_REMOVE" = "0" ]; then
+    # Name every running session the new policy would break before any live
+    # home write (#615). Under errexit a refusal exits here, so the host keeps
+    # the old policy, the old prompt and the old handlers.
+    preflight_session_hook_compat enforce
+  fi
   if [ "$AGENT_HOOK_REMOVE" = "1" ] && [ "$APPLY" = "1" ]; then
     # Removal can refuse after publication, leaving the ingress active.
     local removal_policy_ready=1
@@ -3345,7 +3788,17 @@ main() {
       fi
     done
     if [ "$removal_policy_ready" = "1" ]; then
-      sync_agent_hook_policy
+      # Removal is the recovery path: a refusal must not block it. List the
+      # affected sessions, skip an incompatible publication, and continue
+      # removal with the current policy (#615 review).
+      if preflight_session_hook_compat removal; then
+        sync_agent_hook_policy
+      else
+        status=$?
+        if [ "$status" -ne 10 ]; then
+          warn "running-session hook compatibility check failed (status $status), skipping the policy publication and removing the ingress with the current policy"
+        fi
+      fi
     fi
   elif [ "$APPLY" = "0" ]; then
     sync_agent_hook_policy

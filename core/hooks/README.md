@@ -441,9 +441,10 @@ Homebrew links must resolve under that prefix's `Cellar/nils-cli` package,
 while `/usr/bin` and the per-user root hold regular files and so must resolve to
 themselves. Any other installation requires an explicit launch-time
 `AGENT_RUNTIME_TRUSTED_CLI_ROOT`, which narrows trust to exactly the roots it
-names; repository-local candidates are always rejected. These hooks are mechanical guardrails, not a security sandbox: the
-product launch environment, managed runtime home, and an explicit trusted-root
-override remain host trust boundaries.
+names. The hooks always reject repository-local candidates. The sync preflight
+described below uses a separate rule for bundles of running sessions.
+The product launch environment, managed runtime home, and explicit trusted
+roots remain host trust boundaries.
 
 ## Command context
 
@@ -966,6 +967,33 @@ authoritative. The internal exact lease does not make raw or caller-controlled
 digest-pinned policy and delegates provider registration to `agent-hook setup`.
 Codex registry writes run before the final setup reconciliation. Claude
 settings updates preserve the provider's hook groups.
+
+A running session keeps the nils-cli bundle it started with, so before an
+apply touches the live home the sync runs a compatibility preflight: it
+enumerates the running sessions and probes each distinct bundle whose
+`agent-hook` resolves into a trusted nils-cli installation, which must
+validate the new policy and pass the dispatch-budget probes of
+`tests/ci/test_hook_dispatch_budget.py`. A refusing bundle stops the apply
+before any live write and names the session ids and bundle versions;
+`--allow-incompatible-hook-sessions` continues anyway and still lists them.
+
+Only for these bundle probes, `AGENT_RUNTIME_TRUSTED_CLI_ROOT` adds the
+exact executable directories it names to the default managed and system
+locations. An older version in a supported Homebrew prefix's
+`Cellar/nils-cli` remains eligible even when the variable names only the
+package `bin` directory or the current version. Both the reported name and
+the resolved target must be `agent-hook`. The sync runs the resolved file
+only if it belongs to a trusted installation.
+
+All probes share one deadline. A missing or untrusted executable, a timeout,
+an execution error, or undecodable output leaves the affected sessions
+unknown. Only successful validation and dispatch probes count as compatible.
+A host without a bundle-reporting `agent-session` warns once and continues.
+
+During `--agent-hook-remove --apply`, a refusal without the override or a
+failure of the preflight itself triggers a warning. The sync skips policy
+publication and removes the ingress with the current policy. An unknown
+bundle alone does not prevent publication.
 
 The installed policy enables the shared Python runner with agent-hook 1.46.1
 and newer; older versions retain standalone handlers. To restore standalone

@@ -73,6 +73,8 @@ SOURCE_ROOT="$2"; APPLY=1; sync_agent_hook_policy; sync_agent_hook_setup codex; 
             # through symlinks), so compare canonical forms.
             self.assertIn(str((selected / 'agent-hook').resolve()), result.stdout)
             calls = log.read_text().splitlines()
+            # The running-session probe moved out of the writer into the sync's
+            # preflight (#615), so the writer keeps only --version and validate.
             self.assertEqual(len(calls), 7)
             self.assertTrue(any(call.startswith("validate ") for call in calls))
             self.assertFalse(any('poison' in call for call in calls))

@@ -225,6 +225,12 @@ esac
             script = (ROOT / "scripts/sync-runtime-surfaces.sh").read_text()
             guard = 'if [ "${SYNC_RUNTIME_SURFACES_LIB:-0}" != "1" ]; then'
             self.assertEqual(script.count(guard), 1)
+            self.assertEqual(script.count("resolve_agent_hook_paths() {"), 1)
+            script = script.replace(
+                "resolve_agent_hook_paths() {",
+                "original_resolve_agent_hook_paths() {",
+                1,
+            )
             (upstream / "scripts/sync-runtime-surfaces.sh").write_text(script.replace(
                 guard, "check_source_counts() { :; }\n"
                        "preflight_selected_product_activation() { :; }\n"
@@ -232,7 +238,19 @@ esac
                        "render_home_prompt_product() { :; }\n"
                        'ensure_home_prompt() { mkdir -p "$HOME/.claude"; }\n'
                        "render_product() { :; }\n"
-                       "prepare_agent_hook_cutover() { exit 0; }\n" + guard))
+                       "prepare_agent_hook_cutover() { exit 0; }\n"
+                       # Give the sync a deterministic in-fixture hook. The
+                       # shim has no agent-session sibling, so the #615
+                       # running-session preflight warns and skips instead of
+                       # probing live host sessions the way this test's
+                       # stripped environment cannot predict.
+                       "resolve_agent_hook_paths() {\n"
+                       "  original_resolve_agent_hook_paths\n"
+                       '  resolved_hook="$AGENT_HOOK_EXECUTABLE"\n'
+                       '  printf \'#!/bin/sh\\nexec "%s" "$@"\\n\' "$resolved_hook" > "$HOME/hook-shim"\n'
+                       '  chmod 700 "$HOME/hook-shim"\n'
+                       '  AGENT_HOOK_EXECUTABLE="$HOME/hook-shim"\n'
+                       "}\n" + guard))
             pin = upstream / "docs/source/nils-cli-pin.yaml"
             pin.parent.mkdir(parents=True)
             shutil.copy(ROOT / "docs/source/nils-cli-pin.yaml", pin)
