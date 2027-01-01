@@ -121,8 +121,9 @@ a uniform shape:
   `targets/claude/link-map.yaml` for reporting; same pattern for meta,
   media, conversation, issue, code-review, pr, and dispatch).
 - Schema: `manifests/product-capabilities.yaml` names
-  `core/docs/schemas/claude-plugin.schema.json` as `schema_ref`, but that file
-  is not in the repository and no gate validates `plugin.json` against it
+  `core/docs/schemas/claude-plugin.schema.json` as `schema_ref`. The field is
+  reserved by owner decision: the file is not in the repository and need not
+  exist, and no gate validates `plugin.json` against it
   ([#279](https://github.com/sympoies/agent-runtime-kit/issues/279)).
 - Acceptance lane: drift audit reports documented Codex/Claude plugin-manifest
   field differences (`intentional-difference` class, CI position 7); the
@@ -382,7 +383,8 @@ Positions are the `scripts/ci/all.sh` positions listed in
   consistency gate.
 - Position 7 — **`agent-runtime audit-drift` + fixtures** — drift audit gate
   (reports documented Codex/Claude plugin-manifest field differences; no gate
-  validates against a Claude plugin JSON schema,
+  validates against a Claude plugin JSON schema — `schema_ref` is reserved and
+  its named file need not exist,
   [#279](https://github.com/sympoies/agent-runtime-kit/issues/279)).
 - Position 8 — surface manifest acceptance executes **runtime-smoke
   convergence mode** from `manifests/surfaces.yaml`; it proves a portable

@@ -58,9 +58,9 @@ products:
     nested_skill_support: true
     plugin_manifest:
       # Claude DOES load `.claude-plugin/plugin.json` at runtime through its
-      # plugin loader. Drift audit may compare against Claude's published
-      # plugin manifest contract when it stabilises; until then the local
-      # schema is the contract.
+      # plugin loader. No gate validates the manifest against a local schema;
+      # `schema_ref` is reserved and its named file need not exist
+      # (sympoies/agent-runtime-kit#279).
       path_pattern: "${CLAUDE_PLUGIN_ROOT}/<plugin>/.claude-plugin/plugin.json"
       loaded_at_runtime: true
       schema_ref: "core/docs/schemas/claude-plugin.schema.json"
