@@ -211,6 +211,7 @@ class SyncSessionHookCompatTests(unittest.TestCase):
         compat_timeout: str | None = None,
         agent_session_body: str = FAKE_AGENT_SESSION,
         selected_hook_body: str = LOCAL_HOOK,
+        sync: Path | None = None,
         extra_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         base = root
@@ -262,7 +263,7 @@ class SyncSessionHookCompatTests(unittest.TestCase):
             os.symlink(selected / "agent-hook", bin_dir / "agent-hook")
             env["PATH"] = str(bin_dir)
         return subprocess.run(
-            ["bash", "-c", SYNC_SCRIPT, "bash", str(SYNC), str(source), allow, mode],
+            ["bash", "-c", SYNC_SCRIPT, "bash", str(sync or SYNC), str(source), allow, mode],
             env=env, text=True, capture_output=True, check=False, timeout=120,
         )
 
@@ -398,6 +399,51 @@ class SyncSessionHookCompatTests(unittest.TestCase):
             self.assertIn("not in a trusted nils-cli installation", result.stdout)
             self.assertFalse(marker.exists(), result.stdout + result.stderr)
 
+    def test_alias_and_nested_program_in_configured_bin_are_never_invoked(self) -> None:
+        for name in ("alias", "nested/agent-hook"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
+                base = Path(temporary)
+                marker = base / "invocations.log"
+                root = base / "bin"
+                tool = root / name
+                if name == "alias":
+                    tool.symlink_to(write_executable(root / "agent-hook", UNTRUSTED_HOOK))
+                else:
+                    write_executable(tool, UNTRUSTED_HOOK)
+                result = self.run_sync(
+                    rows=[session("odd", bundle={"version": "1.47.20", "agent_hook": str(tool)})],
+                    root=base,
+                    extra_env={"INVOCATION_MARKER": str(marker), "AGENT_RUNTIME_TRUSTED_CLI_ROOT": str(root)},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(marker.exists(), result.stdout)
+                self.assertIn("sessions=1 compatible=0 unknown=1 incompatible=0", result.stdout)
+
+    def test_versioned_refusal_with_only_package_bin_or_current_bin_configured(self) -> None:
+        for directory in ("bin", "Cellar/nils-cli/1.47.20", "Cellar/nils-cli/1.47.20/bin"):
+            with self.subTest(root=directory), tempfile.TemporaryDirectory() as temporary:
+                base = Path(temporary).resolve()
+                prefix = base / "brew"
+                cellar = prefix / "Cellar/nils-cli"
+                current = write_executable(cellar / "1.47.20/bin/agent-hook", BUNDLE_HOOKS["compatible"])
+                (prefix / "bin").mkdir()
+                (prefix / "bin/agent-hook").symlink_to(current)
+                old = write_executable(cellar / "1.47.16/bin/agent-hook", BUNDLE_HOOKS["refusing"])
+                # Relocate a built-in prefix in a fixture copy, keeping the real
+                # installation and the launch environment out of the test.
+                sync = base / SYNC.name
+                (base / "lib").symlink_to(SYNC.parent / "lib")
+                sync.write_text(SYNC.read_text().replace('"/opt/homebrew"', json.dumps(str(prefix))))
+                result = self.run_sync(
+                    rows=[session("older", bundle={"version": "1.47.16", "agent_hook": str(old)})],
+                    root=base, sync=sync,
+                    extra_env={"AGENT_RUNTIME_TRUSTED_CLI_ROOT": str(prefix / directory)},
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("sessions older (bundle 1.47.16", result.stderr)
+                self.assertIn("handler-id-unsupported", result.stderr)
+                self.assertFalse((base / "home/agent-hook-policy.toml").exists())
+
     def test_trusted_root_adds_to_defaults_instead_of_replacing_them(self) -> None:
         # #615 review F6: a narrowed AGENT_RUNTIME_TRUSTED_CLI_ROOT (managed
         # panes can set it) must not turn a default-installation bundle into
@@ -443,12 +489,26 @@ class SyncSessionHookCompatTests(unittest.TestCase):
             base = Path(temporary)
             compatible = bundle_hook("compatible", base)
             rows = [session("session-live", bundle={"version": "1.47.20", "agent_hook": compatible})]
-            result = self.run_sync(
-                rows=rows, root=base, mode="removal", agent_session_body=body,
-            )
+            result = self.run_sync(rows=rows, root=base, agent_session_body=body)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("agent-session list failed", result.stderr)
             self.assertTrue((base / "home/agent-hook-policy.toml").is_file())
+
+            removal = base / "removal"
+            result = self.run_sync(rows=[], root=removal, mode="removal", agent_session_body=body)
+            self.assertEqual(result.returncode, 10, result.stderr)
+            self.assertIn("agent-session list failed", result.stderr)
+            self.assertIn("skipping the policy publication", result.stderr)
+            self.assertFalse((removal / "home/agent-hook-policy.toml").exists())
+
+    def test_malformed_timeout_skips_publication_in_removal(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            result = self.run_sync(rows=[], root=base, mode="removal", compat_timeout="2m")
+            self.assertEqual(result.returncode, 10, result.stderr)
+            self.assertIn("AGENT_RUNTIME_HOOK_COMPAT_TIMEOUT", result.stderr)
+            self.assertIn("skipping the policy publication", result.stderr)
+            self.assertFalse((base / "home/agent-hook-policy.toml").exists())
 
     def test_unusable_sync_hook_does_not_block_removal(self) -> None:
         # #615 review F5: an unusable syncing hook (here: --version fails)
@@ -667,6 +727,7 @@ class FullFlowRefusalTests(unittest.TestCase):
         root: Path,
         driver_args: str,
         trusted_root: str,
+        driver: str = MAIN_DRIVER,
     ) -> tuple[subprocess.CompletedProcess[str], Path, Path, dict[str, str]]:
         base = root
         live = base / "live"
@@ -710,7 +771,7 @@ class FullFlowRefusalTests(unittest.TestCase):
         )
         before = self.live_snapshot(live)
         result = subprocess.run(
-            ["bash", "-c", MAIN_DRIVER, "bash", str(SYNC)],
+            ["bash", "-c", driver, "bash", str(SYNC)],
             env=env, text=True, capture_output=True, check=False, timeout=120,
         )
         return result, live, sentinel, before
@@ -749,6 +810,55 @@ class FullFlowRefusalTests(unittest.TestCase):
             self.assertIn("policy-writer", recorded)
             self.assertIn("summary", recorded)
             self.assertNotEqual(self.live_snapshot(live), before)
+
+    def test_bundle_errors_are_unknown_in_apply_and_removal(self) -> None:
+        # A lossy decode would leave a valid success envelope.
+        invalid_output = r"""#!/bin/sh
+if [ "$1" = "%s" ]; then
+  printf '{"ok":true,"message":"\377"}\n'
+else
+  echo '{"ok":true}'
+fi
+"""
+        for phase, body in (
+            ("exec", "invalid executable format\n"),
+            ("validate", invalid_output % "validate"),
+            ("dispatch", invalid_output % "dispatch"),
+        ):
+            for removal in (False, True):
+                with self.subTest(phase=phase, removal=removal), tempfile.TemporaryDirectory() as temporary:
+                    base = Path(temporary)
+                    broken = write_executable(base / "bundles/broken/agent-hook", body)
+                    rows = [
+                        session("broken", bundle={"version": "1.47.16", "agent_hook": str(broken)}),
+                        session("good", bundle={"version": "1.47.20", "agent_hook": bundle_hook("compatible", base)}),
+                    ]
+                    result, _, sentinel, _ = self.run_main(
+                        rows=rows, root=base,
+                        driver_args="--apply --product codex" + (" --agent-hook-remove" if removal else ""),
+                        trusted_root=trusted_roots_env(base, with_bundles=True),
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("sessions broken bundle 1.47.16 -> unknown", result.stdout)
+                    self.assertIn("sessions=2 compatible=1 unknown=1 incompatible=0", result.stdout)
+                    self.assertTrue((sentinel / "policy-writer").exists())
+                    if removal:
+                        self.assertTrue((sentinel / "remove-cutover-codex").exists())
+
+    def test_removal_survives_failure_to_launch_preflight(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            # A launcher error cannot reach the embedded Python exception handler.
+            driver = MAIN_DRIVER.replace("main $DRIVER_ARGS", "runtime_python() { return 73; }\nmain $DRIVER_ARGS")
+            result, live, sentinel, before = self.run_main(
+                rows=[], root=Path(temporary), driver_args="--apply --agent-hook-remove --product codex",
+                trusted_root="", driver=driver,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("warn:", result.stderr)
+            self.assertIn("73", result.stderr)
+            self.assertFalse((sentinel / "policy-writer").exists())
+            self.assertTrue((sentinel / "remove-cutover-codex").exists())
+            self.assertEqual(self.live_snapshot(live), before)
 
     def test_refusal_through_the_removal_entry_continues_removal(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

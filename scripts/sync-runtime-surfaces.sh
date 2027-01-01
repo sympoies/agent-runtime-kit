@@ -1565,19 +1565,26 @@ source_path, policy_path, executable, allow_flag, mode = sys.argv[1:6]
 allow_incompatible_sessions = allow_flag == "1"
 removal = mode == "removal"
 
-# One shared budget bounds the whole check so a stalled child cannot hang the
-# sync; every subprocess call is additionally capped per call. A malformed
-# knob value falls back to the default instead of aborting the sync or its
-# recovery path (#615 review F5).
+def skip_publication(reason):
+    print(
+        "warn: the running-session hook compatibility check could not complete "
+        f"({reason}); skipping the policy publication and removing the ingress "
+        "with the current policy",
+        file=sys.stderr,
+    )
+    raise SystemExit(10)
+
+
+# One shared budget bounds the check, with a separate cap on each call.
 try:
     CHECK_TIMEOUT_SECONDS = float(os.environ.get("AGENT_RUNTIME_HOOK_COMPAT_TIMEOUT", "120"))
     if not CHECK_TIMEOUT_SECONDS > 0:
         raise ValueError(CHECK_TIMEOUT_SECONDS)
 except ValueError:
-    print(
-        "warn: AGENT_RUNTIME_HOOK_COMPAT_TIMEOUT is not a positive number of seconds; using 120",
-        file=sys.stderr,
-    )
+    reason = "AGENT_RUNTIME_HOOK_COMPAT_TIMEOUT is not a positive number of seconds"
+    if removal:
+        skip_publication(reason)
+    print(f"warn: {reason}; using 120", file=sys.stderr)
     CHECK_TIMEOUT_SECONDS = 120.0
 CALL_TIMEOUT_SECONDS = 30.0
 deadline = time.monotonic() + CHECK_TIMEOUT_SECONDS
@@ -1599,11 +1606,8 @@ def read_source_policy():
     completed = subprocess.run(
         [executable, "--version"],
         check=True, capture_output=True, timeout=CALL_TIMEOUT_SECONDS,
-        encoding="utf-8", errors="replace",
+        encoding="utf-8",
     )
-    # Child output is decoded lossily: undecodable bytes make the check
-    # inconclusive, never a crash that blocks the removal recovery path
-    # (#615 review F5).
     version = completed.stdout
     match = re.match(r"agent-hook (\d+)\.(\d+)\.(\d+)(?:\s|$)", version)
     if not match:
@@ -1666,35 +1670,21 @@ def default_trusted_installation(lexical, resolved):
     return False
 
 
-def trusted_installation(lexical):
-    if not os.path.isabs(lexical):
-        return False
+def trusted_hook(lexical):
+    if not os.path.isabs(lexical) or os.path.basename(lexical) != "agent-hook":
+        return None
     resolved = os.path.realpath(lexical)
-    if not os.path.isfile(resolved) or not os.access(resolved, os.X_OK):
-        return False
-    # Only the bundle's own entrypoint qualifies, and trust is judged on the
-    # resolved target: a link or a differently named program inside a trusted
-    # directory is not the bundle hook and is never run (#615 review F2).
     if os.path.basename(resolved) != "agent-hook":
-        return False
+        return None
     if default_trusted_installation(lexical, resolved):
-        return True
+        return resolved
+    # Running sessions can still use a different installed version. Keep the
+    # defaults and add only the exact executable directories named at launch.
     configured = os.environ.get("AGENT_RUNTIME_TRUSTED_CLI_ROOT", "").strip()
-    if not configured:
-        return False
-    # Configured roots are added to the defaults, never replace them: a host
-    # that narrows the variable must not turn the real bundle installation
-    # into "unknown" and silently skip the probe that would catch a refusal
-    # (#615 review F6).
-    directory = os.path.dirname(resolved)
-    return any(
-        directory == root or directory.startswith(root + os.sep)
-        for root in (
-            os.path.realpath(item)
-            for item in configured.split(os.pathsep)
-            if item.strip()
-        )
-    )
+    for root in configured.split(os.pathsep):
+        if os.path.isabs(root) and os.path.dirname(resolved) == os.path.realpath(root):
+            return resolved
+    return None
 
 
 # Mirrors the probe table of tests/ci/test_hook_dispatch_budget.py: the
@@ -1713,7 +1703,9 @@ PROBE_GROUPS = (
 BUDGET_ERROR = "dispatch-child-budget-exceeded"
 
 
-def skip_check(reason):
+def skip_check(reason, *, failed=False):
+    if failed and removal:
+        skip_publication(reason)
     print(f"warn: {reason}; skipping the running-session hook compatibility check", file=sys.stderr)
 
 
@@ -1779,7 +1771,6 @@ def probe_bundle(hook, source, digest):
                 input=payload,
                 capture_output=True,
                 encoding="utf-8",
-                errors="replace",
                 check=False,
                 cwd=temporary,
                 env={**os.environ, "AGENT_RUNTIME_KIT_HOOK_PHASE": "budget-probe"},
@@ -1791,6 +1782,8 @@ def probe_bundle(hook, source, digest):
             validated = run(["validate"])
         except (TimeoutError, subprocess.TimeoutExpired):
             return "unknown", "validate timed out"
+        except (OSError, UnicodeDecodeError) as error:
+            return "unknown", f"validate failed: {error}"
         if validated is None:
             return "unknown", "validate produced no JSON envelope"
         if validated.get("ok") is not True:
@@ -1806,6 +1799,9 @@ def probe_bundle(hook, source, digest):
                 probed = run(["dispatch", "--product", product], payload)
             except (TimeoutError, subprocess.TimeoutExpired):
                 inconclusive = inconclusive or f"dispatch {product}/{tool} timed out"
+                continue
+            except (OSError, UnicodeDecodeError) as error:
+                inconclusive = inconclusive or f"dispatch {product}/{tool} failed: {error}"
                 continue
             if probed is None:
                 inconclusive = inconclusive or f"dispatch {product}/{tool} produced no JSON envelope"
@@ -1833,15 +1829,17 @@ def check_running_session_compatibility(source, digest):
         completed = subprocess.run(
             [agent_session, "list", "--format", "json"],
             capture_output=True, check=False,
-            encoding="utf-8", errors="replace",
+            encoding="utf-8",
             timeout=min(remaining, CALL_TIMEOUT_SECONDS),
         )
+        listed = parse_envelope(completed.stdout) if completed.returncode == 0 else None
     except (TimeoutError, subprocess.TimeoutExpired):
-        skip_check("agent-session list timed out")
+        skip_check("agent-session list timed out", failed=True)
         return
-    listed = parse_envelope(completed.stdout) if completed.returncode == 0 else None
+    except UnicodeDecodeError:
+        listed = None
     if listed is None or listed.get("ok") is not True or not isinstance(listed.get("data"), list):
-        skip_check("agent-session list failed")
+        skip_check("agent-session list failed", failed=True)
         return
     sessions = [row for row in listed["data"] if isinstance(row, dict) and row.get("status") == "running"]
     if not sessions:
@@ -1874,7 +1872,8 @@ def check_running_session_compatibility(source, digest):
             unknown.extend(entry["sessions"])
             print(f"agent-hook session compatibility: sessions {names} bundle {entry['version']} -> unknown (agent-hook is not executable)")
             continue
-        if not trusted_installation(hook):
+        resolved = trusted_hook(hook)
+        if resolved is None:
             # An executable outside a trusted nils-cli installation is not run:
             # executing a path merely because a listing named it would hand the
             # sync's environment to an arbitrary binary (#615 review).
@@ -1885,7 +1884,7 @@ def check_running_session_compatibility(source, digest):
             unknown.extend(entry["sessions"])
             print(f"agent-hook session compatibility: sessions {names} bundle {entry['version']} -> unknown (check deadline exceeded)")
             continue
-        status, reason = probe_bundle(hook, source, digest)
+        status, reason = probe_bundle(resolved, source, digest)
         if status == "compatible":
             compatible_count += len(entry["sessions"])
             print(f"agent-hook session compatibility: sessions {names} bundle {entry['version']} -> compatible")
@@ -1945,19 +1944,8 @@ def run_compatibility_check():
 try:
     run_compatibility_check()
 except Exception as error:
-    # The check must never block its own recovery path: in removal mode any
-    # unexpected failure (an unusable syncing hook, undecodable output, a
-    # missing executable) skips the publication and lets the sync remove the
-    # ingress with the current policy (#615 review F5). Deliberate verdicts
-    # (SystemExit 0/1/10) pass through untouched.
     if removal:
-        print(
-            "warn: the running-session hook compatibility check could not complete "
-            f"({error}); skipping the policy publication and removing the ingress "
-            "with the current policy",
-            file=sys.stderr,
-        )
-        raise SystemExit(10)
+        skip_publication(error)
     raise SystemExit(str(error))
 PY
 }
@@ -3808,7 +3796,7 @@ main() {
       else
         status=$?
         if [ "$status" -ne 10 ]; then
-          return "$status"
+          warn "running-session hook compatibility check failed (status $status), skipping the policy publication and removing the ingress with the current policy"
         fi
       fi
     fi
