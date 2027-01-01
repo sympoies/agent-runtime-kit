@@ -242,8 +242,17 @@ class AgentHookExecutableContractTests(unittest.TestCase):
         self.config_path = self.config_home / "agent-hook-config.toml"
         self.hook_state = self.state_home / "agent-hook"
         self.hook_state.mkdir(mode=0o700)
+        # A project launcher exports the read-back variables to the hook under
+        # test. Dropping them here keeps the result independent of where the
+        # suite runs; the tests that exercise them set them explicitly (#628).
+        inherited_env = dict(os.environ)
+        for inherited_name in (
+            "AGENT_RUNTIME_PROJECT_READBACK_PATHS",
+            "AGENT_RUNTIME_PROJECT_CONTEXT_FILE",
+        ):
+            inherited_env.pop(inherited_name, None)
         self.env = {
-            **os.environ,
+            **inherited_env,
             "HOME": str(self.home),
             "CODEX_HOME": str(self.home / ".codex"),
             "XDG_CONFIG_HOME": str(self.config_home),
