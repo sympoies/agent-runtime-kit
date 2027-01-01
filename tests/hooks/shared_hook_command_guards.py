@@ -5168,7 +5168,7 @@ class CommandGuardsTests(HookTestCase):
             if "MultiEdit" in inventory_tools([rule])
         ]
         self.assertTrue(multiedit)
-        handlers = {rule.get("legacy_handler") for rule in multiedit}
+        handlers = {rule.get("source_handler") for rule in multiedit}
         self.assertNotIn("mcp-secret-scan", handlers)
         self.assertIn("portable-paths-scan", handlers)
 

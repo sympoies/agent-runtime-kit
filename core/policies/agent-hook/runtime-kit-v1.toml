@@ -3,7 +3,7 @@ bundle_id = "runtime-kit"
 version = "2026.10.29.1"
 [[rules]]
 id = "runtime.codex.pre-tool-use.bash.checkout-lease-guard"
-# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"checkout-lease-guard"}
+# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"checkout-lease-guard"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -16,7 +16,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "checkout-lease-guard
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.bash.block-direct-git-commit"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-direct-git-commit"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-direct-git-commit"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -29,7 +29,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-direct-git-com
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.bash.block-unsafe-default-delivery"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-unsafe-default-delivery"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-unsafe-default-delivery"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -42,7 +42,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-unsafe-default
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.bash.block-direct-git-worktree"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-direct-git-worktree"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-direct-git-worktree"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -55,7 +55,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-direct-git-wor
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.bash.semantic-commit-body-gate"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"semantic-commit-body-gate"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"semantic-commit-body-gate"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -68,7 +68,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "semantic-commit-body
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.bash.block-direct-python"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-direct-python"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-direct-python"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -94,7 +94,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "remote-ssh-advisory"
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.bash.mcp-secret-scan"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"mcp-secret-scan"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"mcp-secret-scan"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -133,7 +133,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-privileged-con
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.bash.block-project-memory-write"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-project-memory-write"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-project-memory-write"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -146,7 +146,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-project-memory
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.bash.portable-paths-scan"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"portable-paths-scan"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"portable-paths-scan"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -159,7 +159,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "portable-paths-scan"
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.bash.block-direct-pr-create"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-direct-pr-create"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-direct-pr-create"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -172,7 +172,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-direct-pr-crea
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.bash.forge-label-reminder"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"forge-label-reminder"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"forge-label-reminder"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -185,7 +185,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "forge-label-reminder
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.bash.finish-line-record"
-# inventory: {"state_owner":"agent-runtime-validation","transformation":"provider-input-replacement","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"finish-line-record"}
+# inventory: {"state_owner":"agent-runtime-validation","transformation":"provider-input-replacement","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"finish-line-record"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -198,7 +198,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "finish-line-record" 
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.block-project-memory-write"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-project-memory-write"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-project-memory-write"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit|apply_patch"
@@ -211,7 +211,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-project-memory
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.mcp-secret-scan"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"mcp-secret-scan"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"mcp-secret-scan"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit|apply_patch"
@@ -224,7 +224,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "mcp-secret-scan" }
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.portable-paths-scan"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"portable-paths-scan"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"portable-paths-scan"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit|apply_patch"
@@ -237,7 +237,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "portable-paths-scan"
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.agent-scope-lock-guard"
-# inventory: {"state_owner":"git.agent-scope-lock","transformation":"block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"agent-scope-lock-guard"}
+# inventory: {"state_owner":"git.agent-scope-lock","transformation":"block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"agent-scope-lock-guard"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit|apply_patch"
@@ -250,7 +250,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "agent-scope-lock-gua
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.checkout-lease-guard"
-# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"checkout-lease-guard"}
+# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"checkout-lease-guard"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit|apply_patch"
@@ -263,7 +263,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "checkout-lease-guard
 
 [[rules]]
 id = "runtime.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.finish-line-record"
-# inventory: {"state_owner":"agent-runtime-validation","transformation":"provider-input-replacement","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"finish-line-record"}
+# inventory: {"state_owner":"agent-runtime-validation","transformation":"provider-input-replacement","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"finish-line-record"}
 products = ["codex"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit|apply_patch"
@@ -276,7 +276,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "finish-line-record" 
 
 [[rules]]
 id = "runtime.codex.user-prompt-submit.all.checkout-lease-guard"
-# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"checkout-lease-guard"}
+# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"checkout-lease-guard"}
 products = ["codex"]
 events = ["UserPromptSubmit"]
 priority = 110
@@ -314,7 +314,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "user-prompt-agent-do
 
 [[rules]]
 id = "runtime.codex.session-start.startup-resume-clear.session-start-healthcheck"
-# inventory: {"state_owner":"agent-runtime-kit.health-cache","transformation":"additional-context","recovery":"config-downgrade-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"session-start-healthcheck"}
+# inventory: {"state_owner":"agent-runtime-kit.health-cache","transformation":"additional-context","recovery":"config-downgrade-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"session-start-healthcheck"}
 products = ["codex"]
 events = ["SessionStart"]
 matcher = "startup|resume|clear"
@@ -327,7 +327,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "session-start-health
 
 [[rules]]
 id = "runtime.codex.stop.all.agent-scope-lock-guard"
-# inventory: {"state_owner":"git.agent-scope-lock","transformation":"block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"agent-scope-lock-guard"}
+# inventory: {"state_owner":"git.agent-scope-lock","transformation":"block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"agent-scope-lock-guard"}
 products = ["codex"]
 events = ["Stop"]
 priority = 110
@@ -339,7 +339,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "agent-scope-lock-gua
 
 [[rules]]
 id = "runtime.codex.stop.all.checkout-lease-guard"
-# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"checkout-lease-guard"}
+# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"checkout-lease-guard"}
 products = ["codex"]
 events = ["Stop"]
 priority = 120
@@ -351,7 +351,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "checkout-lease-guard
 
 [[rules]]
 id = "runtime.codex.stop.all.stop-finish-line-gate"
-# inventory: {"state_owner":"agent-runtime-validation","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"stop-finish-line-gate"}
+# inventory: {"state_owner":"agent-runtime-validation","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"stop-finish-line-gate"}
 products = ["codex"]
 events = ["Stop"]
 priority = 130
@@ -363,7 +363,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "stop-finish-line-gat
 
 [[rules]]
 id = "runtime.claude.user-prompt-submit.all.checkout-lease-guard"
-# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"checkout-lease-guard"}
+# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"checkout-lease-guard"}
 products = ["claude"]
 events = ["UserPromptSubmit"]
 priority = 110
@@ -375,7 +375,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "checkout-lease-guard
 
 [[rules]]
 id = "runtime.claude.stop.all.agent-scope-lock-guard"
-# inventory: {"state_owner":"git.agent-scope-lock","transformation":"block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"agent-scope-lock-guard"}
+# inventory: {"state_owner":"git.agent-scope-lock","transformation":"block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"agent-scope-lock-guard"}
 products = ["claude"]
 events = ["Stop"]
 priority = 110
@@ -387,7 +387,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "agent-scope-lock-gua
 
 [[rules]]
 id = "runtime.claude.stop.all.checkout-lease-guard"
-# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"checkout-lease-guard"}
+# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"checkout-lease-guard"}
 products = ["claude"]
 events = ["Stop"]
 priority = 120
@@ -399,7 +399,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "checkout-lease-guard
 
 [[rules]]
 id = "runtime.claude.stop.all.stop-finish-line-gate"
-# inventory: {"state_owner":"agent-runtime-validation","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"stop-finish-line-gate"}
+# inventory: {"state_owner":"agent-runtime-validation","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"stop-finish-line-gate"}
 products = ["claude"]
 events = ["Stop"]
 priority = 130
@@ -411,7 +411,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "stop-finish-line-gat
 
 [[rules]]
 id = "runtime.claude.session-start.startup-resume-clear.session-start-healthcheck"
-# inventory: {"state_owner":"agent-runtime-kit.health-cache","transformation":"additional-context","recovery":"config-downgrade-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"session-start-healthcheck"}
+# inventory: {"state_owner":"agent-runtime-kit.health-cache","transformation":"additional-context","recovery":"config-downgrade-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"session-start-healthcheck"}
 products = ["claude"]
 events = ["SessionStart"]
 matcher = "startup|resume|clear"
@@ -424,7 +424,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "session-start-health
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.checkout-lease-guard"
-# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"checkout-lease-guard"}
+# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"checkout-lease-guard"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -437,7 +437,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "checkout-lease-guard
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.block-direct-git-commit"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-direct-git-commit"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-direct-git-commit"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -450,7 +450,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-direct-git-com
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.block-unsafe-default-delivery"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-unsafe-default-delivery"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-unsafe-default-delivery"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -463,7 +463,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-unsafe-default
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.block-direct-git-worktree"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-direct-git-worktree"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-direct-git-worktree"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -476,7 +476,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-direct-git-wor
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.semantic-commit-body-gate"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"semantic-commit-body-gate"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"semantic-commit-body-gate"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -502,7 +502,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "foreground-bash-limi
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.block-direct-pr-create"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-direct-pr-create"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-direct-pr-create"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -515,7 +515,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-direct-pr-crea
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.forge-label-reminder"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"forge-label-reminder"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/policies/git-delivery.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"forge-label-reminder"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -528,7 +528,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "forge-label-reminder
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.block-direct-python"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-direct-python"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"config-downgrade-or-exact-capability","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-direct-python"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -554,7 +554,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "remote-ssh-advisory"
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.mcp-secret-scan"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"mcp-secret-scan"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"mcp-secret-scan"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -593,7 +593,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-privileged-con
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.block-project-memory-write"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-project-memory-write"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-project-memory-write"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -606,7 +606,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-project-memory
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.portable-paths-scan"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"portable-paths-scan"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"portable-paths-scan"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -619,7 +619,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "portable-paths-scan"
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.bash.finish-line-record"
-# inventory: {"state_owner":"agent-runtime-validation","transformation":"provider-input-replacement","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"finish-line-record"}
+# inventory: {"state_owner":"agent-runtime-validation","transformation":"provider-input-replacement","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"finish-line-record"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Bash"
@@ -632,7 +632,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "finish-line-record" 
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.write-edit-notebook-edit.mcp-secret-scan"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"mcp-secret-scan"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"mcp-secret-scan"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit"
@@ -645,7 +645,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "mcp-secret-scan" }
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.write-edit-notebook-edit.block-project-memory-write"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-project-memory-write"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-project-memory-write"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit"
@@ -658,7 +658,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-project-memory
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.write-edit-notebook-edit.agent-scope-lock-guard"
-# inventory: {"state_owner":"git.agent-scope-lock","transformation":"block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"agent-scope-lock-guard"}
+# inventory: {"state_owner":"git.agent-scope-lock","transformation":"block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"agent-scope-lock-guard"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit"
@@ -671,7 +671,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "agent-scope-lock-gua
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.write-edit-notebook-edit.portable-paths-scan"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"portable-paths-scan"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"portable-paths-scan"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit"
@@ -684,7 +684,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "portable-paths-scan"
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.write-edit-notebook-edit.checkout-lease-guard"
-# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"checkout-lease-guard"}
+# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"checkout-lease-guard"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit"
@@ -697,7 +697,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "checkout-lease-guard
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.write-edit-notebook-edit.finish-line-record"
-# inventory: {"state_owner":"agent-runtime-validation","transformation":"provider-input-replacement","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"finish-line-record"}
+# inventory: {"state_owner":"agent-runtime-validation","transformation":"provider-input-replacement","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"finish-line-record"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "Write|Edit|NotebookEdit"
@@ -710,7 +710,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "finish-line-record" 
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.multi-edit.block-project-memory-write"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"block-project-memory-write"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/memory.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"block-project-memory-write"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "MultiEdit"
@@ -723,7 +723,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "block-project-memory
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.multi-edit.agent-scope-lock-guard"
-# inventory: {"state_owner":"git.agent-scope-lock","transformation":"block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"agent-scope-lock-guard"}
+# inventory: {"state_owner":"git.agent-scope-lock","transformation":"block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"agent-scope-lock-guard"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "MultiEdit"
@@ -736,7 +736,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "agent-scope-lock-gua
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.multi-edit.checkout-lease-guard"
-# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"checkout-lease-guard"}
+# inventory: {"state_owner":"agent-runtime.checkout-lease.v2","transformation":"context-block-stop-audit","recovery":"exact-capability-only","docs":"core/hooks/README.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"checkout-lease-guard"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "MultiEdit"
@@ -749,7 +749,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "checkout-lease-guard
 
 [[rules]]
 id = "runtime.claude.pre-tool-use.multi-edit.finish-line-record"
-# inventory: {"state_owner":"agent-runtime-validation","transformation":"provider-input-replacement","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"finish-line-record"}
+# inventory: {"state_owner":"agent-runtime-validation","transformation":"provider-input-replacement","recovery":"exact-capability-only","docs":"core/policies/evidence-control-plane.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"finish-line-record"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "MultiEdit"
@@ -766,7 +766,7 @@ capability = { id = "runtime-kit.handler.v1", handler_id = "finish-line-record" 
 # into this one.
 [[rules]]
 id = "runtime.claude.pre-tool-use.multi-edit.portable-paths-scan"
-# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/files-hooks-validation.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","legacy_handler":"portable-paths-scan"}
+# inventory: {"state_owner":"none","transformation":"block","recovery":"exact-capability-only","docs":"core/policies/files-hooks-validation.md","test_owner":"tests/hooks/test_shared_hooks.py","disposition":"typed-capability","source_handler":"portable-paths-scan"}
 products = ["claude"]
 events = ["PreToolUse"]
 matcher = "MultiEdit"

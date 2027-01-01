@@ -43,7 +43,7 @@ class AgentHookCutoverContractTests(unittest.TestCase):
         transactional = [
             rule
             for rule in inventory["rules"]
-            if "legacy_handler" not in rule
+            if "source_handler" not in rule
             and rule["state_owner"] == "agent-session.work-context.v1"
         ]
         self.assertTrue(transactional, "missing typed transactional coordination rules")

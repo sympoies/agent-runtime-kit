@@ -13,15 +13,14 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class SyncPullReload(unittest.TestCase):
     def test_product_selection_before_sync(self):
-        for script, group in (("sync-runtime-surfaces.sh", "both"),
-                              ("sync-private-skills.sh", "all")):
+        for script in ("sync-runtime-surfaces.sh", "sync-private-skills.sh"):
             command = ["bash", str(ROOT / "scripts" / script)]
             with self.subTest(script=script), tempfile.TemporaryDirectory() as tmp:
                 env = dict(os.environ, HOME=tmp, CODEX_HOME=tmp + "/codex",
                            CLAUDE_CONFIG_DIR=tmp + "/claude")
                 help_text = subprocess.check_output(command + ["--help"], env=env, text=True)
-                self.assertIn(f"--product codex|claude|{group}", help_text)
-                for args in (["--product", "unknown"], ["--product=unknown"]):
+                self.assertIn("--product codex|claude|all", help_text)
+                for args in (["--product", "unknown"], ["--product=unknown"], ["--product", "both"]):
                     result = subprocess.run(command + ["--apply", *args], env=env,
                                             capture_output=True, text=True)
                     self.assertEqual(result.returncode, 2, result.stdout + result.stderr)

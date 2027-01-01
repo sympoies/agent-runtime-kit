@@ -112,7 +112,7 @@ jobs:
           run zsh -ic 'print -r -- shell-ok'
           run zsh -ic 'command -v starship && command -v zoxide && command -v eza && command -v delta && command -v tree && command -v nvim && command -v notify-send'
           run zsh-kit setup --repo https://example.invalid/operator/zsh.git --dest /tmp/zsh-kit-dry-run --dry-run --features docker --install-tools skip
-          run bash -lc '$AGENT_KIT_SRC/docker/smoke-zsh-kit-apply.sh'
+          run bash -lc '$AGENT_RUNTIME_SOURCE_ROOT/docker/smoke-zsh-kit-apply.sh'
           fixture="$(mktemp -d)"
           mkdir -p "$fixture/bootstrap"
           cp docker/fixtures/zsh-kit-setup/bootstrap/zsh-kit-setup.zsh "$fixture/bootstrap/zsh-kit-setup.zsh"

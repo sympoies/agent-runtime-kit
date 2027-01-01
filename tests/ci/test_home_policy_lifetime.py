@@ -57,7 +57,8 @@ case "$cmd" in
     mkdir -p "$root/build/$name"
     printf '# rendered %s home policy `@KIT_POLICIES_PATH@`\n' "$name" >"$root/build/$name/AGENT_HOME.md"
     ;;
-  bootstrap-host | doctor) mkdir -p "$root/build/$product" ;;
+  bootstrap-host) mkdir -p "$root/build/${product:-both}" ;;
+  doctor) mkdir -p "$root/build/$product" ;;
   *) exit 64 ;;
 esac
 """
@@ -121,11 +122,20 @@ class HomePolicyLifetimeTests(unittest.TestCase):
         body = "".join("render_home_prompt_product %s\nensure_home_prompt %s\n" % (p, p) for p in products)
         return self.owner(body)
 
-    def probe(self, product="both"):
-        proc = subprocess.run(["bash", str(SYNC), "--source-root", str(self.source), "--product", product,
+    def probe(self, product="all"):
+        selector = ["--product", product] if product else []
+        proc = subprocess.run(["bash", str(SYNC), "--source-root", str(self.source), *selector,
                                "--check-home-policy"], env=self.env, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True)
         return proc.returncode, json.loads(proc.stdout) if proc.stdout.strip() else None
+
+    def test_all_and_default_select_each_product(self):
+        self.assertEqual(self.wire(*PRODUCTS).returncode, 0)
+        for product in (None, "all"):
+            with self.subTest(product=product):
+                code, report = self.probe(product)
+                self.assertEqual(code, 0, report)
+                self.assertCountEqual([item["product"] for item in report["products"]], PRODUCTS)
 
     def states(self):
         _, report = self.probe()
@@ -236,9 +246,9 @@ class HomePolicyLifetimeTests(unittest.TestCase):
     def test_apply_verification_gate_fails_when_a_link_loses_its_policy(self):
         self.assertEqual(self.wire(*PRODUCTS).returncode, 0)
         shutil.rmtree(self.source / "build")
-        self.assertEqual(self.owner("PRODUCT=both; verify_home_policy\n").returncode, 0)
+        self.assertEqual(self.owner("PRODUCT=all; verify_home_policy\n").returncode, 0)
         self.store["claude"].unlink()
-        proc = self.owner("PRODUCT=both; verify_home_policy\n")
+        proc = self.owner("PRODUCT=all; verify_home_policy\n")
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("claude", proc.stdout)
 
@@ -270,7 +280,7 @@ class HomePolicyLifetimeTests(unittest.TestCase):
         checkout, env, proc = self.run_setup(home)
         self.assertEqual(proc.returncode, 0, proc.stdout)
         report = json.loads(subprocess.run(
-            ["bash", str(SYNC), "--source-root", str(checkout), "--product", "both", "--check-home-policy"],
+            ["bash", str(SYNC), "--source-root", str(checkout), "--product", "all", "--check-home-policy"],
             env=env, stdout=subprocess.PIPE, text=True, check=True).stdout)
         self.assertTrue(report["ok"], report)
         self.assertEqual({item["product"] for item in report["products"]}, set(PRODUCTS))

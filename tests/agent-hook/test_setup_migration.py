@@ -1048,7 +1048,7 @@ fi
         self.assertEqual(provider.read_bytes(), original)
         self.assertFalse((self.state / "runtime-kit-migration-v1/codex").exists())
 
-    def test_successful_cutover_remove_restores_exact_legacy_bytes(self) -> None:
+    def test_successful_cutover_remove_restores_exact_original_bytes(self) -> None:
         sentinel = self.home / "unmanaged"
         sentinel.write_bytes(b"keep")
         sentinel.chmod(0o640)

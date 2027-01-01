@@ -15,11 +15,11 @@ can validate it without an additional parser dependency. The inventory records
 every policy rule's behavior owner, recovery class, documentation, and test
 owner. The bundle's `# inventory:` comments own those non-executable annotations,
 including which registrations belong to the frozen legacy parity baseline.
-The inventory and `tests/agent-hook/fixtures/legacy-registrations.tsv` are derived
+The inventory and `tests/agent-hook/fixtures/source-registrations.tsv` are derived
 with `python3 scripts/dev/hook_policy_inventory.py --write`; use `--check` for a
 read-only drift check. Add a registration in the bundle with its annotation and
 handler script, then regenerate instead of copying totals into mirrors or tests.
-New registrations omit `legacy_handler`; existing legacy provenance stays
+New registrations omit `source_handler`; existing legacy provenance stays
 unchanged. Dispatcher fixtures select product/event/matcher; expected IDs and
 counts come from the parsed policy. Explicit ingress and capability contracts
 remain independently asserted.
@@ -132,7 +132,7 @@ runtime state such as `source-checkouts/`.
 `agent-hook doctor` convergence proves that live provider settings match this
 bundle; it does not prove that the bundle contains every required ingress. When
 a product behavior is missing, inspect the policy and inventory together with
-the legacy-registration fixture and the bounded agent-session activity journal.
+the source-registration fixture and the bounded agent-session activity journal.
 A required event/matcher/handler absent from the bundle is a source-contract
 gap, even when doctor reports a converged live installation.
 

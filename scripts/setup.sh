@@ -427,10 +427,10 @@ run_bootstrap_host() {
   fi
   BOOTSTRAP_SURFACE="agent-runtime bootstrap-host"
   log "delegating runtime surface bootstrap to agent-runtime bootstrap-host"
+  # nils-cli 1.47.19 defaults to Codex and Claude.
   run_cmd agent-runtime bootstrap-host \
     --source-root "$REPO_HOME_DEFAULT" \
     --profile "$PROFILE" \
-    --product both \
     --skip-homebrew-install \
     --skip-cli-tools \
     "$mode_flag"

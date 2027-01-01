@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive hook inventory and legacy provenance from the canonical policy."""
+"""Derive hook inventory and source provenance from the canonical policy."""
 
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ ANNOTATION_FIELDS = (
     "state_owner", "transformation", "recovery", "docs", "test_owner",
     "disposition",
 )
-# Present only for a rule that still fronts a legacy handler; omitted otherwise.
-LEGACY = "legacy_handler"
-OPTIONAL_ANNOTATION_FIELDS = (LEGACY,)
+# Present only for a rule that still replaces a source handler; omitted otherwise.
+SOURCE_HANDLER = "source_handler"
+OPTIONAL_ANNOTATION_FIELDS = (SOURCE_HANDLER,)
 RULE_FIELDS = (
     "id", "products", "events", "matcher", "capability", "mode", "priority",
     "failure_posture", "timeout_posture", "override_class",
@@ -52,28 +52,28 @@ def policy_inventory(path: Path) -> dict[str, Any]:
             or not set(metadata) <= set(ANNOTATION_FIELDS + OPTIONAL_ANNOTATION_FIELDS)
         ):
             raise ValueError(f"{rule['id']}: invalid inventory annotation fields")
-        if LEGACY in metadata and not (isinstance(metadata[LEGACY], str) and metadata[LEGACY]):
-            raise ValueError(f"{rule['id']}: {LEGACY} must be omitted or a non-empty string")
+        if SOURCE_HANDLER in metadata and not (isinstance(metadata[SOURCE_HANDLER], str) and metadata[SOURCE_HANDLER]):
+            raise ValueError(f"{rule['id']}: {SOURCE_HANDLER} must be omitted or a non-empty string")
         derived = {key: rule.get(key) for key in RULE_FIELDS}
         derived.update((key, metadata[key]) for key in ANNOTATION_FIELDS + OPTIONAL_ANNOTATION_FIELDS if key in metadata)
         rules.append(derived)
-    legacy = [rule for rule in rules if LEGACY in rule]
+    source_rules = [rule for rule in rules if SOURCE_HANDLER in rule]
     return {
         "schema_version": "agent-runtime-kit.hook-rules.v1",
         "policy_bundle": POLICY_PATH.as_posix(),
-        "legacy_handler_count": len({rule[LEGACY] for rule in legacy}),
-        "legacy_registration_count": sum(
-            len(rule["products"]) * len(rule["events"]) for rule in legacy
+        "source_handler_count": len({rule[SOURCE_HANDLER] for rule in source_rules}),
+        "source_registration_count": sum(
+            len(rule["products"]) * len(rule["events"]) for rule in source_rules
         ),
         "rules": rules,
     }
 
 
-def legacy_registrations(inventory: dict[str, Any]) -> list[tuple[str, str, str, str]]:
+def source_registrations(inventory: dict[str, Any]) -> list[tuple[str, str, str, str]]:
     return [
-        (product, event, rule["matcher"] or "", rule[LEGACY])
+        (product, event, rule["matcher"] or "", rule[SOURCE_HANDLER])
         for rule in inventory["rules"]
-        if LEGACY in rule
+        if SOURCE_HANDLER in rule
         for product in rule["products"]
         for event in rule["events"]
     ]
@@ -93,15 +93,15 @@ def matching_rule_ids(
 
 def generated_files(root: Path) -> dict[Path, str]:
     inventory = policy_inventory(root / POLICY_PATH)
-    legacy_lines = ["# agent-runtime-kit.legacy-hook-registrations.v1"]
-    legacy_lines.extend(
+    source_lines = ["# agent-runtime-kit.legacy-hook-registrations.v1"]
+    source_lines.extend(
         "\t".join((product, event, matcher or "-", handler))
-        for product, event, matcher, handler in legacy_registrations(inventory)
+        for product, event, matcher, handler in source_registrations(inventory)
     )
     return {
         root / "manifests/hook-rules.yaml": json.dumps(inventory, indent=2) + "\n",
-        root / "tests/agent-hook/fixtures/legacy-registrations.tsv":
-            "\n".join(legacy_lines) + "\n",
+        root / "tests/agent-hook/fixtures/source-registrations.tsv":
+            "\n".join(source_lines) + "\n",
     }
 
 

@@ -1,8 +1,8 @@
 {
   "schema_version": "agent-runtime-kit.hook-rules.v1",
   "policy_bundle": "core/policies/agent-hook/runtime-kit-v1.toml",
-  "legacy_handler_count": 15,
-  "legacy_registration_count": 51,
+  "source_handler_count": 15,
+  "source_registration_count": 51,
   "rules": [
     {
       "id": "runtime.codex.pre-tool-use.bash.checkout-lease-guard",
@@ -28,7 +28,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "checkout-lease-guard"
+      "source_handler": "checkout-lease-guard"
     },
     {
       "id": "runtime.codex.pre-tool-use.bash.block-direct-git-commit",
@@ -54,7 +54,7 @@
       "docs": "core/policies/git-delivery.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-direct-git-commit"
+      "source_handler": "block-direct-git-commit"
     },
     {
       "id": "runtime.codex.pre-tool-use.bash.block-unsafe-default-delivery",
@@ -80,7 +80,7 @@
       "docs": "core/policies/git-delivery.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-unsafe-default-delivery"
+      "source_handler": "block-unsafe-default-delivery"
     },
     {
       "id": "runtime.codex.pre-tool-use.bash.block-direct-git-worktree",
@@ -106,7 +106,7 @@
       "docs": "core/policies/git-delivery.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-direct-git-worktree"
+      "source_handler": "block-direct-git-worktree"
     },
     {
       "id": "runtime.codex.pre-tool-use.bash.semantic-commit-body-gate",
@@ -132,7 +132,7 @@
       "docs": "core/policies/git-delivery.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "semantic-commit-body-gate"
+      "source_handler": "semantic-commit-body-gate"
     },
     {
       "id": "runtime.codex.pre-tool-use.bash.block-direct-python",
@@ -158,7 +158,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-direct-python"
+      "source_handler": "block-direct-python"
     },
     {
       "id": "runtime.codex.pre-tool-use.bash.remote-ssh-advisory",
@@ -209,7 +209,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "mcp-secret-scan"
+      "source_handler": "mcp-secret-scan"
     },
     {
       "id": "runtime.codex.pre-tool-use.bash.block-sensitive-file-reads",
@@ -285,7 +285,7 @@
       "docs": "core/policies/memory.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-project-memory-write"
+      "source_handler": "block-project-memory-write"
     },
     {
       "id": "runtime.codex.pre-tool-use.bash.portable-paths-scan",
@@ -311,7 +311,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "portable-paths-scan"
+      "source_handler": "portable-paths-scan"
     },
     {
       "id": "runtime.codex.pre-tool-use.bash.block-direct-pr-create",
@@ -337,7 +337,7 @@
       "docs": "core/policies/git-delivery.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-direct-pr-create"
+      "source_handler": "block-direct-pr-create"
     },
     {
       "id": "runtime.codex.pre-tool-use.bash.forge-label-reminder",
@@ -363,7 +363,7 @@
       "docs": "core/policies/git-delivery.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "forge-label-reminder"
+      "source_handler": "forge-label-reminder"
     },
     {
       "id": "runtime.codex.pre-tool-use.bash.finish-line-record",
@@ -389,7 +389,7 @@
       "docs": "core/policies/evidence-control-plane.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "finish-line-record"
+      "source_handler": "finish-line-record"
     },
     {
       "id": "runtime.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.block-project-memory-write",
@@ -415,7 +415,7 @@
       "docs": "core/policies/memory.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-project-memory-write"
+      "source_handler": "block-project-memory-write"
     },
     {
       "id": "runtime.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.mcp-secret-scan",
@@ -441,7 +441,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "mcp-secret-scan"
+      "source_handler": "mcp-secret-scan"
     },
     {
       "id": "runtime.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.portable-paths-scan",
@@ -467,7 +467,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "portable-paths-scan"
+      "source_handler": "portable-paths-scan"
     },
     {
       "id": "runtime.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.agent-scope-lock-guard",
@@ -493,7 +493,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "agent-scope-lock-guard"
+      "source_handler": "agent-scope-lock-guard"
     },
     {
       "id": "runtime.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.checkout-lease-guard",
@@ -519,7 +519,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "checkout-lease-guard"
+      "source_handler": "checkout-lease-guard"
     },
     {
       "id": "runtime.codex.pre-tool-use.write-edit-notebook-edit-apply-patch.finish-line-record",
@@ -545,7 +545,7 @@
       "docs": "core/policies/evidence-control-plane.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "finish-line-record"
+      "source_handler": "finish-line-record"
     },
     {
       "id": "runtime.codex.user-prompt-submit.all.checkout-lease-guard",
@@ -571,7 +571,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "checkout-lease-guard"
+      "source_handler": "checkout-lease-guard"
     },
     {
       "id": "runtime.codex.session-start.project-readback",
@@ -647,7 +647,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "session-start-healthcheck"
+      "source_handler": "session-start-healthcheck"
     },
     {
       "id": "runtime.codex.stop.all.agent-scope-lock-guard",
@@ -673,7 +673,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "agent-scope-lock-guard"
+      "source_handler": "agent-scope-lock-guard"
     },
     {
       "id": "runtime.codex.stop.all.checkout-lease-guard",
@@ -699,7 +699,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "checkout-lease-guard"
+      "source_handler": "checkout-lease-guard"
     },
     {
       "id": "runtime.codex.stop.all.stop-finish-line-gate",
@@ -725,7 +725,7 @@
       "docs": "core/policies/evidence-control-plane.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "stop-finish-line-gate"
+      "source_handler": "stop-finish-line-gate"
     },
     {
       "id": "runtime.claude.user-prompt-submit.all.checkout-lease-guard",
@@ -751,7 +751,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "checkout-lease-guard"
+      "source_handler": "checkout-lease-guard"
     },
     {
       "id": "runtime.claude.stop.all.agent-scope-lock-guard",
@@ -777,7 +777,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "agent-scope-lock-guard"
+      "source_handler": "agent-scope-lock-guard"
     },
     {
       "id": "runtime.claude.stop.all.checkout-lease-guard",
@@ -803,7 +803,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "checkout-lease-guard"
+      "source_handler": "checkout-lease-guard"
     },
     {
       "id": "runtime.claude.stop.all.stop-finish-line-gate",
@@ -829,7 +829,7 @@
       "docs": "core/policies/evidence-control-plane.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "stop-finish-line-gate"
+      "source_handler": "stop-finish-line-gate"
     },
     {
       "id": "runtime.claude.session-start.startup-resume-clear.session-start-healthcheck",
@@ -855,7 +855,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "session-start-healthcheck"
+      "source_handler": "session-start-healthcheck"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.checkout-lease-guard",
@@ -881,7 +881,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "checkout-lease-guard"
+      "source_handler": "checkout-lease-guard"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.block-direct-git-commit",
@@ -907,7 +907,7 @@
       "docs": "core/policies/git-delivery.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-direct-git-commit"
+      "source_handler": "block-direct-git-commit"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.block-unsafe-default-delivery",
@@ -933,7 +933,7 @@
       "docs": "core/policies/git-delivery.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-unsafe-default-delivery"
+      "source_handler": "block-unsafe-default-delivery"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.block-direct-git-worktree",
@@ -959,7 +959,7 @@
       "docs": "core/policies/git-delivery.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-direct-git-worktree"
+      "source_handler": "block-direct-git-worktree"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.semantic-commit-body-gate",
@@ -985,7 +985,7 @@
       "docs": "core/policies/git-delivery.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "semantic-commit-body-gate"
+      "source_handler": "semantic-commit-body-gate"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.foreground-bash-limit",
@@ -1036,7 +1036,7 @@
       "docs": "core/policies/git-delivery.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-direct-pr-create"
+      "source_handler": "block-direct-pr-create"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.forge-label-reminder",
@@ -1062,7 +1062,7 @@
       "docs": "core/policies/git-delivery.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "forge-label-reminder"
+      "source_handler": "forge-label-reminder"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.block-direct-python",
@@ -1088,7 +1088,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-direct-python"
+      "source_handler": "block-direct-python"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.remote-ssh-advisory",
@@ -1139,7 +1139,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "mcp-secret-scan"
+      "source_handler": "mcp-secret-scan"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.block-sensitive-file-reads",
@@ -1215,7 +1215,7 @@
       "docs": "core/policies/memory.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-project-memory-write"
+      "source_handler": "block-project-memory-write"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.portable-paths-scan",
@@ -1241,7 +1241,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "portable-paths-scan"
+      "source_handler": "portable-paths-scan"
     },
     {
       "id": "runtime.claude.pre-tool-use.bash.finish-line-record",
@@ -1267,7 +1267,7 @@
       "docs": "core/policies/evidence-control-plane.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "finish-line-record"
+      "source_handler": "finish-line-record"
     },
     {
       "id": "runtime.claude.pre-tool-use.write-edit-notebook-edit.mcp-secret-scan",
@@ -1293,7 +1293,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "mcp-secret-scan"
+      "source_handler": "mcp-secret-scan"
     },
     {
       "id": "runtime.claude.pre-tool-use.write-edit-notebook-edit.block-project-memory-write",
@@ -1319,7 +1319,7 @@
       "docs": "core/policies/memory.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-project-memory-write"
+      "source_handler": "block-project-memory-write"
     },
     {
       "id": "runtime.claude.pre-tool-use.write-edit-notebook-edit.agent-scope-lock-guard",
@@ -1345,7 +1345,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "agent-scope-lock-guard"
+      "source_handler": "agent-scope-lock-guard"
     },
     {
       "id": "runtime.claude.pre-tool-use.write-edit-notebook-edit.portable-paths-scan",
@@ -1371,7 +1371,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "portable-paths-scan"
+      "source_handler": "portable-paths-scan"
     },
     {
       "id": "runtime.claude.pre-tool-use.write-edit-notebook-edit.checkout-lease-guard",
@@ -1397,7 +1397,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "checkout-lease-guard"
+      "source_handler": "checkout-lease-guard"
     },
     {
       "id": "runtime.claude.pre-tool-use.write-edit-notebook-edit.finish-line-record",
@@ -1423,7 +1423,7 @@
       "docs": "core/policies/evidence-control-plane.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "finish-line-record"
+      "source_handler": "finish-line-record"
     },
     {
       "id": "runtime.claude.pre-tool-use.multi-edit.block-project-memory-write",
@@ -1449,7 +1449,7 @@
       "docs": "core/policies/memory.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "block-project-memory-write"
+      "source_handler": "block-project-memory-write"
     },
     {
       "id": "runtime.claude.pre-tool-use.multi-edit.agent-scope-lock-guard",
@@ -1475,7 +1475,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "agent-scope-lock-guard"
+      "source_handler": "agent-scope-lock-guard"
     },
     {
       "id": "runtime.claude.pre-tool-use.multi-edit.checkout-lease-guard",
@@ -1501,7 +1501,7 @@
       "docs": "core/hooks/README.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "checkout-lease-guard"
+      "source_handler": "checkout-lease-guard"
     },
     {
       "id": "runtime.claude.pre-tool-use.multi-edit.finish-line-record",
@@ -1527,7 +1527,7 @@
       "docs": "core/policies/evidence-control-plane.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "finish-line-record"
+      "source_handler": "finish-line-record"
     },
     {
       "id": "runtime.claude.pre-tool-use.multi-edit.portable-paths-scan",
@@ -1553,7 +1553,7 @@
       "docs": "core/policies/files-hooks-validation.md",
       "test_owner": "tests/hooks/test_shared_hooks.py",
       "disposition": "typed-capability",
-      "legacy_handler": "portable-paths-scan"
+      "source_handler": "portable-paths-scan"
     },
     {
       "id": "coord.activity.prompt-stop",

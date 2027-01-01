@@ -9,11 +9,11 @@ session launcher runs:
 
 ```bash
 AGENT_KIT_ENV_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/agent-runtime-kit/runtime.env"
-bash "$AGENT_KIT_SRC/scripts/render-runtime-env.sh" > "$AGENT_KIT_ENV_FILE"
+bash "$AGENT_RUNTIME_SOURCE_ROOT/scripts/render-runtime-env.sh" > "$AGENT_KIT_ENV_FILE"
 # Source this at shell/service startup, including non-interactive shells.
 . "$AGENT_KIT_ENV_FILE"
 # Or apply the exact same render at the launch boundary:
-bash "$AGENT_KIT_SRC/scripts/with-runtime-env.sh" agent-session start --agent codex
+bash "$AGENT_RUNTIME_SOURCE_ROOT/scripts/with-runtime-env.sh" agent-session start --agent codex
 ```
 
 Use the same wrapper for Claude and direct harness launches. Environment
@@ -48,7 +48,7 @@ sets the repository variable to `1`. Launch dedicated entry-writing sessions
 with the same switch scoped to that repository:
 
 ```bash
-AGENT_RUNTIME_DEVLOG_FRAGMENTS=1 bash "$AGENT_KIT_SRC/scripts/with-runtime-env.sh" \
+AGENT_RUNTIME_DEVLOG_FRAGMENTS=1 bash "$AGENT_RUNTIME_SOURCE_ROOT/scripts/with-runtime-env.sh" \
   agent-session start --agent codex --cwd "$PILOT_CHECKOUT"
 ```
 
@@ -160,7 +160,7 @@ and pass the branch through an environment variable rather than shell text:
 
 ```bash
 git fetch --no-tags origin "refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
-DEVLOG_CHECK_BASE="origin/$DEFAULT_BRANCH" bash "$AGENT_KIT_SRC/scripts/ci/devlog-check.sh" --fragments-only
+DEVLOG_CHECK_BASE="origin/$DEFAULT_BRANCH" bash "$AGENT_RUNTIME_SOURCE_ROOT/scripts/ci/devlog-check.sh" --fragments-only
 ```
 
 The kit check entrypoint does nothing without a recognized log index and delegates

@@ -114,7 +114,7 @@ class ValidationCoordinationTests(HookTestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 {"tool_name": "Edit", "tool_input": {"file_path": "src/lib.rs"}},
@@ -163,7 +163,7 @@ class ValidationCoordinationTests(HookTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
             managed = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_SESSION_ID": "managed-session",
             }
             run_hook(
@@ -181,7 +181,7 @@ class ValidationCoordinationTests(HookTestCase):
             self.assertEqual(
                 run_controller(
                     ["waive", "--repo", str(repo), "--reason", "wrong namespace"],
-                    env={"AGENT_RUNTIME_DOCS_HOME": str(repo)},
+                    env={"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)},
                 ).returncode,
                 0,
             )
@@ -201,7 +201,7 @@ class ValidationCoordinationTests(HookTestCase):
                     "--session",
                     "managed-session",
                 ],
-                env={"AGENT_RUNTIME_DOCS_HOME": str(repo)},
+                env={"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)},
             )
             self.assertEqual(targeted.returncode, 0, targeted.stderr)
             self.assertNotEqual(
@@ -223,7 +223,7 @@ class ValidationCoordinationTests(HookTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
             managed = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_SESSION_ID": "managed-session",
             }
             run_hook(
@@ -266,7 +266,7 @@ class ValidationCoordinationTests(HookTestCase):
             script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             script.chmod(0o755)
             session_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "claude",
                 "AGENT_SESSION_ID": "managed-session",
             }
@@ -284,7 +284,7 @@ class ValidationCoordinationTests(HookTestCase):
             # The lane runs the declared command from a product-less shell and
             # records the outcome in the session's own namespace.
             lane_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "",
                 "AGENT_SESSION_ID": "managed-session",
             }
@@ -308,7 +308,7 @@ class ValidationCoordinationTests(HookTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
             session_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "claude",
                 "AGENT_SESSION_ID": "managed-session",
             }
@@ -324,7 +324,7 @@ class ValidationCoordinationTests(HookTestCase):
             self.assert_blocked(decision, "Outstanding for this edit generation")
 
             lane_env = {
-                "AGENT_RUNTIME_DOCS_HOME": str(repo),
+                "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
                 "AGENT_RUNTIME_PRODUCT": "",
                 "AGENT_SESSION_ID": "managed-session",
             }
@@ -354,7 +354,7 @@ class ValidationCoordinationTests(HookTestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 {"tool_name": "Edit", "tool_input": {"file_path": "src/lib.rs"}},
@@ -415,7 +415,7 @@ class ValidationCoordinationTests(HookTestCase):
     @staticmethod
     def _session_hook_env(repo: Path, session: str) -> dict[str, str]:
         return {
-            "AGENT_RUNTIME_DOCS_HOME": str(repo),
+            "AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT),
             "AGENT_SESSION_ID": session,
             "AGENT_RUNTIME_PRODUCT": "claude",
         }
@@ -1360,7 +1360,7 @@ class ValidationCoordinationTests(HookTestCase):
     def test_structured_validation_waiver_requires_a_recorded_reason(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             for arguments in (
                 ["waive", "--repo", str(repo)],
                 ["waive", "--repo", str(repo), "--reason", "   "],
@@ -1374,7 +1374,7 @@ class ValidationCoordinationTests(HookTestCase):
     def test_structured_validation_waiver_is_revocable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 {"tool_name": "Edit", "tool_input": {"file_path": "src/lib.rs"}},
@@ -1415,7 +1415,7 @@ class ValidationCoordinationTests(HookTestCase):
                 encoding="utf-8",
             )
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 {"tool_name": "Edit", "tool_input": {"file_path": "src/lib.rs"}},
@@ -1456,7 +1456,7 @@ class ValidationCoordinationTests(HookTestCase):
             script.parent.mkdir(parents=True, exist_ok=True)
             script.write_text("#!/bin/sh\nexit 3\n", encoding="utf-8")
             script.chmod(0o755)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             run_hook(
                 "finish-line-record.py",
                 {"tool_name": "Edit", "tool_input": {"file_path": "src/lib.rs"}},
@@ -1484,7 +1484,7 @@ class ValidationCoordinationTests(HookTestCase):
     def test_typed_validation_status_reports_outstanding_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
 
             clean = run_controller(["status", "--repo", str(repo)], env=base_env)
             self.assertEqual(clean.returncode, 0, clean.stderr)
@@ -1515,7 +1515,7 @@ class ValidationCoordinationTests(HookTestCase):
         """The lane exposes no general shell escape."""
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_contract_repo(tmp)
-            base_env = {"AGENT_RUNTIME_DOCS_HOME": str(repo)}
+            base_env = {"AGENT_RUNTIME_SOURCE_ROOT": str(REPO_ROOT)}
             result = run_controller(
                 ["run", "--repo", str(repo), "--command", "rm -rf /"],
                 env=base_env,
