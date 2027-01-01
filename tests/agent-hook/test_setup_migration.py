@@ -638,6 +638,19 @@ while not (root / "finish").exists():
             check=check,
         )
 
+    def policy_sync_shim(self) -> str:
+        """A passthrough agent-hook with no agent-session sibling.
+
+        The #615 running-session check enumerates bundles through the
+        agent-session beside the sync's own hook. This shim's directory has
+        none, so the check warns and skips deterministically on every host
+        instead of probing whichever sessions happen to run here.
+        """
+        shim = self.root / "policy-sync-hook"
+        shim.write_text(f'#!/bin/sh\nexec "{AGENT_HOOK}" "$@"\n', encoding="utf-8")
+        shim.chmod(0o700)
+        return str(shim)
+
     @staticmethod
     def legacy_codex_config() -> bytes:
         return (
@@ -924,10 +937,10 @@ source "$1"
 resolve_source_root() { :; }
 validate_live_sync_source_root() { :; }
 verify_nils_cli_version_alignment() { :; }
-check_source_counts() { :; }
+check_source_counts() { AGENT_HOOK_EXECUTABLE="$SHIM"; }
 main --source-root "$FIXTURE" --no-pull --apply --agent-hook-remove
 """,
-            extra_env={"FIXTURE": str(source)},
+            extra_env={"FIXTURE": str(source), "SHIM": self.policy_sync_shim()},
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1098,13 +1111,14 @@ remove_agent_hook_cutover codex
         )
         environment = self.env.copy()
         environment["SYNC_RUNTIME_SURFACES_LIB"] = "1"
+        environment["SHIM"] = self.policy_sync_shim()
         subprocess.run(
             [
                 "bash",
                 "-c",
                 (
                     'source "$1"; SOURCE_ROOT="$2"; APPLY=1; '
-                    "resolve_agent_hook_paths; sync_agent_hook_policy"
+                    'resolve_agent_hook_paths; AGENT_HOOK_EXECUTABLE="$SHIM"; sync_agent_hook_policy'
                 ),
                 "sync-agent-hook-policy",
                 str(SYNC),
@@ -1136,7 +1150,8 @@ remove_agent_hook_cutover codex
             self.skipTest("agent-hook before 1.46.1 has no shared runner")
         self.run_sync_library(
             'source "$1"; SOURCE_ROOT="$2"; APPLY=1; '
-            'resolve_agent_hook_paths; sync_agent_hook_policy'
+            'resolve_agent_hook_paths; AGENT_HOOK_EXECUTABLE="$SHIM"; sync_agent_hook_policy',
+            extra_env={"SHIM": self.policy_sync_shim()},
         )
         installed = tomllib.loads(self.policy.read_text(encoding="utf-8"))
         source = tomllib.loads(POLICY_SOURCE.read_text(encoding="utf-8"))
@@ -1163,7 +1178,8 @@ remove_agent_hook_cutover codex
     def test_sync_runner_rollback_keeps_rules(self) -> None:
         self.run_sync_library(
             'source "$1"; SOURCE_ROOT="$2"; APPLY=1; '
-            'resolve_agent_hook_paths; sync_agent_hook_policy'
+            'resolve_agent_hook_paths; AGENT_HOOK_EXECUTABLE="$SHIM"; sync_agent_hook_policy',
+            extra_env={"SHIM": self.policy_sync_shim()},
         )
         version = subprocess.check_output([AGENT_HOOK, "--version"], text=True).split()[1]
         if tuple(map(int, version.split("."))) >= (1, 46, 1):
@@ -1171,8 +1187,11 @@ remove_agent_hook_cutover codex
             self.assertTrue(enabled.get("python_runner"))
         self.run_sync_library(
             'source "$1"; SOURCE_ROOT="$2"; APPLY=1; '
-            'resolve_agent_hook_paths; sync_agent_hook_policy',
-            extra_env={"AGENT_RUNTIME_HOOK_PYTHON_RUNNER": "0"},
+            'resolve_agent_hook_paths; AGENT_HOOK_EXECUTABLE="$SHIM"; sync_agent_hook_policy',
+            extra_env={
+                "SHIM": self.policy_sync_shim(),
+                "AGENT_RUNTIME_HOOK_PYTHON_RUNNER": "0",
+            },
         )
         installed = tomllib.loads(self.policy.read_text(encoding="utf-8"))
         source = tomllib.loads(POLICY_SOURCE.read_text(encoding="utf-8"))

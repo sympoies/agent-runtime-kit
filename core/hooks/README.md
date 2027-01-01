@@ -966,6 +966,16 @@ digest-pinned policy and delegates provider registration to `agent-hook setup`.
 Codex registry writes run before the final setup reconciliation. Claude
 settings updates preserve the provider's hook groups.
 
+A running session keeps the nils-cli bundle it started with, so before an
+apply writes a changed policy the sync probes each distinct running bundle it
+can enumerate: the bundle's `agent-hook` must validate the new policy and pass
+the dispatch-budget probes of `tests/ci/test_hook_dispatch_budget.py`. A
+refusing bundle stops the apply before any write and names the session ids and
+bundle versions; `--allow-incompatible-hook-sessions` continues anyway and
+still lists them. Sessions whose bundle cannot be determined are listed as
+unknown and never counted as compatible, and a host without a
+bundle-reporting `agent-session` warns once and continues.
+
 The installed policy enables the shared Python runner with agent-hook 1.46.1
 and newer; older versions retain standalone handlers. To restore standalone
 handlers without reinstalling the binary, run from the kit checkout:

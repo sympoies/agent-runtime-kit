@@ -494,6 +494,9 @@ python3 tests/ci/test_runner_tmpdir_canonical.py
 # portable and run even when CI has no matching runtime hook installation.
 python3 tests/ci/test_installed_pair_recovery.py
 python3 tests/ci/test_selected_hook_sync.py
+# A policy write that a running session's older bundle would refuse must be
+# named before the write, not after the session starts failing prompts (#615).
+python3 tests/ci/test_sync_session_hook_compat.py
 python3 tests/ci/test_runtime_smoke_hook_selection.py
 # The smoke harness supports symlinked TMPDIR components.
 python3 tests/ci/test_runtime_smoke_tmp_root.py
