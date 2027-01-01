@@ -4488,6 +4488,28 @@ exit 99
                 '[[validation]]\ncontext = "x"\ncommands = """a"""\n'
             )
 
+    def test_finish_line_rejects_unknown_products_before_filtering(self) -> None:
+        for product in ("codex", "claude"):
+            with self.subTest(product=product), tempfile.TemporaryDirectory() as tmp:
+                repo = self._init_contract_repo(tmp)
+                (repo / "VALIDATION.toml").write_text(
+                    '[[validation]]\ncontext = "project-dev"\ncommands = ["bash ci.sh"]\n'
+                    'products = ["retired-provider"]\n',
+                    encoding="utf-8",
+                )
+                env = {"AGENT_RUNTIME_PRODUCT": product}
+                code, decision, stderr = run_hook(
+                    "finish-line-record.py", write_payload("src/lib.rs", "fn main() {}\n"),
+                    cwd=repo, env=env,
+                )
+                self.assertEqual(code, 0, stderr)
+                self.assert_blocked(decision, "VALIDATION.toml")
+                code, decision, stderr = run_hook(
+                    "stop-finish-line-gate.py", {}, cwd=repo, env=env
+                )
+                self.assertEqual(code, 0, stderr)
+                self.assert_blocked(decision, "invalid")
+
     def test_finish_line_invalid_declaration_fails_closed(self) -> None:
         # An existing but unreadable, malformed, or wrong-shaped contract must
         # not read as "no contract": that would let an unvalidated edit finish.

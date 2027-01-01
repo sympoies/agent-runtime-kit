@@ -3661,7 +3661,7 @@ class DefaultDeliveryTests(HookTestCase):
     def test_default_delivery_hook_keeps_semantic_commit_flag_bypasses_closed(
         self,
     ) -> None:
-        # The shapes sympoies/nils-cli#2016 and #2020 closed in the DSH port:
+        # Cases from sympoies/nils-cli#2016 and #2020:
         # a dynamic word, an unknown option, or a redirection in a value slot
         # before `--help`, `--dry-run`, or `--validate-only` can swallow that
         # flag in semantic-commit's own parser, so the invocation still authors
@@ -3699,8 +3699,7 @@ class DefaultDeliveryTests(HookTestCase):
                 "semantic-commit commit --type feat --subject x --body-bullet "
                 "nofile(N) --validate-only",
                 # semantic-commit rejects a positional word before any work, but
-                # the guard cannot prove that, so it stays authoring (as in the
-                # DSH port).
+                # the guard cannot prove that, so it stays authoring.
                 "semantic-commit squash HEAD~1 --dry-run",
                 "semantic-commit fixup HEAD~1 --help",
             )

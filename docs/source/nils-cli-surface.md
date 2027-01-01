@@ -291,8 +291,8 @@ entrypoints. The current binary inventory is in the table below.
   diagnosis available when typed
   activity observation is unavailable while enforce-mode mutations remain
   fail closed ([#1554](https://github.com/sympoies/nils-cli/pull/1554)). It
-  also attaches bounded recovery context to unclassifiable shell denials so
-  DSH can explain the pre-dispatch boundary and the immediate separate-call
+  also attaches bounded recovery context to unclassifiable shell denials to
+  explain the pre-dispatch boundary and the immediate separate-call
   retry without exposing command arguments
   ([#1555](https://github.com/sympoies/nils-cli/pull/1555)). These are
   compatible repairs to existing `agent-hook` contracts, so no
@@ -336,12 +336,10 @@ entrypoints. The current binary inventory is in the table below.
 - `v1.27.13` was the previous validated release while `v1.27.3` remained the compatibility
   minimum. It preserves tmux-backed session liveness under a C locale by using
   a printable snapshot delimiter while accepting the historical tab form
-  ([#1523](https://github.com/sympoies/nils-cli/pull/1523)), bounds contained
-  finish-line unit teardown without weakening cgroup termination
-  ([#1522](https://github.com/sympoies/nils-cli/pull/1522)), and makes
+  ([#1523](https://github.com/sympoies/nils-cli/pull/1523)) and makes
   `forge-cli` review-loop merge-gate failures name their exact remedy
-  ([#1519](https://github.com/sympoies/nils-cli/pull/1519)). The remaining
-  release change retargets an existing nextest retry comment to its live
+  ([#1519](https://github.com/sympoies/nils-cli/pull/1519)). The release also
+  retargets an existing nextest retry comment to its live
   follow-up ([#1525](https://github.com/sympoies/nils-cli/pull/1525)). These are
   compatible fixes to already-admitted contracts, so this ordinary
   validated-role uptake does not move the global compatibility minimum or any
@@ -351,10 +349,9 @@ entrypoints. The current binary inventory is in the table below.
   checkpoint notification, which lets long-running agents inspect mailbox
   metadata promptly at safe boundaries without interrupting an atomic mutation
   ([#1509](https://github.com/sympoies/nils-cli/pull/1509)). Releases
-  `v1.27.4` through `v1.27.12` also carry compatible DSH lifecycle,
-  workspace-lease, advisory coordination, transactional prerequisite, graceful
-  session deletion, Git-version inspection, and macOS refusal-classification
-  hardening. These changes preserve the existing contracts admitted by
+  `v1.27.4` through `v1.27.12` also improve graceful
+  session deletion, Git-version inspection, and macOS refusal classification.
+  These changes preserve the existing contracts admitted by
   `v1.27.3`, so this ordinary validated-role uptake does not move the global
   compatibility minimum or any `required_clis[]` floor.
 - `v1.27.3` was the previous validated release and compatibility
@@ -367,18 +364,9 @@ entrypoints. The current binary inventory is in the table below.
   `macos-agent` floor therefore moves to `>=1.27.3`. Because the previous
   `v1.26.4` minimum cannot provide this required adapter contract, this adoption
   explicitly retires that floor and moves the retained minimum digests to
-  `v1.27.3`; no other per-binary floor moves. The intervening v1.27.1 DSH
-  coordination changes and v1.27.2 authenticated recovery-ingress fix are
-  compatible hardening rather than separate runtime-kit requirements.
+  `v1.27.3`; no other per-binary floor moves.
 - `v1.27.0` was the previous validated release while `v1.26.4` remained the
-  compatibility minimum. The release adds the nils-native DeepSeek Harness ingress,
-  main-agent provider, and finish-line engine
-  ([#1465](https://github.com/sympoies/nils-cli/pull/1465),
-  [#1467](https://github.com/sympoies/nils-cli/pull/1467),
-  [#1468](https://github.com/sympoies/nils-cli/pull/1468)). The legacy
-  runtime-kit does not consume those new DSH contracts, so this ordinary
-  validated-role uptake does not move the compatibility minimum or any
-  `required_clis[]` floor.
+  compatibility minimum. No `required_clis[]` floor changed.
 - `v1.26.4` was the previous validated release and compatibility minimum until
   the breaking macos-agent v3 adoption above.
   Runtime-kit consumes its provider-native aggregate-context
@@ -1905,13 +1893,19 @@ behavior. Library-only and unconsumed rows retain their table cues.
 ### agent-docs consumption
 
 Retired. The validation contract moved to a repository-root `VALIDATION.toml`,
-read by `agent-hook` and by the shared finish-line hooks; `AGENT_DOCS.toml` is
-no longer read. Intent activation, preflight, and
+read by the shared finish-line hooks. They no longer read `AGENT_DOCS.toml`.
+Intent activation, preflight, and
 catalog audits are no longer part of the runtime (sympoies/nils-cli#2471).
 
 ### agent-hook consumption
 
 Shared policy/config control plane, provider ingress setup, tool admission/completion, and bounded session coordination. Runtime-kit consumes its setup-owned ingress and shared policy handlers.
+
+As of 2027-01-01, [nils-cli #5682](https://github.com/sympoies/nils-cli/pull/5682)
+removed the `finish-line`, `workspace-lease`, `workspace-recovery` and
+`data-policy` command groups from `agent-hook` on `main`. No published release
+includes this removal yet. The kit's finish-line hooks read `VALIDATION.toml`
+independently of these commands.
 
 ### agent-out consumption
 
