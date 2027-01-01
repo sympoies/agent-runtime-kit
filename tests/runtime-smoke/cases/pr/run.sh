@@ -1078,12 +1078,23 @@ run_specialist_scope_probe() {
   local out="$2"
   shift 2
   require_pr_bin review-specialists || return 1
-  review-specialists scope \
-    --repo "$workspace" \
-    --base main \
-    "$@" \
-    --format json >"$out" 2>&1
-  grep -q '"schema_version": "cli.review-specialists.scope.v1"' "$out"
+  local mirror="$workspace.remote.git" remote_url
+  remote_url="$(git -C "$workspace" config remote.origin.url)" || return 1
+  git init -q --bare "$mirror" || return 1
+  git -C "$workspace" push -q "$mirror" refs/heads/main:refs/heads/main || return 1
+  git -C "$mirror" symbolic-ref HEAD refs/heads/main || return 1
+
+  # Resolve the remote default branch offline without changing the provider URL.
+  GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0="url.$mirror.insteadOf" \
+    GIT_CONFIG_VALUE_0="$remote_url" \
+    review-specialists scope \
+      --repo "$workspace" \
+      --base main \
+      "$@" \
+      --format json >"$out" 2>&1 || return 1
+  grep -q '"schema_version": "cli.review-specialists.scope.v1"' "$out" &&
+    grep -q '"suggested_specialists"' "$out"
 }
 
 run_create_github_probe() {
@@ -1194,7 +1205,7 @@ run_close_github_probe() {
   cp -R "$SCRIPT_DIR/workspaces/basic-repo/." "$workspace"
   init_pushed_branch_fixture "$workspace" "feat/runtime-smoke-close-github" \
     "git@github.com:graysurf/agent-runtime-kit.git"
-  run_specialist_scope_probe "$workspace" "$review_out"
+  run_specialist_scope_probe "$workspace" "$review_out" || return 1
   (
     cd "$workspace"
     {
@@ -1225,7 +1236,7 @@ run_close_gitlab_probe() {
   cp -R "$SCRIPT_DIR/workspaces/basic-repo/." "$workspace"
   init_pushed_branch_fixture "$workspace" "feat/runtime-smoke-close-gitlab" \
     "git@gitlab.com:group/project.git"
-  run_specialist_scope_probe "$workspace" "$review_out"
+  run_specialist_scope_probe "$workspace" "$review_out" || return 1
   (
     cd "$workspace"
     {
@@ -1261,7 +1272,7 @@ run_deliver_github_probe() {
   cp -R "$SCRIPT_DIR/workspaces/basic-repo/." "$workspace"
   init_pushed_branch_fixture "$workspace" "feat/runtime-smoke-deliver-github" \
     "git@github.com:graysurf/agent-runtime-kit.git"
-  run_specialist_scope_probe "$workspace" "$review_out" --testing --maintainability
+  run_specialist_scope_probe "$workspace" "$review_out" --testing --maintainability || return 1
   write_pr_body "$body"
   (
     cd "$workspace"
@@ -1337,7 +1348,7 @@ run_deliver_gitlab_probe() {
   cp -R "$SCRIPT_DIR/workspaces/basic-repo/." "$workspace"
   init_pushed_branch_fixture "$workspace" "feat/runtime-smoke-deliver-gitlab" \
     "git@gitlab.com:group/project.git"
-  run_specialist_scope_probe "$workspace" "$review_out" --testing --maintainability
+  run_specialist_scope_probe "$workspace" "$review_out" --testing --maintainability || return 1
   write_pr_body "$body"
   (
     cd "$workspace"
