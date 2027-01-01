@@ -521,7 +521,6 @@ sync_product_activation() { record "activation-$1"; return 0; }
 complete_agent_hook_cutover() { record "cutover-complete-$1"; }
 install_product() { record "install-$1"; return 0; }
 prune_product() { record "prune-$1"; return 0; }
-rollback_agent_hook_cutover() { record "rollback-$1"; }
 run_verification() { record verification; }
 print_summary() { record summary; }
 remove_agent_hook_cutover() { record "remove-cutover-$1"; return 0; }
