@@ -1566,8 +1566,19 @@ allow_incompatible_sessions = allow_flag == "1"
 removal = mode == "removal"
 
 # One shared budget bounds the whole check so a stalled child cannot hang the
-# sync; every subprocess call is additionally capped per call.
-CHECK_TIMEOUT_SECONDS = float(os.environ.get("AGENT_RUNTIME_HOOK_COMPAT_TIMEOUT", "120"))
+# sync; every subprocess call is additionally capped per call. A malformed
+# knob value falls back to the default instead of aborting the sync or its
+# recovery path (#615 review F5).
+try:
+    CHECK_TIMEOUT_SECONDS = float(os.environ.get("AGENT_RUNTIME_HOOK_COMPAT_TIMEOUT", "120"))
+    if not CHECK_TIMEOUT_SECONDS > 0:
+        raise ValueError(CHECK_TIMEOUT_SECONDS)
+except ValueError:
+    print(
+        "warn: AGENT_RUNTIME_HOOK_COMPAT_TIMEOUT is not a positive number of seconds; using 120",
+        file=sys.stderr,
+    )
+    CHECK_TIMEOUT_SECONDS = 120.0
 CALL_TIMEOUT_SECONDS = 30.0
 deadline = time.monotonic() + CHECK_TIMEOUT_SECONDS
 
@@ -1584,21 +1595,26 @@ def read_source_policy():
     with open(source_path, "rb") as handle:
         source = handle.read(1024 * 1024 + 1)
     if len(source) > 1024 * 1024:
-        raise SystemExit("agent-hook policy source exceeds 1048576 bytes")
-    version = subprocess.run(
+        raise RuntimeError("agent-hook policy source exceeds 1048576 bytes")
+    completed = subprocess.run(
         [executable, "--version"],
-        check=True, capture_output=True, text=True, timeout=CALL_TIMEOUT_SECONDS,
-    ).stdout
+        check=True, capture_output=True, timeout=CALL_TIMEOUT_SECONDS,
+        encoding="utf-8", errors="replace",
+    )
+    # Child output is decoded lossily: undecodable bytes make the check
+    # inconclusive, never a crash that blocks the removal recovery path
+    # (#615 review F5).
+    version = completed.stdout
     match = re.match(r"agent-hook (\d+)\.(\d+)\.(\d+)(?:\s|$)", version)
     if not match:
-        raise SystemExit("unable to determine agent-hook version for policy sync")
+        raise RuntimeError("unable to determine agent-hook version for policy sync")
     runner = os.environ.get("AGENT_RUNTIME_HOOK_PYTHON_RUNNER", "1")
     if runner not in {"0", "1"}:
-        raise SystemExit("AGENT_RUNTIME_HOOK_PYTHON_RUNNER must be 0 or 1")
+        raise RuntimeError("AGENT_RUNTIME_HOOK_PYTHON_RUNNER must be 0 or 1")
     if tuple(map(int, match.groups())) >= (1, 46, 1) and runner == "1":
         marker = b'bundle_id = "runtime-kit"\n'
         if source.count(marker) != 1:
-            raise SystemExit("agent-hook policy must contain exactly one runtime-kit bundle_id")
+            raise RuntimeError("agent-hook policy must contain exactly one runtime-kit bundle_id")
         source = source.replace(marker, marker + b"python_runner = true\n", 1)
     return source
 
@@ -1627,20 +1643,7 @@ def resolves_within_its_directory(lexical, resolved):
     return resolved == anchored
 
 
-def trusted_installation(lexical):
-    if not os.path.isabs(lexical):
-        return False
-    resolved = os.path.realpath(lexical)
-    if not os.path.isfile(resolved) or not os.access(resolved, os.X_OK):
-        return False
-    configured = os.environ.get("AGENT_RUNTIME_TRUSTED_CLI_ROOT", "").strip()
-    if configured:
-        roots = {
-            os.path.realpath(item)
-            for item in configured.split(os.pathsep)
-            if item.strip()
-        }
-        return os.path.realpath(os.path.dirname(lexical)) in roots
+def default_trusted_installation(lexical, resolved):
     for prefix in ("/opt/homebrew", "/home/linuxbrew/.linuxbrew", "/usr/local"):
         cellar = os.path.join(prefix, "Cellar", "nils-cli")
         # The reported bundle path lives inside the Cellar; a prefix bin entry
@@ -1661,6 +1664,37 @@ def trusted_installation(lexical):
     ):
         return True
     return False
+
+
+def trusted_installation(lexical):
+    if not os.path.isabs(lexical):
+        return False
+    resolved = os.path.realpath(lexical)
+    if not os.path.isfile(resolved) or not os.access(resolved, os.X_OK):
+        return False
+    # Only the bundle's own entrypoint qualifies, and trust is judged on the
+    # resolved target: a link or a differently named program inside a trusted
+    # directory is not the bundle hook and is never run (#615 review F2).
+    if os.path.basename(resolved) != "agent-hook":
+        return False
+    if default_trusted_installation(lexical, resolved):
+        return True
+    configured = os.environ.get("AGENT_RUNTIME_TRUSTED_CLI_ROOT", "").strip()
+    if not configured:
+        return False
+    # Configured roots are added to the defaults, never replace them: a host
+    # that narrows the variable must not turn the real bundle installation
+    # into "unknown" and silently skip the probe that would catch a refusal
+    # (#615 review F6).
+    directory = os.path.dirname(resolved)
+    return any(
+        directory == root or directory.startswith(root + os.sep)
+        for root in (
+            os.path.realpath(item)
+            for item in configured.split(os.pathsep)
+            if item.strip()
+        )
+    )
 
 
 # Mirrors the probe table of tests/ci/test_hook_dispatch_budget.py: the
@@ -1744,7 +1778,8 @@ def probe_bundle(hook, source, digest):
                 [hook, *arguments, "--config", config, "--state-dir", state, "--format", "json"],
                 input=payload,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
                 cwd=temporary,
                 env={**os.environ, "AGENT_RUNTIME_KIT_HOOK_PHASE": "budget-probe"},
@@ -1797,7 +1832,8 @@ def check_running_session_compatibility(source, digest):
             raise TimeoutError("check deadline exceeded")
         completed = subprocess.run(
             [agent_session, "list", "--format", "json"],
-            capture_output=True, text=True, check=False,
+            capture_output=True, check=False,
+            encoding="utf-8", errors="replace",
             timeout=min(remaining, CALL_TIMEOUT_SECONDS),
         )
     except (TimeoutError, subprocess.TimeoutExpired):
@@ -1896,13 +1932,33 @@ def check_running_session_compatibility(source, digest):
     raise SystemExit(1)
 
 
-source_bytes = read_source_policy()
-digest = "sha256:" + hashlib.sha256(source_bytes).hexdigest()
-if read_installed_policy() == source_bytes:
-    # Only a changed policy can break a session; an unchanged one is already
-    # served by every running bundle.
-    raise SystemExit(0)
-check_running_session_compatibility(source_bytes, digest)
+def run_compatibility_check():
+    source_bytes = read_source_policy()
+    digest = "sha256:" + hashlib.sha256(source_bytes).hexdigest()
+    if read_installed_policy() == source_bytes:
+        # Only a changed policy can break a session; an unchanged one is already
+        # served by every running bundle.
+        raise SystemExit(0)
+    check_running_session_compatibility(source_bytes, digest)
+
+
+try:
+    run_compatibility_check()
+except Exception as error:
+    # The check must never block its own recovery path: in removal mode any
+    # unexpected failure (an unusable syncing hook, undecodable output, a
+    # missing executable) skips the publication and lets the sync remove the
+    # ingress with the current policy (#615 review F5). Deliberate verdicts
+    # (SystemExit 0/1/10) pass through untouched.
+    if removal:
+        print(
+            "warn: the running-session hook compatibility check could not complete "
+            f"({error}); skipping the policy publication and removing the ingress "
+            "with the current policy",
+            file=sys.stderr,
+        )
+        raise SystemExit(10)
+    raise SystemExit(str(error))
 PY
 }
 

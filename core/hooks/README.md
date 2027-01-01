@@ -980,7 +980,8 @@ probe shares one deadline, and anything inconclusive is listed as unknown,
 never compatible. A host without a bundle-reporting `agent-session` warns
 once and continues. `--agent-hook-remove --apply` is the recovery path: a
 refusal there lists the affected sessions, skips the policy publication, and
-removes the ingress with the current policy.
+removes the ingress with the current policy, and an unexpected check failure
+in that mode fails open the same way rather than blocking the removal.
 
 The installed policy enables the shared Python runner with agent-hook 1.46.1
 and newer; older versions retain standalone handlers. To restore standalone

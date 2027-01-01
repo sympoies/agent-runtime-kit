@@ -210,6 +210,7 @@ class SyncSessionHookCompatTests(unittest.TestCase):
         mode: str = "enforce",
         compat_timeout: str | None = None,
         agent_session_body: str = FAKE_AGENT_SESSION,
+        selected_hook_body: str = LOCAL_HOOK,
         extra_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         base = root
@@ -223,7 +224,7 @@ class SyncSessionHookCompatTests(unittest.TestCase):
         policy_source.parent.mkdir(parents=True, exist_ok=True)
         policy_source.write_text(POLICY, encoding="utf-8")
 
-        write_executable(selected / "agent-hook", LOCAL_HOOK)
+        write_executable(selected / "agent-hook", selected_hook_body)
         if with_agent_session:
             write_executable(selected / "agent-session", agent_session_body)
 
@@ -353,6 +354,124 @@ class SyncSessionHookCompatTests(unittest.TestCase):
             self.assertIn("not in a trusted nils-cli installation", result.stdout)
             self.assertIn("sessions=1 compatible=0 unknown=1 incompatible=0", result.stdout)
             self.assertFalse(marker.exists(), result.stdout + result.stderr)
+
+    def test_symlink_from_trusted_root_to_outside_program_is_never_invoked(self) -> None:
+        # #615 review F2: trust is judged on the resolved target. A link
+        # inside a configured root that points at any other program is not
+        # the bundle hook and must never run.
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            marker = base / "invocations.log"
+            root = base / "roots"
+            root.mkdir()
+            outside = write_executable(base / "elsewhere" / "agent-hook", UNTRUSTED_HOOK)
+            os.symlink(outside, root / "agent-hook")
+            rows = [session("session-odd", bundle={"version": "1.47.20", "agent_hook": str(root / "agent-hook")})]
+            result = self.run_sync(
+                rows=rows, root=base,
+                extra_env={
+                    "INVOCATION_MARKER": str(marker),
+                    "AGENT_RUNTIME_TRUSTED_CLI_ROOT": str(root),
+                },
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("not in a trusted nils-cli installation", result.stdout)
+            self.assertFalse(marker.exists(), result.stdout + result.stderr)
+
+    def test_program_that_is_not_agent_hook_is_never_invoked(self) -> None:
+        # #615 review F2: only the bundle's own entrypoint qualifies; a
+        # differently named program inside a trusted root is not run.
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            marker = base / "invocations.log"
+            root = base / "roots"
+            tool = write_executable(root / "some-tool", UNTRUSTED_HOOK)
+            rows = [session("session-odd", bundle={"version": "1.47.20", "agent_hook": str(tool)})]
+            result = self.run_sync(
+                rows=rows, root=base,
+                extra_env={
+                    "INVOCATION_MARKER": str(marker),
+                    "AGENT_RUNTIME_TRUSTED_CLI_ROOT": str(root),
+                },
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("not in a trusted nils-cli installation", result.stdout)
+            self.assertFalse(marker.exists(), result.stdout + result.stderr)
+
+    def test_trusted_root_adds_to_defaults_instead_of_replacing_them(self) -> None:
+        # #615 review F6: a narrowed AGENT_RUNTIME_TRUSTED_CLI_ROOT (managed
+        # panes can set it) must not turn a default-installation bundle into
+        # "unknown" and silently skip the probe that catches its refusal.
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            other_root = base / "other-root"
+            other_root.mkdir()
+            # The managed-home default rule trusts this layout even though the
+            # configured root names a different directory.
+            default_hook = write_executable(
+                base / "home" / ".local" / "nils-cli" / "bin" / "agent-hook",
+                BUNDLE_HOOKS["refusing"],
+            )
+            rows = [session("session-old", bundle={"version": "1.47.16", "agent_hook": str(default_hook)})]
+            result = self.run_sync(
+                rows=rows, root=base,
+                extra_env={"AGENT_RUNTIME_TRUSTED_CLI_ROOT": str(other_root)},
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("session-old", result.stderr)
+            self.assertIn("1.47.16", result.stderr)
+            self.assertFalse((base / "home/agent-hook-policy.toml").exists())
+
+    def test_malformed_timeout_falls_back_to_default_and_continues(self) -> None:
+        # #615 review F5: a malformed timeout knob must not stop the sync or
+        # its recovery path; it falls back to the default with one warning.
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            compatible = bundle_hook("compatible", base)
+            rows = [session("session-live", bundle={"version": "1.47.20", "agent_hook": compatible})]
+            result = self.run_sync(rows=rows, root=base, compat_timeout="not-a-number")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("AGENT_RUNTIME_HOOK_COMPAT_TIMEOUT", result.stderr)
+            self.assertTrue((base / "home/agent-hook-policy.toml").is_file())
+
+    def test_undecodable_listing_output_warns_and_does_not_block_removal(self) -> None:
+        # #615 review F5: undecodable child output makes the check
+        # inconclusive, never a crash that stops --agent-hook-remove --apply
+        # before the ingress is removed.
+        body = "#!/bin/sh\nif [ \"$1\" = list ]; then\n  printf '\\377\\376 not json'\nfi\n"
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            compatible = bundle_hook("compatible", base)
+            rows = [session("session-live", bundle={"version": "1.47.20", "agent_hook": compatible})]
+            result = self.run_sync(
+                rows=rows, root=base, mode="removal", agent_session_body=body,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("agent-session list failed", result.stderr)
+            self.assertTrue((base / "home/agent-hook-policy.toml").is_file())
+
+    def test_unusable_sync_hook_does_not_block_removal(self) -> None:
+        # #615 review F5: an unusable syncing hook (here: --version fails)
+        # makes the check fail open in removal mode; enforcement still stops.
+        failing = """#!/bin/sh
+case "$1" in
+  --version) exit 73 ;;
+  *) echo "unexpected local agent-hook call: $*" >&2; exit 99 ;;
+esac
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            removed = self.run_sync(
+                rows=[], root=base, mode="removal", selected_hook_body=failing,
+            )
+            self.assertEqual(removed.returncode, 10, removed.stderr)
+            self.assertIn("could not complete", removed.stderr)
+            self.assertIn("removing the ingress with the current policy", removed.stderr)
+            self.assertFalse((base / "home/agent-hook-policy.toml").exists())
+
+            enforced = self.run_sync(rows=[], root=base, selected_hook_body=failing)
+            self.assertEqual(enforced.returncode, 1, enforced.stderr)
+            self.assertFalse((base / "home/agent-hook-policy.toml").exists())
 
     def test_preflight_stages_the_same_bytes_the_writer_publishes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
