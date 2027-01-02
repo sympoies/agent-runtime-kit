@@ -4641,6 +4641,9 @@ _TEXT_PARENTHESIS_RE = re.compile(
 _SHELL_WORD_RE = re.compile(
     rf"(?<![\w.-])(?:{'|'.join(sorted(SHELL_HEREDOC_EXECUTORS))})(?![\w.-])"
 )
+_GUARD_SCRIPT_DEPTH = 2
+_SHELL_SCRIPT_START = re.compile(r"""[ \t]+(?:(?:--|-e)[ \t]+)?(?=["'])""")
+_EVAL_SCRIPT_START = re.compile(r"""[ \t]+(?:[\w./-]+[ \t]+)?(?=["'])""")
 
 
 class _CommentStripper:
@@ -4651,7 +4654,8 @@ class _CommentStripper:
     """
 
     def __init__(
-        self, text: str, nesting: int, expanding: bool = False, *, alternate: bool = False
+        self, text: str, nesting: int, expanding: bool = False, *, alternate: bool = False,
+        script_depth: int | None = None,
     ) -> None:
         if nesting > COMMAND_SUBSTITUTION_NESTING_LIMIT:
             raise _SubstitutionTooDeep
@@ -4660,6 +4664,7 @@ class _CommentStripper:
         # An outer shell expands this text before a shell reads it as commands.
         self.expanding = expanding
         self.alternate = alternate
+        self.script_depth = script_depth
         self.index = 0
 
     def take(self, end: int) -> str:
@@ -4669,7 +4674,10 @@ class _CommentStripper:
         return self.text[start : self.index]
 
     def nested(self, text: str, expanding: bool = False) -> _CommentStripper:
-        return _CommentStripper(text, self.nesting + 1, expanding, alternate=self.alternate)
+        return _CommentStripper(
+            text, self.nesting + 1, expanding, alternate=self.alternate,
+            script_depth=self.script_depth,
+        )
 
     def quoted(self, in_double_quotes: bool = False) -> str:
         """Read an escape, a quoted string, or an expansion, if one starts here."""
@@ -4811,6 +4819,39 @@ class _CommentStripper:
             body = "".join(kept)
         return body + closing
 
+    def script_argument(self, previous: str, option: str) -> str | None:
+        """Read a quoted script, retaining the launcher for the guard to check."""
+        if self.script_depth is None or self.script_depth >= _GUARD_SCRIPT_DEPTH:
+            return None
+        if option == "eval":
+            start = _EVAL_SCRIPT_START
+        elif _is_shell_c_option(option) and previous.rsplit("/", 1)[-1] in SHELL_HEREDOC_EXECUTORS:
+            start = _SHELL_SCRIPT_START
+        else:
+            return None
+        match = start.match(self.text, self.index)
+        if not match:
+            return None
+        prefix = self.take(match.end())
+        quoted = self.quoted()
+        if len(quoted) < 2 or quoted[-1] != quoted[0]:
+            return prefix + quoted
+        script = quoted[1:-1]
+        if quoted[0] == '"':
+            script = _backtick_body(script, double_quoted=True)
+        # eval joins its arguments. A shell consumes -- or -e before the script.
+        if option == "eval":
+            script = prefix.lstrip() + script
+        source = _CommentStripper(
+            script, self.nesting + 1, alternate=True, script_depth=self.script_depth + 1
+        ).commands()
+        rewritten, bodies = extract_command_substitutions(source)
+        if not bodies and source == script:
+            return prefix + quoted
+        # Keep commands beside a substitution. Some guards only split simple
+        # commands, so expose the bodies as commands in the same script too.
+        return " " + shlex.quote("\n".join((rewritten, *bodies.values())))
+
     def commands(self, substitution: bool = False) -> str:
         """Read command text, up to its ``)`` in a ``substitution``."""
         text = self.text
@@ -4871,7 +4912,9 @@ class _CommentStripper:
                     out.append(
                         self.heredoc_body(delimiter, strip_tabs, executed, quoted)
                     )
-                command_position, previous = True, ""
+                command_position = True
+                if previous != ";;":
+                    previous = ""
             elif char == "(":
                 prefix = command_position and word in _COMMAND_PREFIX_WORDS
                 if self.alternate and prefix and word == "!":
@@ -4884,14 +4927,14 @@ class _CommentStripper:
                     group = word.endswith("=") or _EMPTY_PARENTHESES_RE.match(text, index)
                 else:
                     end_word()
-                    if self.alternate and previous == "in" and groups[-1][1] and (
-                        self.pairs.get(index, -1) >= 0
-                        and text.startswith(")", self.pairs[index] + 1)
-                    ):
-                        # In zsh the first ')' can close a pattern and the next
-                        # one the case label. Keep hashes inside that pattern.
-                        keep(self.balanced(), "_")
-                        continue
+                    if self.alternate and groups[-1][1] and previous in {"in", ";;"}:
+                        # A zsh pattern can end before another alternative or
+                        # the label terminator. Keep hashes inside the pattern.
+                        end = self.pairs.get(index, -1)
+                        follows = (")", "|") if self.script_depth is not None else (")",)
+                        if end >= 0 and text.startswith(follows, end + 1):
+                            keep(self.balanced(), "_")
+                            continue
                     ends_word = text[index - 1 : index] not in ("<", ">")
                     # `ls (a|b)` is a zsh pattern. `case x in (a)` is not.
                     group = not (
@@ -4920,14 +4963,22 @@ class _CommentStripper:
                 elif substitution:
                     break
             elif char in " \t;&|<>":
+                if self.script_depth is not None and word and char in " \t":
+                    argument = self.script_argument(previous, word)
+                    if argument is not None:
+                        end_word()
+                        keep(argument, "_", " _")
+                        continue
                 end_word()
                 keep(self.take(index + 1))
                 if char in ";&|":
                     command_position, previous = True, ""
+                    if self.script_depth is not None and char == ";" and text[index - 1:index] == ";":
+                        previous = ";;"
             else:
                 piece = self.quoted()
                 if (
-                    self.alternate and not word
+                    self.alternate and self.script_depth is None and not word
                     and (previous == "eval" or _is_shell_c_option(previous))
                     and char == '"' and piece.endswith('"')
                     and (r"\$(" in piece or "\\`" in piece)
@@ -4950,6 +5001,7 @@ def strict_guard_readings(command: str) -> Iterator[str]:
     stripped = strip_shell_comments(command)
     if stripped != command:
         yield stripped
+    yield from _guard_command_readings(command, strict=True)
 
 
 def strip_shell_comments(command: str) -> str:
@@ -7411,11 +7463,18 @@ def _substitution_reading_time_left() -> bool:
 def guard_payload_readings(payload: dict[str, Any]) -> Iterator[dict[str, Any]]:
     """Finish the normal checks, including substitutions, before any extra work."""
     yield payload
-    command = command_from(payload)
-    if not (
+    for source in _guard_command_readings(command_from(payload), strict=False):
+        yield {**payload, "tool_input": {**tool_input_dict(payload), "command": source}}
+
+
+def _guard_command_readings(command: str, *, strict: bool) -> Iterator[str]:
+    """Try extra shell readings independently under the shared CPU budget."""
+    isolated = (
         "!(" in command or ("case" in command and "))" in command and "#" in command)
         or r"\$(" in command or "\\`" in command
-    ):
+    )
+    grouped = "$(!(" in command or "$( (" in command
+    if not (isolated or grouped or ("#" in command and (")|" in command or "-c" in command))):
         return
     if not _substitution_reading_time_left():
         return
@@ -7423,11 +7482,25 @@ def guard_payload_readings(payload: dict[str, Any]) -> Iterator[dict[str, Any]]:
         return
     with _substitution_reading():
         try:
-            source = _CommentStripper(command, 0, alternate=True).commands()
+            prior = command
+            if isolated and not strict:
+                # Preserve the independent substitution-only check. A change
+                # of directory in the surrounding script can alter a verdict.
+                prior = _CommentStripper(command, 0, alternate=True).commands()
+                if prior != command and _substitution_reading_time_left():
+                    yield prior
+            if not _substitution_reading_time_left():
+                return
+            source = _CommentStripper(command, 0, alternate=True, script_depth=0).commands()
+            if source != command and source != prior and _substitution_reading_time_left():
+                yield source
+            if grouped and _substitution_reading_time_left():
+                _, bodies = extract_command_substitutions(source)
+                for body in bodies.values():
+                    if body.startswith(("! (", " (")) and _substitution_reading_time_left():
+                        yield body
         except (_SubstitutionTooDeep, RecursionError):
             return
-        if source != command and _substitution_reading_time_left():
-            yield {**payload, "tool_input": {**tool_input_dict(payload), "command": source}}
 
 
 def _heredoc_work(command: str) -> int:
