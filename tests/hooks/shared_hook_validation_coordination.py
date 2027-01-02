@@ -778,6 +778,137 @@ class ValidationCoordinationTests(HookTestCase):
                 self._stop_decision(repo, self._session_hook_env(repo, "session-b"))
             )
 
+    def _recovery_checkout(
+        self, tmp: str, commands: tuple[str, ...] = ("bash scripts/ci/all.sh",)
+    ) -> tuple[Path, dict[str, str]]:
+        repo = self._init_contract_repo(tmp, commands)
+        state = str(repo / ".cache" / "runtime")
+        return repo, {
+            **self._session_hook_env(repo, "session-a"),
+            "AGENT_RUNTIME_STATE_HOME": state,
+            "AGENT_RUNTIME_VALIDATION_STATE_HOME": state,
+        }
+
+    def _killed_attempt(self, repo: Path, env: dict[str, str]) -> Path:
+        self._kill_validation(self._start_declared_validation(repo, env))
+        (repo / ".cache/finish").touch()
+        state = Path(env["AGENT_RUNTIME_STATE_HOME"])
+        attempt, = state.rglob("attempt-*.json")
+        self.assertEqual(json.loads(attempt.read_text())["status"], "pending")
+        return attempt
+
+    def _assert_recovery_state(
+        self, repo: Path, env: dict[str, str], *outstanding: str
+    ) -> None:
+        status = run_controller(["status", "--repo", str(repo)], env=env)
+        self.assertEqual(status.returncode, 0, status.stderr)
+        data = json.loads(status.stdout)["data"]
+        self.assertEqual(data["outstanding"], bool(outstanding))
+        self.assertEqual(data["contracts"][0]["outstanding_commands"], list(outstanding))
+        decision = self._stop_decision(repo, env)
+        if outstanding:
+            for command in outstanding:
+                self.assert_blocked(decision, command)
+        else:
+            self.assert_allowed(decision)
+
+    def test_recovery_pass_releases_killed_attempt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, env = self._recovery_checkout(tmp)
+            self._edit_from(repo, env, repo / "source.rs")
+            attempt = self._killed_attempt(repo, env)
+            self.assert_blocked(self._stop_decision(repo, env), "bash scripts/ci/all.sh")
+            result = run_controller(["run", "--repo", str(repo)], env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self._assert_recovery_state(repo, env)
+            self.assertFalse(attempt.exists())
+
+    def test_recovery_pass_preserves_later_attempt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, env = self._recovery_checkout(tmp)
+            # Register a new attempt inside the recovery run, before it returns.
+            command = "bash scripts/ci/all.sh"
+            payload = command_event_payload("PreToolUse", command)
+            script = repo / "scripts/ci/all.sh"
+            script.parent.mkdir(parents=True)
+            script.write_text(
+                f"{shlex.quote(str(HOOK_DIR / 'finish-line-record.py'))} "
+                f">/dev/null <<'PAYLOAD'\n{json.dumps(payload)}\nPAYLOAD\n"
+            )
+            result = run_controller(["run", "--repo", str(repo)], env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self._assert_recovery_state(repo, env, command)
+
+    def test_recovery_failure_preserves_killed_attempt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, env = self._recovery_checkout(tmp)
+            attempt = self._killed_attempt(repo, env)
+            (repo / "scripts/ci/all.sh").write_text("exit 1\n")
+            result = run_controller(["run", "--repo", str(repo)], env=env)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertTrue(attempt.exists())
+            self._assert_recovery_state(repo, env, "bash scripts/ci/all.sh")
+
+    def test_recovery_pass_expires_after_edit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, env = self._recovery_checkout(tmp)
+            attempt = self._killed_attempt(repo, env)
+            result = run_controller(["run", "--repo", str(repo)], env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(attempt.exists())
+            self._edit_from(repo, env, repo / "source.rs")
+            self._assert_recovery_state(repo, env, "bash scripts/ci/all.sh")
+
+    def test_recovery_pass_preserves_other_session(self) -> None:
+        for session in ("session-b", ""):
+            with self.subTest(session=session), tempfile.TemporaryDirectory() as tmp:
+                repo, env = self._recovery_checkout(tmp)
+                other = {**env, "AGENT_SESSION_ID": session}
+                attempt = self._killed_attempt(repo, other)
+                result = run_controller(["run", "--repo", str(repo)], env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(attempt.exists())
+                self._assert_recovery_state(repo, env)
+                self._assert_recovery_state(repo, other, "bash scripts/ci/all.sh")
+
+    def test_recovery_pass_preserves_other_product(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, env = self._recovery_checkout(tmp)
+            other = {**env, "AGENT_RUNTIME_PRODUCT": "codex"}
+            attempt = self._killed_attempt(repo, other)
+            result = run_controller(["run", "--repo", str(repo)], env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(attempt.exists())
+            self._assert_recovery_state(repo, env)
+            self._assert_recovery_state(repo, other, "bash scripts/ci/all.sh")
+
+    def test_recovery_pass_preserves_other_command(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, env = self._recovery_checkout(tmp, ("bash scripts/ci/all.sh", "true"))
+            attempt = self._killed_attempt(repo, env)
+            result = run_controller(
+                ["run", "--repo", str(repo), "--command", "true"], env=env
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(attempt.exists())
+            self._assert_recovery_state(repo, env, "bash scripts/ci/all.sh")
+
+    def test_recovery_pass_after_queue_timeout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, env = self._recovery_checkout(tmp)
+            self._edit_from(repo, env, repo / "source.rs")
+            timed_out = self._start_declared_validation(
+                repo, env, "test -e .cache/admitted || exit 124\ntouch .cache/checked"
+            )
+            self.assertEqual(timed_out.wait(timeout=30), 124)
+            self.assertFalse((repo / ".cache/checked").exists())
+            self.assert_blocked(self._stop_decision(repo, env), "failed with exit code 124")
+            (repo / ".cache/admitted").touch()
+            result = run_controller(["run", "--repo", str(repo)], env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((repo / ".cache/checked").exists())
+            self._assert_recovery_state(repo, env)
+
     # An edit belongs to the checkout that contains the file, wherever the
     # session's current directory is (#545).
     def _linked_worktree(self, tmp: str) -> tuple[Path, Path, dict[str, str]]:

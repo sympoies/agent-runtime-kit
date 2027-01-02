@@ -29,10 +29,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -50,12 +52,15 @@ from hook_common import (  # noqa: E402
     git_toplevel,
     own_edits_reverted,
     read_validation_waiver,
-    touch_marker,
     load_validation_contracts,
+    validation_command_target_key,
     validation_edit_generation,
     validation_marker_set,
     validation_waiver_marker,
 )
+
+recorder = importlib.import_module("finish-line-record")
+gate = importlib.import_module("stop-finish-line-gate")
 
 SCHEMA_PREFIX = "cli.validation-recovery"
 EXIT_OK = 0
@@ -179,37 +184,49 @@ def session_key(argument: str | None) -> str:
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
 
-def marker_state(
-    repo_root: str, contract: dict[str, Any], session: str | None
-) -> tuple[dict[str, str], list[tuple[int, str]]]:
-    markers = validation_marker_set(
-        repo_root, contract["marker"], session_key=session_key(session)
-    )
+def outstanding_commands(
+    repo_root: str,
+    contract: dict[str, Any],
+    markers: dict[str, str],
+    tombstones: list[dict[str, Any]],
+) -> list[str]:
+    pending = {
+        command["target_key"]
+        for attempt in tombstones
+        if attempt["product"] == markers["product"]
+        and attempt["contract_key"] == markers["contract_key"]
+        and gate.tombstone_binds_session(attempt, markers["session_key"])
+        for command in attempt["commands"]
+    }
     generation = validation_edit_generation(markers)
     if generation and own_edits_reverted(markers, repo_root):
         generation = 0
-    outstanding: list[tuple[int, str]] = []
+    outstanding = []
     for index, declared in enumerate(contract["commands"]):
-        if generation == 0:
-            continue
-        ran = command_ran_marker(markers, index)
-        try:
-            ran_ns = os.stat(ran, follow_symlinks=False).st_mtime_ns
-        except OSError:
-            outstanding.append((index, declared))
-            continue
-        if ran_ns < generation:
-            outstanding.append((index, declared))
-    return markers, outstanding
+        if validation_command_target_key(markers, index, declared) in pending:
+            outstanding.append(declared)
+        elif generation:
+            ran = recorder.marker_mtime_ns(command_ran_marker(markers, index)) or 0
+            failed = recorder.marker_mtime_ns(command_failed_marker(markers, index)) or 0
+            if ran < generation or failed >= ran:
+                outstanding.append(declared)
+    return outstanding
 
 
 def command_status(args: argparse.Namespace) -> int:
     repo_root = resolve_repo(args.repo)
     contracts = selected_contracts(repo_root, args.context)
+    key = session_key(args.session)
+    tombstones, invalid = gate.external_tombstones(repo_root, key)
+    if invalid:
+        return _fail(
+            "unsafe-validation-state", gate.unsafe_tombstone_reason(repo_root, invalid)
+        )
     rendered = []
     any_outstanding = False
     for contract in contracts:
-        markers, outstanding = marker_state(repo_root, contract, args.session)
+        markers = validation_marker_set(repo_root, contract["marker"], session_key=key)
+        outstanding = outstanding_commands(repo_root, contract, markers, tombstones)
         waiver = read_validation_waiver(markers, repo_root)
         if outstanding and waiver is None:
             any_outstanding = True
@@ -218,7 +235,7 @@ def command_status(args: argparse.Namespace) -> int:
                 "context": contract["context"],
                 "commands": list(contract["commands"]),
                 "marker": contract["marker"],
-                "outstanding_commands": [declared for _index, declared in outstanding],
+                "outstanding_commands": outstanding,
                 "edit_generation_ns": validation_edit_generation(markers),
                 "waiver": (
                     None
@@ -235,7 +252,7 @@ def command_status(args: argparse.Namespace) -> int:
         True,
         {
             "repository": repo_root,
-            "session_namespace": session_key(args.session) or "shared",
+            "session_namespace": key or "shared",
             "outstanding": any_outstanding,
             "contracts": rendered,
         },
@@ -263,10 +280,13 @@ def command_run(args: argparse.Namespace) -> int:
     results: list[dict[str, Any]] = []
     overall = EXIT_OK
     for contract in contracts:
-        markers, _outstanding = marker_state(repo_root, contract, args.session)
+        markers = validation_marker_set(
+            repo_root, contract["marker"], session_key=session_key(args.session)
+        )
         for index, declared in enumerate(contract["commands"]):
             if args.command is not None and declared != args.command:
                 continue
+            started_ns = time.time_ns()
             completed = subprocess.run(
                 declared,
                 shell=True,
@@ -283,15 +303,30 @@ def command_run(args: argparse.Namespace) -> int:
                         "validation state could not be locked for the outcome record",
                     )
                 with lock:
-                    if not touch_marker(command_ran_marker(markers, index)):
+                    if not recorder.persist_command_outcome(
+                        command_ran_marker(markers, index),
+                        command_failed_marker(markers, index),
+                        completed.returncode,
+                        "recovery",
+                        attempt_started_ns=started_ns,
+                    ):
                         return _fail(
                             "state-unwritable",
                             "the declared command passed but its outcome could not be recorded",
                         )
-                    try:
-                        os.unlink(command_failed_marker(markers, index))
-                    except OSError:
-                        pass
+                    # Recovery has no tombstone of its own. Only strictly older
+                    # attempts in this session and product can be superseded.
+                    target = validation_command_target_key(markers, index, declared)
+                    recorder.prune_superseded_tombstones(
+                        {
+                            "repo_root": repo_root,
+                            "product": markers["product"],
+                            "session_key": markers["session_key"],
+                            "contract_key": markers["contract_key"],
+                            "attempt_started_ns": started_ns,
+                            "commands": [{"target_key": target}],
+                        }
+                    )
             else:
                 overall = EXIT_FAILED
             results.append(
@@ -333,7 +368,9 @@ def command_waive(args: argparse.Namespace) -> int:
 
     recorded = []
     for contract in contracts:
-        markers, _outstanding = marker_state(repo_root, contract, args.session)
+        markers = validation_marker_set(
+            repo_root, contract["marker"], session_key=session_key(args.session)
+        )
         body = {
             "schema_version": VALIDATION_WAIVER_SCHEMA,
             "recorded_at": _timestamp(),
@@ -366,7 +403,9 @@ def command_revoke(args: argparse.Namespace) -> int:
     repo_root = resolve_repo(args.repo)
     revoked = []
     for contract in selected_contracts(repo_root, args.context):
-        markers, _outstanding = marker_state(repo_root, contract, args.session)
+        markers = validation_marker_set(
+            repo_root, contract["marker"], session_key=session_key(args.session)
+        )
         path = validation_waiver_marker(markers)
         try:
             os.unlink(path)
