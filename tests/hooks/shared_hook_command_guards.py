@@ -2535,6 +2535,7 @@ class CommandGuardsTests(HookTestCase):
                 self.assertEqual(hook_common.strip_shell_comments(command), command)
 
     _strict_guards = (
+        ("block-unsafe-tmux-cleanup.py", "tmux kill-server", "Unsafe tmux cleanup"),
         ("block-privileged-containers.py", "docker run --privileged alpine", "--privileged"),
         ("block-sensitive-file-reads.py", "cat ~/.ssh/id_rsa", "file read blocked"),
         ("block-direct-git-commit.py", "git commit -m x", "semantic-commit"),
@@ -2675,6 +2676,46 @@ class CommandGuardsTests(HookTestCase):
                 r"""grep -F 'echo "$( (ls; {}))"' notes""",
             ),
         )
+
+    def test_strict_guards_keep_captured_output_in_scope(self) -> None:
+        for command in (
+            """bash -c '[ -n "$(printenv API_TOKEN)" ] && echo set'""",
+            """bash -c '[ -n "$(printenv API_TOKEN)" ] && echo set # ok'""",
+            r'bash -c "[ -n \"\$(printenv API_TOKEN)\" ] && echo set"',
+            "bash -c 'TOKEN=$(printenv GH_TOKEN) ./run.sh # note'",
+            'v="$( (env) )"; echo ok',
+        ):
+            with self.subTest(command=command):
+                code, decision, stderr = run_hook(
+                    "block-sensitive-file-reads.py", command_payload(command)
+                )
+                self.assertEqual(code, 0, stderr)
+                self.assert_allowed(decision)
+
+    def test_strict_guards_keep_continued_script_words(self) -> None:
+        for hook, live, _ in self._strict_guards:
+            for command in (
+                "ls # it's here\necho ok",
+                "bash -c 'ls # it is here\necho ok'",
+                "bash -c 'ls # it'\\''s here\necho ok'",
+                "bash -c 'ls # it'\\''s here'",
+                rf"bash -c 'ls # see '\''a'\''; {live}'",
+                rf"""bash -c 'ls # see '"'"'a'"'"'; {live}'""",
+            ):
+                with self.subTest(hook=hook, command=command):
+                    code, decision, stderr = run_hook(hook, command_payload(command))
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_allowed(decision)
+
+    def test_guard_script_substitutions_do_not_multiply_work(self) -> None:
+        command = r'echo ok # \$(ls)'
+        for _ in range(14):
+            command = f'$(bash -c "echo {command}")'
+        hook_common.reset_handler_state()
+        self.addCleanup(hook_common.reset_handler_state)
+        start = time.process_time()
+        list(hook_common.strict_guard_readings(command))
+        self.assertLess(time.process_time() - start, 1.5)
 
     def test_guard_script_depth_limit(self) -> None:
         # The additional reading opens two shell scripts. A third stays opaque.

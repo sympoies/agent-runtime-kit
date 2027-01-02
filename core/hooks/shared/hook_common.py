@@ -4655,7 +4655,7 @@ class _CommentStripper:
 
     def __init__(
         self, text: str, nesting: int, expanding: bool = False, *, alternate: bool = False,
-        script_depth: int | None = None,
+        script_depth: int | None = None, strict: bool = False,
     ) -> None:
         if nesting > COMMAND_SUBSTITUTION_NESTING_LIMIT:
             raise _SubstitutionTooDeep
@@ -4665,6 +4665,7 @@ class _CommentStripper:
         self.expanding = expanding
         self.alternate = alternate
         self.script_depth = script_depth
+        self.strict = strict
         self.index = 0
 
     def take(self, end: int) -> str:
@@ -4676,7 +4677,7 @@ class _CommentStripper:
     def nested(self, text: str, expanding: bool = False) -> _CommentStripper:
         return _CommentStripper(
             text, self.nesting + 1, expanding, alternate=self.alternate,
-            script_depth=self.script_depth,
+            script_depth=self.script_depth, strict=self.strict,
         )
 
     def quoted(self, in_double_quotes: bool = False) -> str:
@@ -4832,10 +4833,18 @@ class _CommentStripper:
         match = start.match(self.text, self.index)
         if not match:
             return None
-        prefix = self.take(match.end())
-        quoted = self.quoted()
-        if len(quoted) < 2 or quoted[-1] != quoted[0]:
-            return prefix + quoted
+        # Locate the end without interpreting nested scripts here and again
+        # below. The quoted segment must be the entire shell word.
+        begin = match.end()
+        end = (
+            _double_quoted_end(self.text, begin, self.nesting)
+            if self.text[begin] == '"'
+            else self.text.find("'", begin + 1)
+        )
+        if end < 0 or self.text[end + 1:end + 2] not in " \t\n;&|()<>":
+            return None
+        prefix = self.take(begin)
+        quoted = self.take(end + 1)
         script = quoted[1:-1]
         if quoted[0] == '"':
             script = _backtick_body(script, double_quoted=True)
@@ -4843,8 +4852,13 @@ class _CommentStripper:
         if option == "eval":
             script = prefix.lstrip() + script
         source = _CommentStripper(
-            script, self.nesting + 1, alternate=True, script_depth=self.script_depth + 1
+            script, self.nesting + 1, alternate=True, script_depth=self.script_depth + 1,
+            strict=self.strict,
         ).commands()
+        if self.strict:
+            # Strict guards already follow substitutions and use their scopes
+            # to distinguish captured output from output sent to the terminal.
+            return " " + shlex.quote(source)
         rewritten, bodies = extract_command_substitutions(source)
         if not bodies and source == script:
             return prefix + quoted
@@ -7491,10 +7505,12 @@ def _guard_command_readings(command: str, *, strict: bool) -> Iterator[str]:
                     yield prior
             if not _substitution_reading_time_left():
                 return
-            source = _CommentStripper(command, 0, alternate=True, script_depth=0).commands()
+            source = _CommentStripper(
+                command, 0, alternate=True, script_depth=0, strict=strict
+            ).commands()
             if source != command and source != prior and _substitution_reading_time_left():
                 yield source
-            if grouped and _substitution_reading_time_left():
+            if grouped and not strict and _substitution_reading_time_left():
                 _, bodies = extract_command_substitutions(source)
                 for body in bodies.values():
                     if body.startswith(("! (", " (")) and _substitution_reading_time_left():
