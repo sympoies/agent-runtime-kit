@@ -360,7 +360,10 @@ def supersede_recovery_tombstones(
 ) -> None:
     """Remove only logical targets covered by this newer recovery attempt."""
     current_session = recovery.get("session_key") or None
-    directories = [os.path.dirname(str(recovery["tombstone"]))]
+    current_directory = validation_tombstone_dir(
+        str(recovery["repo_root"]), current_session or ""
+    )
+    directories = [current_directory]
     if current_session is not None and include_legacy:
         directories.append(validation_tombstone_dir(str(recovery["repo_root"])))
     entries: list[os.DirEntry[str]] = []
@@ -413,7 +416,6 @@ def supersede_recovery_tombstones(
             write_json_marker(entry.path, retained, mtime_ns=started)
         else:
             remove_marker(entry.path)
-    current_directory = os.path.dirname(str(recovery["tombstone"]))
     if current_session is not None:
         try:
             os.rmdir(current_directory)
@@ -876,6 +878,18 @@ def record_unlocked_recovery_failure(
     )
 
 
+def persist_command_outcome(
+    ran: str, failed: str, status: int | None, event: str, *, attempt_started_ns: int
+) -> bool:
+    """Keep the outcome of the latest start, even if an older run finishes last."""
+    latest = max(marker_mtime_ns(ran) or 0, marker_mtime_ns(failed) or 0)
+    if latest > attempt_started_ns:
+        return True
+    if status == 0:
+        return write_empty_marker(ran, mtime_ns=attempt_started_ns) and remove_marker(failed)
+    return write_failure(failed, status, event, attempt_started_ns=attempt_started_ns)
+
+
 def record_pending_outcome(
     pending_path: str,
     status: int | None,
@@ -965,23 +979,8 @@ def record_pending_outcome(
                 continue
             valid_entries += 1
             ran, failed = paths
-            latest = max(
-                marker_mtime_ns(ran) or 0,
-                marker_mtime_ns(failed) or 0,
-            )
-            if latest > attempt_started_ns:
-                continue
-            if status == 0:
-                if write_empty_marker(ran, mtime_ns=attempt_started_ns):
-                    if not remove_marker(failed):
-                        persisted = False
-                else:
-                    persisted = False
-            elif not write_failure(
-                failed,
-                status,
-                event,
-                attempt_started_ns=attempt_started_ns,
+            if not persist_command_outcome(
+                ran, failed, status, event, attempt_started_ns=attempt_started_ns
             ):
                 persisted = False
         if persisted and valid_entries and remove_marker(pending_path):
