@@ -2534,12 +2534,27 @@ class CommandGuardsTests(HookTestCase):
             with self.subTest(verbatim=label, command=command):
                 self.assertEqual(hook_common.strip_shell_comments(command), command)
 
+    _strict_guards = (
+        ("block-unsafe-tmux-cleanup.py", "tmux kill-server", "Unsafe tmux cleanup"),
+        ("block-privileged-containers.py", "docker run --privileged alpine", "--privileged"),
+        ("block-sensitive-file-reads.py", "cat ~/.ssh/id_rsa", "file read blocked"),
+        ("block-direct-git-commit.py", "git commit -m x", "semantic-commit"),
+    )
+    _payload_guards = (
+        ("block-direct-git-worktree.py", "git worktree add ../wt", "git-cli worktree"),
+        ("block-direct-pr-create.py", "gh pr create --fill", "forge-write"),
+        ("mcp-secret-scan.py", "cp a.json .mcp.json", ".mcp.json"),
+        (
+            "block-project-memory-write.py",
+            "cp a.md .codex/memories/project_notes.md",
+            "project-state memory",
+        ),
+        ("portable-paths-scan.py", "touch agent-out/x", "agent-out"),
+        ("block-direct-python.py", "python3 x.py", "uv run"),
+    )
+
     def test_strict_guards_read_past_group_comments(self) -> None:
-        for hook, live, fragment in (
-            ("block-privileged-containers.py", "docker run --privileged alpine", "--privileged"),
-            ("block-sensitive-file-reads.py", "cat ~/.ssh/id_rsa", "file read blocked"),
-            ("block-direct-git-commit.py", "git commit -m x", "semantic-commit"),
-        ):
+        for hook, live, fragment in self._strict_guards:
             commands = [
                 # Two comments can look like one balanced string to the strict reader.
                 f"( ( ls # don't\n{live} # don't\n) )",
@@ -2561,18 +2576,7 @@ class CommandGuardsTests(HookTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             (repo / "uv.lock").write_text("# fixture\n", encoding="utf-8")
-            for hook, live, fragment in (
-                ("block-direct-git-worktree.py", "git worktree add ../wt", "git-cli worktree"),
-                ("block-direct-pr-create.py", "gh pr create --fill", "forge-write"),
-                ("mcp-secret-scan.py", "cp a.json .mcp.json", ".mcp.json"),
-                (
-                    "block-project-memory-write.py",
-                    "cp a.md .codex/memories/project_notes.md",
-                    "project-state memory",
-                ),
-                ("portable-paths-scan.py", "touch agent-out/x", "agent-out"),
-                ("block-direct-python.py", "python3 x.py", "uv run"),
-            ):
+            for hook, live, fragment in self._payload_guards + self._strict_guards:
                 for command in (
                     f"!(ls\n{live})",
                     f"case a in (a| #b)) {live} # don't\n;; esac",
@@ -2610,6 +2614,124 @@ class CommandGuardsTests(HookTestCase):
                         )
                         self.assertEqual(code, 0, stderr)
                         self.assert_allowed(decision)
+
+    def _check_guard_forms(
+        self, forms: list[str], *, literals: tuple[str, ...] = ()
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "uv.lock").write_text("# fixture\n", encoding="utf-8")
+            for hook, live, fragment in self._strict_guards + self._payload_guards:
+                for form in (*forms, *literals):
+                    command = form.format(live)
+                    with self.subTest(hook=hook, command=command):
+                        code, decision, stderr = run_hook(
+                            hook, command_payload(command, workdir=str(repo)), cwd=repo
+                        )
+                        self.assertEqual(code, 0, stderr)
+                        if form in literals:
+                            self.assert_allowed(decision)
+                        elif hook == "block-direct-git-commit.py" and "(ls # don't" in form:
+                            # The original strict pass refuses the unmatched quote first.
+                            self.assert_blocked(decision, "rule=opaque-executable")
+                        else:
+                            self.assert_blocked(decision, fragment)
+
+    def test_guards_read_grouped_commands_and_later_patterns(self) -> None:
+        self._check_guard_forms([
+            "case a in z) : ;; (a| #b)) {} # don't\n;; esac",
+            "case a in (a| #b)|c) {} # don't\n;; esac",
+            'bash -c "!(ls\n{})"',
+            'echo "$(!(ls\n{}))"',
+            'echo "$( (ls\n{}))"',
+            'bash -c "(ls # don\'t\n{}\n)"',
+            '!(ls\nbash -lc "{}")',
+        ])
+
+    def test_guards_keep_script_beside_substitution(self) -> None:
+        forms = []
+        for launcher in ("bash -c", "bash -lc", "bash -ec", "eval"):
+            script = launcher + r' "{}; echo \"\$(ls)\""'
+            forms.extend((
+                f"!(ls\n{script})",
+                f"case a in (a| #b)) {script} # don't\n;; esac",
+            ))
+        self._check_guard_forms(forms)
+
+    def test_guards_read_nested_script_arguments(self) -> None:
+        self._check_guard_forms(
+            [
+                r'eval echo "\"\$({})\""',
+                r"""bash -c 'bash -lc "echo \"\$({})\""'""",
+                *(
+                    launcher + script
+                    for launcher in ("bash -c --", "bash -c -e")
+                    for script in (r' "echo \"\$({})\""', r' "echo \"\`{}\`\""')
+                ),
+            ],
+            literals=(
+                r"""grep -F 'bash -c "echo \"\$({})\""' notes""",
+                r'grep -c "echo \"\$({})\"" notes',
+                "semantic-commit -m 'mention !(ls\n{})'",
+                r"""grep -F 'echo "$( (ls; {}))"' notes""",
+            ),
+        )
+
+    def test_strict_guards_keep_captured_output_in_scope(self) -> None:
+        for command in (
+            """bash -c '[ -n "$(printenv API_TOKEN)" ] && echo set'""",
+            """bash -c '[ -n "$(printenv API_TOKEN)" ] && echo set # ok'""",
+            r'bash -c "[ -n \"\$(printenv API_TOKEN)\" ] && echo set"',
+            "bash -c 'TOKEN=$(printenv GH_TOKEN) ./run.sh # note'",
+            'v="$( (env) )"; echo ok',
+        ):
+            with self.subTest(command=command):
+                code, decision, stderr = run_hook(
+                    "block-sensitive-file-reads.py", command_payload(command)
+                )
+                self.assertEqual(code, 0, stderr)
+                self.assert_allowed(decision)
+
+    def test_strict_guards_keep_continued_script_words(self) -> None:
+        for hook, live, _ in self._strict_guards:
+            for command in (
+                "ls # it's here\necho ok",
+                "bash -c 'ls # it is here\necho ok'",
+                "bash -c 'ls # it'\\''s here\necho ok'",
+                "bash -c 'ls # it'\\''s here'",
+                rf"bash -c 'ls # see '\''a'\''; {live}'",
+                rf"""bash -c 'ls # see '"'"'a'"'"'; {live}'""",
+            ):
+                with self.subTest(hook=hook, command=command):
+                    code, decision, stderr = run_hook(hook, command_payload(command))
+                    self.assertEqual(code, 0, stderr)
+                    self.assert_allowed(decision)
+
+    def test_guard_script_substitutions_do_not_multiply_work(self) -> None:
+        command = r'echo ok # \$(ls)'
+        for _ in range(14):
+            command = f'$(bash -c "echo {command}")'
+        hook_common.reset_handler_state()
+        self.addCleanup(hook_common.reset_handler_state)
+        start = time.process_time()
+        list(hook_common.strict_guard_readings(command))
+        self.assertLess(time.process_time() - start, 1.5)
+
+    def test_guard_script_depth_limit(self) -> None:
+        # The additional reading opens two shell scripts. A third stays opaque.
+        group = "!(ls\necho ok)"
+        twice = f"""bash -c 'bash -lc "{group}"'"""
+        thrice = 'bash -c "' + twice.replace('"', '\\"') + '"'
+        hook_common.reset_handler_state()
+        self.addCleanup(hook_common.reset_handler_state)
+        readings = list(hook_common.guard_payload_readings(command_payload(twice)))
+        self.assertIn("! (ls", hook_common.command_from(readings[-1]))
+        self.assertIn(
+            ["echo", "ok"],
+            hook_common.simple_commands_with_nested_shells(hook_common.command_from(readings[-1])),
+        )
+        payload = command_payload(thrice)
+        self.assertEqual(list(hook_common.guard_payload_readings(payload)), [payload])
 
     def test_strict_guards_read_past_a_hash_in_a_nested_pattern(self) -> None:
         # The original strict reading must still see the command after the pattern.
